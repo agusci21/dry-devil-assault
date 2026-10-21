@@ -1,0 +1,13 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    - build/**
+    - linux/**
+
+linter:
+  rules:
+    # The reference architecture injects dependencies into private fields via
+    # `: _field = param` (named params cannot be private in Dart), so the
+    # initializing-formal suggestion does not apply.
+    prefer_initializing_formals: false

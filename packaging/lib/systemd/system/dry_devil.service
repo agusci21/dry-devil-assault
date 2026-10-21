@@ -1,0 +1,14 @@
+[Unit]
+Description=Dry Devil network auditing kiosk
+After=graphical.target
+
+[Service]
+User=root
+# Ajusta DISPLAY/XDG según el entorno gráfico de la Pi (ver docs/deployment.md).
+Environment=DISPLAY=:0
+ExecStart=/opt/dry_devil/dry_devil
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

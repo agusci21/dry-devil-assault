@@ -1,0 +1,182 @@
+# Dry Devil — Contrato de desarrollo (AGENTS.md)
+
+Herramienta de auditoría de redes para Raspberry Pi (kiosk, touch-first). Este
+documento es el contrato que todo agente (OpenCode / DeepSeek / cualquier LLM)
+debe leer antes de tocar el repositorio. Es normativo: las reglas marcadas como
+**REGLAS DURAS** no son negociables.
+
+## Propósito y legalidad
+
+Dry Devil es una herramienta de **auditoría de seguridad de red** para uso
+**autorizado** (pentesting, auditorías contratadas, redes propias). No es una
+herramienta de ataque indiscriminado.
+
+- **Licencia: SIEMPRE AGPL-3.0** (`LICENSE` en la raíz). Todo archivo nuevo
+  pertenece a este proyecto bajo AGPL-3.0. Nunca añadas otra licencia.
+- El uso no autorizado de estas capacidades contra redes ajenas es ilegal. No
+  generes ni mantengas código cuyo único fin sea evadir la autorización.
+
+## Objetivos no funcionales (REGLAS DURAS)
+
+- **Kiosk fullscreen**: la app ocupa toda la pantalla (GTK desktop).
+- **Touch-first, botones grandes**: tamaño mínimo táctil 48 lpx (`AppConstants.minTouchTarget`).
+- **Sin scroll**: no se usa `ListView`/`ScrollView` para contenido. La
+  navegación de listas se hace con el D-pad en pantalla (`DdDpad`) o botones.
+- **Muy eficiente en memoria**: el target es una Pi Zero 2 W (512 MB RAM).
+  - Evita rebuilds innecesarios; usa `BlocBuilder` con `buildWhen` cuando aporte.
+  - Libera recursos (`dispose` de controllers/cubits) siempre que corresponda.
+  - No acumules listeners; usa streams/`StreamSubscription` y cancélalos.
+- **100 % de cobertura** en unit + widget + e2e. El CI falla por debajo de 100 %.
+- **Errores normalizados**: nunca uses excepciones para control de flujo; usa
+  `AppError` (tipado) y `Result<T>` / `XxxOutput`.
+
+## Targets
+
+| Target | Render | Notas |
+|---|---|---|
+| Raspberry Pi Zero 2 W | GTK desktop (fullscreen) | requiere SO 64-bit (Raspberry Pi OS 64-bit) para arm64 |
+| Raspberry Pi 5 | GTK desktop (fullscreen) | |
+| x86_64 (Linux) | GTK desktop | desarrollo y CI |
+
+- Pantalla principal: LCD SPI 3.5" (MPI3501), **480x320 landscape**.
+  Entrada: **solo touch**.
+- Build multi-arch (`arm64`, `amd64`) con Docker Buildx. Siempre se publica un
+  **`.deb`**.
+
+## Arquitectura (nivel lógico)
+
+Inspirada en el backend de referencia (`dr-call-general-api`) para la lógica y
+en la app Flutter de referencia (`trapalanda_mobile`) para la UI.
+
+### Cadena de responsabilidades (diagrama genérico)
+
+```
+Componente (StatefulWidget, "componente")
+    │  usa BlocBuilder/BlocConsumer
+    ▼
+Cubit (estado de UI, emite XxxState)
+    │  llama (constructor injection)
+    ▼
+Servicio (IService + impl)  ── input (XxxInput) → output (XxxOutput)
+    │  llama
+    ▼
+Repositorio (IRepository + impl) ── query (XxxQuery) → result (Result<T>)
+    │  llama
+    ▼
+Integración (IProcessRunner, ISystemInfoSource, Hive, …)  ← límite de I/O
+```
+
+- **Widget sin estado** (Stateless) o con `setState` simple → **widget**.
+- **Widget con estado con un Cubit** → **componente**.
+- **Cubit** llama al **servicio**. Un servicio llama a un **repositorio** o a
+  otro servicio, o realiza una operación.
+- **Servicios**: siempre tienen **input** y **output** (`XxxInput` / `XxxOutput`
+  con variantes `XxxSuccess` / `XxxFailed(AppError)`).
+- **Repositorios**: siempre tienen **query** y **result** (`XxxQuery` / `Result<T>`).
+- **Errores normalizados**: `core/errors/app_error.dart` (`NotFound`,
+  `InvalidOperation`, `CouldNotExecute`, `GenericError`, `UnexpectedError`).
+  Se mapean en el límite (servicio/repositorio/UI), nunca se filtran detalles crudos.
+
+### Estructura de directorios
+
+```
+lib/
+  main.dart                 # composition root (bootstrap + runApp)
+  app.dart                  # DryDevilApp (MaterialApp)
+  application/theme/        # design system tokens (AppColors, AppTheme, DdSpacing)
+  core/
+    constants/              # AppConstants
+    entities/               # entidades de dominio compartidas
+    errors/                 # AppError normalizado
+    result/                 # Result<T> (Success/Failure)
+    query/                  # FindAllQuery/FindOneQuery/ExistByQuery/SaveCommand/DeleteCommand
+    formatters/             # formatters puros (sin Flutter)
+    widgets/                # design system genérico (Dd*)
+  infrastructure/           # ioc_manager.dart (composition root)
+  integrations/             # límites externos (process, injector, storage, system_info_source)
+  modules/<feature>/        # feature-first
+    components/<componente>/  # componente + cubit/ (cubit + state)
+    services/                 # i_*.dart + impl + input_output/<operación>/
+    repositories/             # i_*.dart + impl + query/
+    entities/                 # entidades propias del feature
+```
+
+## Convenciones
+
+- **DI**: `get_it` vía `IInjector`/`Injector` (`integrations/injector/`). El
+  registro vive en `infrastructure/ioc_manager.dart`. Prefiere **constructor
+  injection** (los cubits reciben el servicio; los servicios el repositorio).
+- **Design system**: usa SIEMPRE los widgets genéricos `Dd*`
+  (`DdText`, `DdButton`, `DdPanel`, `DdInfoRow`, `DdAlert`, `DdDpad`, …).
+  No uses `Text`/`ElevatedButton`/`ListView` crudos.
+- **Naming**: interfaces `I`+Nombre (`ISystemInfoService`), impl con el nombre
+  pelado (`SystemInfoService`). Cubit `XxxCubit` + `XxxState` (sealed). Output
+  `XxxSuccess`/`XxxFailed`.
+- **Estados Cubit**: `sealed class XxxState` con `Initial`/`Loading`/`Loaded`/`Failed`
+  (o un estado inmutable + `copyWith` para UI síncrona simple). Usa `Equatable`.
+- **Componente** recibe su cubit por constructor (`this.cubit`) y, si es `null`,
+  lo resuelve desde `IoCManager.get<XxxCubit>()`. Esto mantiene los tests
+  inyectando fakes sin tocar el locator.
+
+## Cómo añadir una feature (workflow obligatorio)
+
+1. **Diagrama de flujo** de la feature en `docs/features/<feature>/flow.md`
+   (Mermaid): componente ⇄ cubit ⇄ servicio ⇄ repositorio ⇄ integración, con
+   estados y ramas de error.
+2. Si la feature **persiste datos**: añade una **caja Hive** y un **diagrama de
+   modelo de datos** (equivalente al ER; Hive es NoSQL) en
+   `docs/features/<feature>/data-model.md`. Registra/abre la caja en el
+   repositorio, nunca en la UI.
+3. Scaffolding del módulo bajo `lib/modules/<feature>/` siguiendo las capas.
+4. Tests de **cada capa** (cubit con fake de servicio, servicio con fake de
+   repositorio, repositorio con fake de integración), widget tests del
+   componente y, si toca flujo de app, un e2e en `integration_test/`.
+5. Registra las dependencias en `ioc_manager.dart`.
+6. Marca la feature en `modules/shell/entities/feature_option.dart` y enruta el
+   contenido en `app_shell.dart`.
+
+Antes de implementar, lee el skill correspondiente (`.opencode/skills/`). Si
+hay una decisión ambigua (contrato de datos, alcance, permisos), **consulta al
+usuario** en lugar de decidir en silencio.
+
+## Tests (REGLAS DURAS)
+
+- Unit tests (`test/`) por capa; widget tests para widgets y componentes; e2e
+  (`integration_test/`) para el arranque y flujos completos.
+- **Cobertura 100 %** con gate duro. Comando:
+  `flutter test --coverage && ./scripts/check_coverage.sh`.
+- `flutter analyze` debe salir limpio (0 issues). `analysis_options.yaml` usa
+  `flutter_lints` + ajustes documentados.
+- Los tests usan fakes (clases a mano) o `IoCManager` con `Injector()` limpio.
+  No dependen de red ni de procesos reales (salvo e2e / casos explícitos).
+
+## Build y entrega
+
+- `./scripts/buildx.sh` construye `.deb` para `linux/amd64` y `linux/arm64`.
+- El `.deb` instala en `/opt/dry_devil/`, con systemd service y modo kiosk.
+- Ver `docs/deployment.md` para el despliegue en la Pi (systemd, root, LCD).
+
+## Skills
+
+Antes de implementar o revisar, carga el skill aplicable por ruta:
+
+- `architecture` — capas y límites (carga primero).
+- `design-system` — widgets `Dd*`, kiosk, sin scroll.
+- `state-management` — cubit y componente.
+- `service-contracts` — input/output de servicios.
+- `repository-pattern` — query/result y Hive.
+- `error-handling` — `AppError` normalizado.
+- `dependency-injection` — `get_it`/`IoCManager`.
+- `testing` — unit/widget/e2e y 100 %.
+- `feature-workflow` — proceso completo de añadir una feature.
+
+## Reglas de proceso
+
+- Código existente = evidencia, no autoridad automática. Distingue hecho,
+  objetivo y excepción legada.
+- No hagas commits, pushes, merges, migraciones ni instales dependencias sin
+  autorización explícita.
+- Prefijos de rama neutrales: `feat/`, `fix/`, `refactor/`, `test/`, `chore/`,
+  `docs/`.
+- Un solo escritor modifica el árbol a la vez. Cada agente devuelve: estado,
+  resumen, evidencia, archivos, riesgos/bloqueos y siguiente acción.

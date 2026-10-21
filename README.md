@@ -1,0 +1,102 @@
+# Dry Devil
+
+Herramienta de **auditoría de redes** portable para Raspberry Pi, con interfaz
+kiosk táctil (sin scroll, botones grandes). Pensada para pentesting y auditorías
+**autorizadas**.
+
+> ⚠️ **Uso autorizado únicamente.** Auditar redes ajenas sin permiso es ilegal.
+
+## Estado
+
+Base de arquitectura lista para que un LLM genere las features. Hoy implementa:
+
+- **Home**: información del sistema (SO, kernel, CPU, uptime, carga, memoria,
+  temperatura, IP) leída de `/proc` y `/sys`.
+- **Shell**: panel izquierdo desplegable con las features potenciales
+  (Escaneo de redes · Vulnerabilidades · Captura de handshakes · Ajustes).
+- **Design system** genérico (`Dd*`) y patrón completo
+  **componente ⇄ cubit ⇄ servicio ⇄ repositorio ⇄ integración**.
+
+Features planificadas (no implementadas aún): escaneo de redes (`nmap`),
+detección de vulnerabilidades, captura de handshakes (`hcxtools`).
+
+## Arquitectura
+
+```
+Componente (StatefulWidget) ⇄ Cubit ⇄ Servicio (input→output) ⇄ Repositorio (query→result) ⇄ Integración
+```
+
+- **DI**: `get_it` vía `IInjector`/`Injector` + `IoCManager`.
+- **Estado**: `flutter_bloc` (Cubit), estados `sealed` con `Equatable`.
+- **Errores normalizados**: `AppError` + `Result<T>`.
+- **Persistencia**: Hive (NoSQL).
+
+Ver [`docs/architecture.md`](docs/architecture.md), [`AGENTS.md`](AGENTS.md) y
+los skills en [`.opencode/skills/`](.opencode/skills/).
+
+## Targets
+
+| Hardware | SO | Arquitectura |
+|---|---|---|
+| Raspberry Pi Zero 2 W + LCD 3.5" (MPI3501) | Raspberry Pi OS **64-bit** | `arm64` |
+| Raspberry Pi 5 | Raspberry Pi OS 64-bit | `arm64` |
+| x86_64 (Linux) | cualquier distro | `amd64` |
+
+> La Pi Zero 2 W requiere SO 64-bit porque Flutter Linux desktop no soporta
+> ARM 32-bit.
+
+## Requisitos de desarrollo
+
+- Flutter SDK (channel stable).
+- `clang`, `cmake`, `ninja`, `gtk3-dev` (deps de Flutter Linux).
+
+## Compilar y ejecutar
+
+```bash
+flutter pub get
+flutter analyze
+flutter test --coverage && ./scripts/check_coverage.sh   # 100% requerido
+flutter run -d linux
+```
+
+### Depurar con el tamaño del LCD (480x320)
+
+El runner Linux acepta `DRY_DEVIL_WINDOW_WIDTH` y `DRY_DEVIL_WINDOW_HEIGHT`.
+Cuando ambas están definidas, la app arranca en una ventana normal de ese tamaño
+lógico (sin header bar ni fullscreen), emulando el LCD de 3,5" de la Pi en
+horizontal.
+
+En VS Code abre `.vscode/launch.json` y elige
+**Dry Devil · Linux 480x320 (Raspberry Pi LCD)** (F5). La configuración
+**Dry Devil · Linux kiosk fullscreen** arranca sin esas variables, como en la Pi.
+
+También se puede lanzar desde terminal:
+
+```bash
+DRY_DEVIL_WINDOW_WIDTH=480 DRY_DEVIL_WINDOW_HEIGHT=320 flutter run -d linux
+```
+
+## Tests
+
+- **Unit** y **widget** en `test/` (fakes, sin red ni procesos reales).
+- **e2e** en `integration_test/` (arranque real y flujos completos):
+
+```bash
+flutter test integration_test -d linux
+```
+
+Cobertura objetivo: **100 %** (gate duro en CI).
+
+## Empaquetado (.deb)
+
+```bash
+./scripts/buildx.sh            # amd64 + arm64
+ls dist/*.deb
+```
+
+El `.deb` instala en `/opt/dry_devil/`, con servicio systemd en modo kiosk.
+Ver [`docs/deployment.md`](docs/deployment.md).
+
+## Licencia
+
+[GNU AGPL-3.0](LICENSE). Todo el proyecto está bajo esta licencia.

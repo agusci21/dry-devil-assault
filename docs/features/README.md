@@ -1,0 +1,74 @@
+# Documentación de features
+
+Cada feature implementada vive en `docs/features/<feature>/` con, al menos:
+
+- `flow.md` — **diagrama de flujo** (Mermaid) de la cadena completa y las ramas
+  de error.
+- `data-model.md` — **diagrama de modelo de datos** (Hive), solo si la feature
+  persiste datos.
+
+## Plantilla de `flow.md`
+
+```markdown
+# Feature: <nombre>
+
+## Flujo de usuario
+
+1. El usuario pulsa … en el shell.
+2. El componente … carga … con el D-pad / botones.
+3. …
+
+## Cadena
+
+\`\`\`mermaid
+flowchart LR
+  C[<Componente>] -->|BlocBuilder| CU[<Xxx>Cubit]
+  CU -->|IXxxService| S[XxxService]
+  S -->|IXxxRepository| R[XxxRepository]
+  R -->|IXxxSource| I[XxxSource]
+\`\`\`
+
+## Estados
+
+\`\`\`mermaid
+stateDiagram-v2
+  [*] --> Initial
+  Initial --> Loading
+  Loading --> Loaded
+  Loading --> Failed
+\`\`\`
+
+## Errores
+
+| Falla | AppError | UI |
+|---|---|---|
+| … | CouldNotExecute('…') | DdAlert + retry |
+```
+
+## Plantilla de `data-model.md`
+
+```markdown
+# Modelo de datos: <feature>
+
+## Caja Hive
+
+- Nombre: `<box_name>`
+- Clave: `<tipo de clave>`
+
+## Documento
+
+\`\`\`mermaid
+erDiagram
+  SCAN_RESULT {
+    string id PK
+    string target
+    int port
+    string state
+    string service
+  }
+\`\`\`
+
+## Acceso
+
+- `XxxRepository` abre `Box<Xxx>` y mapea documento ↔ entidad.
+```

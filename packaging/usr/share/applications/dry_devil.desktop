@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Dry Devil
+Comment=Network auditing kiosk
+Exec=/opt/dry_devil/dry_devil
+Terminal=false
+Categories=Utility;

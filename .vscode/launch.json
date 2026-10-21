@@ -1,0 +1,25 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Dry Devil · Linux 480x320 (Raspberry Pi LCD)",
+      "type": "dart",
+      "request": "launch",
+      "program": "lib/main.dart",
+      "deviceId": "linux",
+      "cwd": "${workspaceFolder}",
+      "env": {
+        "DRY_DEVIL_WINDOW_WIDTH": "480",
+        "DRY_DEVIL_WINDOW_HEIGHT": "320"
+      }
+    },
+    {
+      "name": "Dry Devil · Linux kiosk fullscreen",
+      "type": "dart",
+      "request": "launch",
+      "program": "lib/main.dart",
+      "deviceId": "linux",
+      "cwd": "${workspaceFolder}"
+    }
+  ]
+}

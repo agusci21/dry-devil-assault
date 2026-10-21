@@ -1,0 +1,18 @@
+# Git / CI / IDE
+.git
+.github
+.idea
+*.iml
+
+# Build artifacts (no entran al contexto de build)
+.dart_tool
+build
+coverage
+dist
+
+# Docs
+docs
+
+# Tests (no necesarios para el build release)
+test
+integration_test

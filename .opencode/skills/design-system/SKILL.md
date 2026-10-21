@@ -1,0 +1,47 @@
+---
+name: design-system
+description: "Widgets genéricos Dd* del design system, kiosk fullscreen, botones grandes, sin scroll y reglas de memoria. Carga al tocar UI."
+license: AGPL-3.0
+---
+
+# Design system (UI)
+
+## Cuándo cargar
+
+Al crear o modificar cualquier widget, componente, pantalla o estilo.
+
+## Reglas duras
+
+- **Usa SIEMPRE los widgets `Dd*`** de `lib/core/widgets/`:
+  `DdText`, `DdButton`, `DdIconButton`, `DdPanel`, `DdInfoRow`,
+  `DdStatusIndicator`, `DdDivider`, `DdProgress`, `DdAlert`, `DdDpad`,
+  `DdScaffold`. No uses `Text`/`ElevatedButton`/`ListView` crudos.
+- **Sin scroll**: nada de `ListView`/`SingleChildScrollView` para contenido.
+  Toda navegación de listas se hace con `DdDpad` (up/down/left/right) o botones.
+- **Botones grandes**: `AppConstants.minTouchTarget` (48 lpx) como mínimo;
+  `AppConstants.largeControlSize` (56) para acciones principales.
+- **Kiosk**: la raíz es `DdScaffold` (fullscreen). No añadas AppBar ni menús de
+  ventana.
+- **Paleta y tipografía** vienen de `application/theme/app_theme.dart`
+  (`AppColors`, `AppTheme.dark()`, `DdSpacing`, `DdTextStyles`). No hardcodees
+  colores ni tamaños de fuente en los widgets.
+- **Formatters** para mostrar valores (`core/formatters/format.dart`):
+  `Format.bytes`, `Format.uptime`, `Format.temperature`, `Format.percent`,
+  `Format.ipList`, `Format.load`. No formatees en el widget.
+- **Memoria**: widgets lo más `const` posible; `DdText`/`DdButton` reciben datos
+  simples, no reconstruyen árboles pesados. Usa `BlocBuilder(buildWhen:)` cuando
+  reduzca rebuilds reales.
+
+## Widget vs componente
+
+- **Widget** = `StatelessWidget` (o `StatefulWidget` con `setState` simple).
+- **Componente** = `StatefulWidget` cuyo estado lo maneja un `Cubit`
+  (ver `state-management`). El componente recibe su cubit por constructor y, si
+  es `null`, lo resuelve con `IoCManager.get<XxxCubit>()`.
+
+## Verificación
+
+Cada widget `Dd*` tiene un widget test en `test/core/widgets/`. Al añadir un
+widget nuevo, añade su test con la misma granularidad.
+
+Devuelve: `widgets_tocados`, `reglas_aplicadas` y `next_action`.
