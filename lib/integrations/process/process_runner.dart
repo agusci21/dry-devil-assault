@@ -1,20 +1,29 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dry_devil/integrations/process/i_process_runner.dart';
 
-/// Signature of the underlying process executor. Kept injectable so tests can
-/// substitute a fake instead of spawning real processes.
+/// Signature of the underlying buffer-all executor. Kept injectable so tests
+/// can substitute a fake instead of spawning real processes.
 typedef ProcessRun = Future<ProcessResult> Function(
   String executable,
   List<String> arguments,
 );
 
-/// `IProcessRunner` implementation backed by `dart:io` `Process.run`.
+/// Signature of the underlying streaming executor.
+typedef ProcessStart = Future<IProcessHandle> Function(
+  String executable,
+  List<String> arguments,
+);
+
+/// `IProcessRunner` implementation backed by `dart:io`.
 final class ProcessRunner implements IProcessRunner {
-  ProcessRunner({ProcessRun? processRun})
-    : _processRun = processRun ?? Process.run;
+  ProcessRunner({ProcessRun? processRun, ProcessStart? processStart})
+    : _processRun = processRun ?? Process.run,
+      _processStart = processStart ?? _startDartProcess;
 
   final ProcessRun _processRun;
+  final ProcessStart _processStart;
 
   @override
   Future<CommandResult> run(String executable, List<String> arguments) async {
@@ -26,9 +35,45 @@ final class ProcessRunner implements IProcessRunner {
     );
   }
 
+  @override
+  Future<IProcessHandle> start(String executable, List<String> arguments) {
+    return _processStart(executable, arguments);
+  }
+
+  static Future<IProcessHandle> _startDartProcess(
+    String executable,
+    List<String> arguments,
+  ) async {
+    final process = await Process.start(executable, arguments);
+    return _DartProcessHandle(process);
+  }
+
   String _asString(dynamic output) {
     if (output == null) return '';
     if (output is String) return output;
     return output.toString();
   }
+}
+
+/// Adapter from `dart:io` [Process] to the injectable [IProcessHandle].
+final class _DartProcessHandle implements IProcessHandle {
+  _DartProcessHandle(this._process);
+
+  final Process _process;
+
+  @override
+  late final Stream<String> stdoutLines = _process.stdout
+      .transform(utf8.decoder)
+      .transform(const LineSplitter());
+
+  @override
+  late final Stream<String> stderrLines = _process.stderr
+      .transform(utf8.decoder)
+      .transform(const LineSplitter());
+
+  @override
+  Future<int> get exitCode => _process.exitCode;
+
+  @override
+  void kill() => _process.kill();
 }

@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 
 /// Feature entries shown in the left navigation panel.
 ///
-/// Only `home` is implemented today. The other entries are "potential options":
-/// selecting them renders a `ComingSoon` placeholder until a module implements
-/// and routes them.
+/// `home` and `networkScan` (Nmap) are implemented today. The other entries
+/// are "potential options": selecting them renders a `ComingSoon` placeholder
+/// until a module implements and routes them.
 enum FeatureOption {
   home(label: 'Inicio', icon: Icons.home_outlined),
   networkScan(label: 'Escaneo de redes', icon: Icons.radar),

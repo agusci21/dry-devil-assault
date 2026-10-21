@@ -1,6 +1,6 @@
 ---
 name: design-system
-description: "Widgets genéricos Dd* del design system, kiosk fullscreen, botones grandes, sin scroll y reglas de memoria. Carga al tocar UI."
+description: "Widgets genéricos Dd* del design system, kiosk fullscreen, botones grandes, scroll con controles y reglas de memoria. Carga al tocar UI."
 license: AGPL-3.0
 ---
 
@@ -16,8 +16,10 @@ Al crear o modificar cualquier widget, componente, pantalla o estilo.
   `DdText`, `DdButton`, `DdIconButton`, `DdPanel`, `DdInfoRow`,
   `DdStatusIndicator`, `DdDivider`, `DdProgress`, `DdAlert`, `DdDpad`,
   `DdScaffold`. No uses `Text`/`ElevatedButton`/`ListView` crudos.
-- **Sin scroll**: nada de `ListView`/`SingleChildScrollView` para contenido.
-  Toda navegación de listas se hace con `DdDpad` (up/down/left/right) o botones.
+- **Scroll con controles**: se permite scroll táctil y con rueda, pero todo
+  contenido que no cabe debe usar `DdScrollArea` (barra visible + botones
+  arriba/abajo). No uses `SingleChildScrollView` directo en la UI.
+  La navegación de listas también puede hacerse con `DdDpad` o botones.
 - **Botones grandes**: `AppConstants.minTouchTarget` (48 lpx) como mínimo;
   `AppConstants.largeControlSize` (56) para acciones principales.
 - **Kiosk**: la raíz es `DdScaffold` (fullscreen). No añadas AppBar ni menús de

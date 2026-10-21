@@ -14,12 +14,32 @@ final class CommandResult {
 
   /// Standard output with surrounding whitespace removed.
   String get stdoutTrimmed => stdout.trim();
+
+  /// Standard error with surrounding whitespace removed.
+  String get stderrTrimmed => stderr.trim();
+}
+
+/// A running external process with line-buffered output.
+///
+/// Used for long-running tools (nmap) whose output must be shown while the
+/// process is still running.
+abstract class IProcessHandle {
+  Stream<String> get stdoutLines;
+  Stream<String> get stderrLines;
+  Future<int> get exitCode;
+
+  /// Requests process termination (SIGTERM on Linux).
+  void kill();
 }
 
 /// Runs external command-line tools (nmap, hcxtools, aircrack-ng, …).
 ///
 /// The app runs as `root` on the target device, so no privilege escalation is
-/// performed here — see `docs/adr/0003-privilege-model.md`.
+/// performed here — see `docs/adr/0003-privilege-model-root.md`.
 abstract class IProcessRunner {
+  /// Runs a command to completion and buffers its whole output.
   Future<CommandResult> run(String executable, List<String> arguments);
+
+  /// Starts a command and exposes its output as it is produced.
+  Future<IProcessHandle> start(String executable, List<String> arguments);
 }

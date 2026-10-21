@@ -27,6 +27,19 @@ sudo dpkg -i dry_devil_0.1.0_arm64.deb
 
 Esto instala en `/opt/dry_devil/`, registra el servicio systemd y un `.desktop`.
 
+### Copiar e instalar desde el portátil
+
+```bash
+./scripts/copy_and_install_in_raspi.sh                      # faci@faci-pi-zero.local
+./scripts/copy_and_install_in_raspi.sh faci@192.168.1.50    # otro host
+RASPI_HOST=faci@faci-pi-zero ./scripts/copy_and_install_in_raspi.sh
+```
+
+El script coge el `.deb` **arm64** más reciente de `dist/linux_arm64/`, lo copia
+a `/tmp` en la Pi y lo instala con `apt-get install` (resuelve
+`libgtk-3-0`/`liblzma5`). Antes comprueba que la Pi sea `arm64`; si el nombre no
+resuelve por mDNS, usa el sufijo `.local`.
+
 ## Arrancar en modo kiosk
 
 La app se lanza en pantalla completa. Dos opciones:
@@ -55,3 +68,8 @@ sudo apt-get install -y nmap hcxtools aircrack-ng
 La app las invoca a través de `IProcessRunner` (`integrations/process/`), así
 que la UI no acopla su presencia; cada feature debe documentar sus dependencias
 binarias en `docs/features/<feature>/flow.md`.
+
+En el dispositivo la app corre como root, así que `nmap` se ejecuta directamente.
+En un portátil de desarrollo con usuario normal, la feature Nmap antepone
+`sudo -n`; si sudo requiere contraseña, el escaneo falla con un mensaje en la
+consola. Ver `docs/features/nmap/flow.md`.

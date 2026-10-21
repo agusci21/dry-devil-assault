@@ -20,8 +20,17 @@ herramienta de ataque indiscriminado.
 
 - **Kiosk fullscreen**: la app ocupa toda la pantalla (GTK desktop).
 - **Touch-first, botones grandes**: tamaño mínimo táctil 48 lpx (`AppConstants.minTouchTarget`).
-- **Sin scroll**: no se usa `ListView`/`ScrollView` para contenido. La
-  navegación de listas se hace con el D-pad en pantalla (`DdDpad`) o botones.
+- **Scroll con controles**: se permite scroll táctil y con rueda cuando el
+  contenido no cabe, pero **todo** scroll debe envolverse en `DdScrollArea`
+  (barra visible + botones arriba/abajo). No uses `ListView`/`ScrollView`
+  crudos. La navegación de listas también puede hacerse con `DdDpad` o botones.
+- **Nmap sin teclado**: la feature Nmap es 100 % táctil. No reintroduzcas
+  `DdTextField` ni modos de texto. Usa `DdNumberSpinner` para la IP,
+  `DdNumberStepper` para números (con repetición acelerada), y botones/toggles
+  para el resto. Las opciones simples van desplegadas; las avanzadas, en un
+  panel `Opciones avanzadas` plegado al final del paso. Los botones de
+  repetición del selector IP y de los steppers usan 36–40 px para caber en la
+  LCD; es una excepción intencional al mínimo táctil general.
 - **Muy eficiente en memoria**: el target es una Pi Zero 2 W (512 MB RAM).
   - Evita rebuilds innecesarios; usa `BlocBuilder` con `buildWhen` cuando aporte.
   - Libera recursos (`dispose` de controllers/cubits) siempre que corresponda.
@@ -108,7 +117,8 @@ lib/
   injection** (los cubits reciben el servicio; los servicios el repositorio).
 - **Design system**: usa SIEMPRE los widgets genéricos `Dd*`
   (`DdText`, `DdButton`, `DdPanel`, `DdInfoRow`, `DdAlert`, `DdDpad`, …).
-  No uses `Text`/`ElevatedButton`/`ListView` crudos.
+  No uses `Text`/`ElevatedButton`/`ListView` crudos. Para contenido que no
+  cabe, usa `DdScrollArea` (scroll táctil/rueda + botones).
 - **Naming**: interfaces `I`+Nombre (`ISystemInfoService`), impl con el nombre
   pelado (`SystemInfoService`). Cubit `XxxCubit` + `XxxState` (sealed). Output
   `XxxSuccess`/`XxxFailed`.
@@ -161,7 +171,7 @@ usuario** en lugar de decidir en silencio.
 Antes de implementar o revisar, carga el skill aplicable por ruta:
 
 - `architecture` — capas y límites (carga primero).
-- `design-system` — widgets `Dd*`, kiosk, sin scroll.
+- `design-system` — widgets `Dd*`, kiosk, scroll con controles.
 - `state-management` — cubit y componente.
 - `service-contracts` — input/output de servicios.
 - `repository-pattern` — query/result y Hive.

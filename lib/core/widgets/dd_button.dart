@@ -16,6 +16,7 @@ final class DdButton extends StatelessWidget {
     this.icon,
     this.selected = false,
     this.dense = false,
+    this.danger = false,
   });
 
   final String label;
@@ -23,19 +24,31 @@ final class DdButton extends StatelessWidget {
   final IconData? icon;
   final bool selected;
   final bool dense;
+  final bool danger;
 
   @override
   Widget build(BuildContext context) {
+    final compact = DdLayout.isCompact(context);
     final height = dense
-        ? AppConstants.minTouchTarget
-        : AppConstants.largeControlSize;
+        ? (compact ? 40.0 : AppConstants.minTouchTarget)
+        : (compact
+              ? AppConstants.minTouchTarget
+              : AppConstants.largeControlSize);
+    final iconSize = compact ? 20.0 : 24.0;
+    final horizontalPadding = compact ? DdSpacing.sm : DdSpacing.md;
     final enabled = onPressed != null;
     final background = selected
         ? AppColors.primary
+        : danger
+        ? AppColors.danger
         : enabled
         ? AppColors.surfaceAlt
         : AppColors.surfaceAlt.withValues(alpha: 0.4);
-    final foreground = selected ? AppColors.onPrimary : AppColors.textPrimary;
+    final foreground = selected
+        ? AppColors.onPrimary
+        : danger
+        ? AppColors.onDanger
+        : AppColors.textPrimary;
 
     return SizedBox(
       height: height,
@@ -46,12 +59,12 @@ final class DdButton extends StatelessWidget {
           onTap: onPressed,
           borderRadius: BorderRadius.circular(12),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: DdSpacing.md),
+            padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
             child: Row(
               children: [
                 if (icon != null) ...[
-                  Icon(icon, color: foreground, size: 24),
-                  const SizedBox(width: DdSpacing.sm + 4),
+                  Icon(icon, color: foreground, size: iconSize),
+                  const SizedBox(width: DdSpacing.sm),
                 ],
                 Expanded(
                   child: DdText(

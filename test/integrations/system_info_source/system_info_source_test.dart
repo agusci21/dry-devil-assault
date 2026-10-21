@@ -14,6 +14,11 @@ class FakeProcessRunner implements IProcessRunner {
     return results[key] ??
         const CommandResult(exitCode: 1, stdout: '', stderr: '');
   }
+
+  @override
+  Future<IProcessHandle> start(String executable, List<String> arguments) {
+    throw UnimplementedError('start is not used by SystemInfoSource');
+  }
 }
 
 CommandResult ok(String stdout) =>

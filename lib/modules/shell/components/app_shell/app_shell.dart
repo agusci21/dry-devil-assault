@@ -11,6 +11,10 @@ import 'package:dry_devil/core/widgets/dd_scaffold.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
 import 'package:dry_devil/modules/home/components/system_info_panel/system_info_panel.dart';
+import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_cubit.dart';
+import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_state.dart';
+import 'package:dry_devil/modules/nmap/components/nmap_panel/nmap_panel.dart';
+import 'package:dry_devil/modules/nmap/entities/nmap_scan_config.dart';
 import 'package:dry_devil/modules/shell/components/app_shell/cubit/app_shell_cubit.dart';
 import 'package:dry_devil/modules/shell/components/app_shell/cubit/app_shell_state.dart';
 import 'package:dry_devil/modules/shell/components/coming_soon/coming_soon.dart';
@@ -34,12 +38,31 @@ final class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   late final AppShellCubit _cubit =
       widget.cubit ?? IoCManager.get<AppShellCubit>();
+  NmapCubit? _nmapCubit;
+
+  @override
+  void dispose() {
+    _disposeNmapCubit();
+    super.dispose();
+  }
+
+  void _disposeNmapCubit() {
+    _nmapCubit?.close();
+    _nmapCubit = null;
+  }
 
   @override
   Widget build(BuildContext context) {
     return DdScaffold(
-      child: BlocBuilder<AppShellCubit, AppShellState>(
+      child: BlocConsumer<AppShellCubit, AppShellState>(
         bloc: _cubit,
+        listenWhen: (previous, current) =>
+            previous.selected != current.selected,
+        listener: (context, state) {
+          if (state.selected != FeatureOption.networkScan) {
+            _disposeNmapCubit();
+          }
+        },
         builder: (context, state) {
           final compact = DdLayout.isCompact(context);
           return Stack(
@@ -127,63 +150,139 @@ class _AppShellState extends State<AppShell> {
 
   Widget _buildContent(AppShellState state, bool compact) {
     final padding = compact ? DdSpacing.sm : DdSpacing.md;
-    final gap = compact ? DdSpacing.sm : DdSpacing.md;
-    final controlSize = compact
-        ? AppConstants.minTouchTarget
-        : AppConstants.largeControlSize;
+    final nmapCubit = state.selected == FeatureOption.networkScan
+        ? (_nmapCubit ??= IoCManager.get<NmapCubit>())
+        : null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(
-            padding,
-            compact ? DdSpacing.sm : DdSpacing.md,
-            padding,
-            0,
-          ),
-          child: Row(
-            children: [
-              DdIconButton(
-                icon: Icons.menu,
-                size: controlSize,
-                onPressed: _cubit.togglePanel,
-              ),
-              SizedBox(width: gap),
-              Expanded(
-                child: DdText(
-                  state.selected.label,
-                  variant: compact
-                      ? DdTextVariant.heading
-                      : DdTextVariant.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              SizedBox(width: gap),
-              DdIconButton(
-                icon: Icons.power_settings_new,
-                size: controlSize,
-                onPressed: _cubit.closeApp,
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: DdSpacing.sm),
+        if (nmapCubit != null)
+          BlocBuilder<NmapCubit, NmapState>(
+            bloc: nmapCubit,
+            buildWhen: (previous, current) {
+              final stepChanged = previous.step != current.step;
+              final phaseChanged = previous.phase != current.phase;
+              final nextChanged = previous.canGoNext != current.canGoNext;
+              final previousChanged =
+                  previous.hasPrevious != current.hasPrevious;
+              return stepChanged ||
+                  phaseChanged ||
+                  nextChanged ||
+                  previousChanged;
+            },
+            builder: (context, nmapState) => _buildHeader(
+              state,
+              compact,
+              nmapCubit: nmapCubit,
+              nmapState: nmapState,
+            ),
+          )
+        else
+          _buildHeader(state, compact),
+        SizedBox(height: compact ? DdSpacing.xs : DdSpacing.sm),
         Expanded(
           child: Padding(
             padding: EdgeInsets.fromLTRB(padding, 0, padding, padding),
-            child: _contentFor(state.selected),
+            child: _contentFor(state.selected, nmapCubit),
           ),
         ),
       ],
     );
   }
 
-  Widget _contentFor(FeatureOption option) => switch (option) {
-    FeatureOption.home => const SystemInfoPanel(),
-    _ => ComingSoon(featureLabel: option.label),
-  };
+  Widget _buildHeader(
+    AppShellState state,
+    bool compact, {
+    NmapCubit? nmapCubit,
+    NmapState? nmapState,
+  }) {
+    final padding = compact ? DdSpacing.xs : DdSpacing.md;
+    final gap = compact ? DdSpacing.sm : DdSpacing.md;
+    final controlSize = compact ? 40.0 : 48.0;
+    final configuring = nmapState?.phase == NmapPhase.configuring;
+    final subtitle = switch (nmapState?.phase) {
+      NmapPhase.configuring =>
+        'Paso ${nmapState!.step.index + 1}/${NmapStep.values.length} · '
+            '${nmapState.step.label}',
+      NmapPhase.running => 'Ejecutando…',
+      NmapPhase.finished => 'Finalizado',
+      null => null,
+    };
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        padding,
+        compact ? DdSpacing.xs : DdSpacing.md,
+        padding,
+        0,
+      ),
+      child: Row(
+        children: [
+          DdIconButton(
+            icon: Icons.menu,
+            size: controlSize,
+            onPressed: _cubit.togglePanel,
+          ),
+          SizedBox(width: gap),
+          if (nmapCubit != null && configuring) ...[
+            DdIconButton(
+              icon: Icons.chevron_left,
+              size: controlSize,
+              onPressed: nmapState!.hasPrevious ? nmapCubit.previousStep : null,
+            ),
+            const SizedBox(width: DdSpacing.xs),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DdText(
+                  state.selected.label,
+                  variant: compact ? DdTextVariant.body : DdTextVariant.heading,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                if (subtitle != null)
+                  DdText(
+                    subtitle,
+                    variant: DdTextVariant.caption,
+                    color: AppColors.textSecondary,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+              ],
+            ),
+          ),
+          if (nmapCubit != null && configuring) ...[
+            const SizedBox(width: DdSpacing.xs),
+            DdIconButton(
+              icon: Icons.chevron_right,
+              size: controlSize,
+              onPressed: nmapState!.canGoNext ? nmapCubit.nextStep : null,
+            ),
+          ],
+          SizedBox(width: gap),
+          DdIconButton(
+            icon: Icons.power_settings_new,
+            size: controlSize,
+            onPressed: _cubit.closeApp,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _contentFor(FeatureOption option, NmapCubit? nmapCubit) =>
+      switch (option) {
+        FeatureOption.home => const SystemInfoPanel(),
+        FeatureOption.networkScan => NmapPanel(
+          cubit: nmapCubit,
+          ownsCubit: false,
+        ),
+        _ => ComingSoon(featureLabel: option.label),
+      };
 }
 
 /// Feature list with button-based paging.

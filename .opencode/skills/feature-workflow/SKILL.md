@@ -35,7 +35,7 @@ Al implementar una feature nueva de principio a fin.
 - [ ] `flutter test --coverage` al 100 % (`scripts/check_coverage.sh`).
 - [ ] Diagrama de flujo y (si aplica) modelo de datos actualizados.
 - [ ] Dependencias registradas y feature enrutada en el shell.
-- [ ] Sin scroll; navegación con D-pad/botones; botones grandes.
+- [ ] Scroll con controles (`DdScrollArea`); navegación con D-pad/botones; botones grandes.
 
 ## Dudas
 

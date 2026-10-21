@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:dry_devil/application/theme/app_theme.dart';
 import 'package:dry_devil/core/widgets/dd_button.dart';
 import 'package:dry_devil/core/widgets/dd_icon_button.dart';
 
@@ -46,6 +47,19 @@ void main() {
       );
       final ink = tester.widget<InkWell>(find.byType(InkWell));
       expect(ink.onTap, isNull);
+    });
+
+    testWidgets('renders a danger button', (tester) async {
+      await tester.pumpWidget(
+        wrap(DdButton(label: 'Stop', onPressed: () {}, danger: true)),
+      );
+      final material = tester.widget<Material>(
+        find
+            .ancestor(of: find.text('Stop'), matching: find.byType(Material))
+            .first,
+      );
+      expect(material.color, AppColors.danger);
+      expect(find.text('Stop'), findsOneWidget);
     });
   });
 

@@ -33,5 +33,29 @@ void main() {
     await tester.tap(find.text('Vulnerabilidades'));
     await tester.pumpAndSettle();
     expect(find.text('Próximamente'), findsOneWidget);
+
+    // Abre Nmap desde el navbar y comprueba el asistente sin ejecutar nada.
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Escaneo de redes'));
+    await tester.pumpAndSettle();
+    expect(find.text('Escaneo de redes'), findsOneWidget);
+    expect(find.textContaining('Paso 1/5'), findsOneWidget);
+
+    // Ajusta el último octeto con el selector estructurado.
+    final octetUp = find.byKey(const ValueKey<String>('nmap-octet-4-up'));
+    await tester.ensureVisible(octetUp);
+    await tester.pumpAndSettle();
+    await tester.tap(octetUp);
+    await tester.pumpAndSettle();
+    expect(find.text('192.168.54.124'), findsWidgets);
+
+    for (var step = 0; step < 4; step++) {
+      await tester.tap(find.byIcon(Icons.chevron_right));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Comando a ejecutar'), findsOneWidget);
+    expect(find.text('192.168.54.124'), findsWidgets);
+    expect(find.text('Ejecutar escaneo'), findsOneWidget);
   });
 }

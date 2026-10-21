@@ -12,6 +12,13 @@ import 'package:dry_devil/modules/home/repositories/system_info/i_system_info_re
 import 'package:dry_devil/modules/home/repositories/system_info/system_info_repository.dart';
 import 'package:dry_devil/modules/home/services/system_info/i_system_info_service.dart';
 import 'package:dry_devil/modules/home/services/system_info/system_info_service.dart';
+import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_cubit.dart';
+import 'package:dry_devil/modules/nmap/repositories/nmap/i_nmap_repository.dart';
+import 'package:dry_devil/modules/nmap/repositories/nmap/nmap_repository.dart';
+import 'package:dry_devil/modules/nmap/services/command_builder/i_nmap_command_builder.dart';
+import 'package:dry_devil/modules/nmap/services/command_builder/nmap_command_builder.dart';
+import 'package:dry_devil/modules/nmap/services/nmap/i_nmap_service.dart';
+import 'package:dry_devil/modules/nmap/services/nmap/nmap_service.dart';
 import 'package:dry_devil/modules/shell/components/app_shell/cubit/app_shell_cubit.dart';
 
 void main() {
@@ -32,6 +39,10 @@ void main() {
     );
     expect(IoCManager.get<ISystemInfoService>(), isA<SystemInfoService>());
     expect(IoCManager.get<SystemInfoCubit>(), isA<SystemInfoCubit>());
+    expect(IoCManager.get<INmapCommandBuilder>(), isA<NmapCommandBuilder>());
+    expect(IoCManager.get<INmapRepository>(), isA<NmapRepository>());
+    expect(IoCManager.get<INmapService>(), isA<NmapService>());
+    expect(IoCManager.get<NmapCubit>(), isA<NmapCubit>());
     expect(IoCManager.get<AppShellCubit>(), isA<AppShellCubit>());
   });
 }

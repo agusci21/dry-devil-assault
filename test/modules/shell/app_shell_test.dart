@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:dry_devil/application/theme/app_theme.dart';
+import 'package:dry_devil/core/widgets/dd_icon_button.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
 import 'package:dry_devil/integrations/injector/injector.dart';
 import 'package:dry_devil/modules/home/components/system_info_panel/cubit/system_info_cubit.dart';
@@ -10,7 +11,12 @@ import 'package:dry_devil/modules/home/services/system_info/input_output/get_sys
 import 'package:dry_devil/modules/shell/components/app_shell/app_shell.dart';
 import 'package:dry_devil/modules/shell/components/app_shell/cubit/app_shell_cubit.dart';
 import 'package:dry_devil/modules/shell/components/coming_soon/coming_soon.dart';
+import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_cubit.dart';
+import 'package:dry_devil/modules/nmap/components/nmap_panel/nmap_panel.dart';
+import 'package:dry_devil/modules/nmap/services/command_builder/nmap_command_builder.dart';
 import 'package:dry_devil/modules/shell/entities/feature_option.dart';
+
+import '../nmap/nmap_test_helpers.dart';
 
 import '../../test_helpers.dart';
 
@@ -20,6 +26,12 @@ void _registerFakeIoc() {
   injector.registerFactory<SystemInfoCubit>(
     () => SystemInfoCubit(
       service: FakeSystemInfoService(GetSystemInfoSuccess(buildSystemInfo())),
+    ),
+  );
+  injector.registerFactory<NmapCubit>(
+    () => NmapCubit(
+      service: FakeNmapService(),
+      builder: const NmapCommandBuilder(),
     ),
   );
 }
@@ -164,6 +176,73 @@ void main() {
 
     expect(find.byIcon(Icons.menu), findsOneWidget);
     expect(find.byIcon(Icons.chevron_left), findsNothing);
+  });
+
+  testWidgets('selecting network scan shows the Nmap feature', (tester) async {
+    setViewport(tester, const Size(1024, 768));
+    _registerFakeIoc();
+    await tester.pumpWidget(_shell());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Escaneo de redes'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+
+    expect(find.text('Escaneo de redes'), findsOneWidget);
+    expect(find.text('Paso 1/5 · Objetivo'), findsOneWidget);
+    expect(find.byType(NmapPanel), findsOneWidget);
+    expect(find.text('Objetivo del escaneo'), findsOneWidget);
+  });
+
+  testWidgets('app bar navigates Nmap steps with compact controls', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(480, 320));
+    _registerFakeIoc();
+    await tester.pumpWidget(_shell());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Escaneo de redes'));
+    await tester.pumpAndSettle();
+
+    final back = tester.widget<DdIconButton>(
+      find.widgetWithIcon(DdIconButton, Icons.chevron_left),
+    );
+    final next = tester.widget<DdIconButton>(
+      find.widgetWithIcon(DdIconButton, Icons.chevron_right),
+    );
+    expect(back.size, 40);
+    expect(next.size, 40);
+    expect(back.onPressed, isNull);
+
+    await tester.tap(find.byIcon(Icons.chevron_right));
+    await tester.pumpAndSettle();
+    expect(find.text('Paso 2/5 · Escaneo'), findsOneWidget);
+    expect(find.text('Técnica de escaneo'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.chevron_left));
+    await tester.pumpAndSettle();
+    expect(find.text('Paso 1/5 · Objetivo'), findsOneWidget);
+  });
+
+  testWidgets('leaving Nmap disposes its cubit and feature', (tester) async {
+    setViewport(tester, const Size(1024, 768));
+    _registerFakeIoc();
+    await tester.pumpWidget(_shell());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Escaneo de redes'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NmapPanel), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Vulnerabilidades'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(NmapPanel), findsNothing);
+    expect(find.byType(ComingSoon), findsOneWidget);
+    expect(find.byIcon(Icons.menu), findsOneWidget);
   });
 
   testWidgets('compact panel pages its features with up/down buttons', (

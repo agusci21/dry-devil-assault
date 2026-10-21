@@ -1,7 +1,7 @@
 # Dry Devil
 
 Herramienta de **auditoría de redes** portable para Raspberry Pi, con interfaz
-kiosk táctil (sin scroll, botones grandes). Pensada para pentesting y auditorías
+kiosk táctil (scroll con controles, botones grandes). Pensada para pentesting y auditorías
 **autorizadas**.
 
 > ⚠️ **Uso autorizado únicamente.** Auditar redes ajenas sin permiso es ilegal.
@@ -12,13 +12,20 @@ Base de arquitectura lista para que un LLM genere las features. Hoy implementa:
 
 - **Home**: información del sistema (SO, kernel, CPU, uptime, carga, memoria,
   temperatura, IP) leída de `/proc` y `/sys`.
-- **Shell**: panel izquierdo desplegable con las features potenciales
+- **Nmap** (Escaneo de redes): asistente de 5 pasos con navegación en el appbar
+  y UI 100 % táctil (sin teclado): objetivo IP/CIDR con octetos + máscara,
+  técnicas y puertos simples, opciones avanzadas plegadas, detección, NSE,
+  timing y evasión; números con steppers que aceleran al mantener, comando
+  coloreado y táctil, explicación y consola en vivo con scroll y botones.
+  Ver [`docs/features/nmap/flow.md`](docs/features/nmap/flow.md) y el
+  [`catálogo`](docs/features/nmap/catalog.md).
+- **Shell**: panel superpuesto desplegable con las features potenciales
   (Escaneo de redes · Vulnerabilidades · Captura de handshakes · Ajustes).
 - **Design system** genérico (`Dd*`) y patrón completo
   **componente ⇄ cubit ⇄ servicio ⇄ repositorio ⇄ integración**.
 
-Features planificadas (no implementadas aún): escaneo de redes (`nmap`),
-detección de vulnerabilidades, captura de handshakes (`hcxtools`).
+Features planificadas (no implementadas aún): detección de vulnerabilidades y
+captura de handshakes (`hcxtools`).
 
 ## Arquitectura
 
@@ -49,6 +56,11 @@ los skills en [`.opencode/skills/`](.opencode/skills/).
 
 - Flutter SDK (channel stable).
 - `clang`, `cmake`, `ninja`, `gtk3-dev` (deps de Flutter Linux).
+- `nmap` para probar la feature de escaneo de redes.
+
+En la Pi la app corre como root y ejecuta `nmap` directamente. En el portátil,
+si no se ejecuta como root, la feature usa `sudo -n nmap`; para escaneos que
+requieren privilegios hace falta sudo sin contraseña para `nmap`.
 
 ## Compilar y ejecutar
 
