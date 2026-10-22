@@ -20,7 +20,7 @@ import 'package:dry_devil/modules/handshake/entities/handshake_step.dart';
 import 'package:dry_devil/modules/handshake/entities/wireless_interface.dart';
 import 'package:dry_devil/modules/hashcat/components/hashcat_panel/hashcat_panel.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_launch_data.dart';
-import 'package:dry_devil/modules/home/components/system_info_panel/system_info_panel.dart';
+import 'package:dry_devil/modules/home/components/home_panel/home_panel.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_cubit.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_state.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/nmap_panel.dart';
@@ -768,7 +768,7 @@ class _AppShellState extends State<AppShell> {
     NmapCubit? nmapCubit,
     HandshakeCubit? handshakeCubit,
   ) => switch (option) {
-    FeatureOption.home => const SystemInfoPanel(),
+    FeatureOption.home => const HomePanel(),
     FeatureOption.networkScan => NmapPanel(
       cubit: nmapCubit,
       ownsCubit: false,

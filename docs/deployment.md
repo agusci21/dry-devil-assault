@@ -70,6 +70,14 @@ en Raspberry Pi OS) para recibir la salida de hcxdumptool línea a línea. Se
 recomienda compilar hcxdumptool/hcxpcapngtool 7.x desde upstream; la app detecta
 la versión en runtime y también soporta el 6.x de los repositorios.
 
+La tarjeta **Software requerido** del Home detecta Nmap, Hashcat,
+hcxdumptool, hcxpcapngtool e `iw`, muestra sus versiones y ofrece
+**Instalar software faltante**. La instalación ejecuta `apt-get update` y
+`apt-get install -y --no-install-recommends` con los paquetes que falten;
+requiere root y conexión a Internet. Si la app no corre como root intenta
+`sudo -n`. Para hcxdumptool 7.x compilado desde upstream, usa la instalación
+manual de esta sección.
+
 Si usas NetworkManager, instala `nmcli` (paquete `network-manager`). La app
 detiene NetworkManager y wpa_supplicant mientras usa el adaptador
 (`systemctl stop`), los vuelve a arrancar desde **Reconectar WiFi** y usa

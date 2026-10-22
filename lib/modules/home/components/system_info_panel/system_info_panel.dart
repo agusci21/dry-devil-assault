@@ -73,46 +73,31 @@ class _SystemInfoView extends StatelessWidget {
         '${Format.load(info.loadAverage5m)} / '
         '${Format.load(info.loadAverage15m)}';
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        // No scroll is allowed, so on short kiosk screens (480x320) the panel
-        // scales down just enough to keep every metric visible.
-        return FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.topLeft,
-          child: SizedBox(
-            width: constraints.maxWidth,
-            child: DdPanel(
-              title: info.hostname.isEmpty
-                  ? AppConstants.appName
-                  : info.hostname,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  DdInfoRow(label: 'Sistema operativo', value: info.osName),
-                  DdInfoRow(label: 'Kernel', value: info.kernelVersion),
-                  DdInfoRow(label: 'CPU', value: info.cpuModel),
-                  DdInfoRow(
-                    label: 'Uptime',
-                    value: Format.uptime(info.uptimeSeconds),
-                  ),
-                  DdInfoRow(label: 'Carga (1/5/15m)', value: load),
-                  DdInfoRow(label: 'Memoria', value: memory),
-                  DdInfoRow(
-                    label: 'Temperatura',
-                    value: Format.temperature(info.temperatureCelsius),
-                  ),
-                  DdInfoRow(
-                    label: 'Direcciones IP',
-                    value: Format.ipList(info.ipAddresses),
-                    mono: true,
-                  ),
-                ],
-              ),
-            ),
+    return DdPanel(
+      title: info.hostname.isEmpty ? AppConstants.appName : info.hostname,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          DdInfoRow(label: 'Sistema operativo', value: info.osName),
+          DdInfoRow(label: 'Kernel', value: info.kernelVersion),
+          DdInfoRow(label: 'CPU', value: info.cpuModel),
+          DdInfoRow(
+            label: 'Uptime',
+            value: Format.uptime(info.uptimeSeconds),
           ),
-        );
-      },
+          DdInfoRow(label: 'Carga (1/5/15m)', value: load),
+          DdInfoRow(label: 'Memoria', value: memory),
+          DdInfoRow(
+            label: 'Temperatura',
+            value: Format.temperature(info.temperatureCelsius),
+          ),
+          DdInfoRow(
+            label: 'Direcciones IP',
+            value: Format.ipList(info.ipAddresses),
+            mono: true,
+          ),
+        ],
+      ),
     );
   }
 }

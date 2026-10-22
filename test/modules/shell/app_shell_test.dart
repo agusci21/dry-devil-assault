@@ -24,9 +24,11 @@ import 'package:dry_devil/modules/nmap/services/report_parser/input_output/parse
 import 'package:dry_devil/modules/nmap/services/command_builder/nmap_command_builder.dart';
 import 'package:dry_devil/modules/nmap/services/report_parser/nmap_report_parser.dart';
 import 'package:dry_devil/modules/shell/entities/feature_option.dart';
+import 'package:dry_devil/modules/software/components/software_requirements_panel/cubit/software_requirements_cubit.dart';
 
 import '../nmap/nmap_fixtures.dart';
 import '../nmap/nmap_test_helpers.dart';
+import '../software/software_test_helpers.dart';
 
 import '../../test_helpers.dart';
 
@@ -55,6 +57,9 @@ void _registerFakeIoc({NmapCubit? nmapCubit, NmapHistoryCubit? historyCubit}) {
           service: FakeNmapHistoryService()
             ..historyOutput = const GetNmapHistorySuccess([]),
         ),
+  );
+  injector.registerFactory<SoftwareRequirementsCubit>(
+    () => SoftwareRequirementsCubit(service: FakeSoftwareService()),
   );
 }
 

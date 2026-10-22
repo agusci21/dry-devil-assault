@@ -45,6 +45,11 @@ import 'package:dry_devil/modules/nmap/services/nmap_history/nmap_history_servic
 import 'package:dry_devil/modules/nmap/services/report_parser/i_nmap_report_parser.dart';
 import 'package:dry_devil/modules/nmap/services/report_parser/nmap_report_parser.dart';
 import 'package:dry_devil/modules/shell/components/app_shell/cubit/app_shell_cubit.dart';
+import 'package:dry_devil/modules/software/components/software_requirements_panel/cubit/software_requirements_cubit.dart';
+import 'package:dry_devil/modules/software/repositories/software/i_software_repository.dart';
+import 'package:dry_devil/modules/software/repositories/software/software_repository.dart';
+import 'package:dry_devil/modules/software/services/software/i_software_service.dart';
+import 'package:dry_devil/modules/software/services/software/software_service.dart';
 
 /// Composition root. Registers every dependency in the service locator.
 abstract final class IoCManager {
@@ -142,6 +147,19 @@ abstract final class IoCManager {
       ..registerFactory<HandshakeHistoryCubit>(
         () => HandshakeHistoryCubit(
           service: i.resolve<IHandshakeHistoryService>(),
+        ),
+      )
+      ..registerLazySingleton<ISoftwareRepository>(
+        () => SoftwareRepository(
+          processRunner: i.resolve<IProcessRunner>(),
+        ),
+      )
+      ..registerLazySingleton<ISoftwareService>(
+        () => SoftwareService(repository: i.resolve<ISoftwareRepository>()),
+      )
+      ..registerFactory<SoftwareRequirementsCubit>(
+        () => SoftwareRequirementsCubit(
+          service: i.resolve<ISoftwareService>(),
         ),
       )
       ..registerFactory<AppShellCubit>(

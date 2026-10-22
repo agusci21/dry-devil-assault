@@ -6,7 +6,9 @@ import 'package:dry_devil/infrastructure/ioc_manager.dart';
 import 'package:dry_devil/integrations/injector/injector.dart';
 import 'package:dry_devil/modules/home/components/system_info_panel/cubit/system_info_cubit.dart';
 import 'package:dry_devil/modules/home/services/system_info/input_output/get_system_info/get_system_info_output.dart';
+import 'package:dry_devil/modules/software/components/software_requirements_panel/cubit/software_requirements_cubit.dart';
 
+import 'modules/software/software_test_helpers.dart';
 import 'test_helpers.dart';
 
 void main() {
@@ -18,6 +20,9 @@ void main() {
       () => SystemInfoCubit(
         service: FakeSystemInfoService(GetSystemInfoSuccess(buildSystemInfo())),
       ),
+    );
+    injector.registerFactory<SoftwareRequirementsCubit>(
+      () => SoftwareRequirementsCubit(service: FakeSoftwareService()),
     );
 
     await tester.pumpWidget(const DryDevilApp());

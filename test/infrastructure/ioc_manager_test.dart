@@ -46,6 +46,11 @@ import 'package:dry_devil/modules/nmap/services/nmap_history/nmap_history_servic
 import 'package:dry_devil/modules/nmap/services/report_parser/i_nmap_report_parser.dart';
 import 'package:dry_devil/modules/nmap/services/report_parser/nmap_report_parser.dart';
 import 'package:dry_devil/modules/shell/components/app_shell/cubit/app_shell_cubit.dart';
+import 'package:dry_devil/modules/software/components/software_requirements_panel/cubit/software_requirements_cubit.dart';
+import 'package:dry_devil/modules/software/repositories/software/i_software_repository.dart';
+import 'package:dry_devil/modules/software/repositories/software/software_repository.dart';
+import 'package:dry_devil/modules/software/services/software/i_software_service.dart';
+import 'package:dry_devil/modules/software/services/software/software_service.dart';
 
 void main() {
   test('get throws when no dependencies are registered', () {
@@ -101,6 +106,12 @@ void main() {
     expect(
       IoCManager.get<HandshakeHistoryCubit>(),
       isA<HandshakeHistoryCubit>(),
+    );
+    expect(IoCManager.get<ISoftwareRepository>(), isA<SoftwareRepository>());
+    expect(IoCManager.get<ISoftwareService>(), isA<SoftwareService>());
+    expect(
+      IoCManager.get<SoftwareRequirementsCubit>(),
+      isA<SoftwareRequirementsCubit>(),
     );
     expect(IoCManager.get<AppShellCubit>(), isA<AppShellCubit>());
   });

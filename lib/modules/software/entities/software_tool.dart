@@ -1,0 +1,106 @@
+import 'package:equatable/equatable.dart';
+
+/// Native tools required by the auditing modules.
+enum SoftwareToolId { nmap, hashcat, hcxdumptool, hcxpcapngtool, iw }
+
+extension SoftwareToolInfo on SoftwareToolId {
+  String get label => switch (this) {
+    SoftwareToolId.nmap => 'Nmap',
+    SoftwareToolId.hashcat => 'Hashcat',
+    SoftwareToolId.hcxdumptool => 'hcxdumptool',
+    SoftwareToolId.hcxpcapngtool => 'hcxpcapngtool (hcxtools)',
+    SoftwareToolId.iw => 'iw',
+  };
+
+  String get executable => switch (this) {
+    SoftwareToolId.nmap => 'nmap',
+    SoftwareToolId.hashcat => 'hashcat',
+    SoftwareToolId.hcxdumptool => 'hcxdumptool',
+    SoftwareToolId.hcxpcapngtool => 'hcxpcapngtool',
+    SoftwareToolId.iw => 'iw',
+  };
+
+  List<String> get versionArguments => switch (this) {
+    SoftwareToolId.hcxdumptool || SoftwareToolId.hcxpcapngtool => const ['-v'],
+    _ => const ['--version'],
+  };
+
+  /// Debian/Raspberry Pi OS package that provides the tool.
+  String get packageName => switch (this) {
+    SoftwareToolId.hcxpcapngtool => 'hcxtools',
+    _ => executable,
+  };
+}
+
+/// Result of probing one native tool.
+final class SoftwareTool extends Equatable {
+  const SoftwareTool({
+    required this.id,
+    required this.installed,
+    this.version,
+  });
+
+  const SoftwareTool.missing(this.id)
+    : installed = false,
+      version = null;
+
+  final SoftwareToolId id;
+  final bool installed;
+
+  /// First line reported by the tool, or `null` when it could not be read.
+  final String? version;
+
+  bool get isMissing => !installed;
+
+  @override
+  List<Object?> get props => [id, installed, version];
+}
+
+/// Snapshot of every required tool and the install operation derived from it.
+final class SoftwareReport extends Equatable {
+  const SoftwareReport(this.tools);
+
+  final List<SoftwareTool> tools;
+
+  bool get allInstalled => tools.every((tool) => tool.installed);
+
+  List<SoftwareTool> get missing => [
+    for (final tool in tools)
+      if (tool.isMissing) tool,
+  ];
+
+  /// Unique package names required to install everything that is missing.
+  List<String> get missingPackages {
+    final packages = <String>{
+      for (final tool in missing) tool.id.packageName,
+    };
+    final sorted = packages.toList()..sort();
+    return sorted;
+  }
+
+  SoftwareTool? tool(SoftwareToolId id) {
+    for (final tool in tools) {
+      if (tool.id == id) return tool;
+    }
+    return null;
+  }
+
+  /// hcxdumptool and hcxpcapngtool must be built from matching versions.
+  bool get hcxtoolsVersionsMatch {
+    final dump = tool(SoftwareToolId.hcxdumptool)?.version;
+    final convert = tool(SoftwareToolId.hcxpcapngtool)?.version;
+    if (dump == null || convert == null) return true;
+    final a = _versionCore(dump);
+    final b = _versionCore(convert);
+    if (a == null || b == null) return true;
+    return a == b;
+  }
+
+  static String? _versionCore(String value) {
+    final match = RegExp(r'\d+(?:\.\d+){0,2}').firstMatch(value);
+    return match?.group(0);
+  }
+
+  @override
+  List<Object?> get props => [tools];
+}

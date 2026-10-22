@@ -11,7 +11,10 @@ kiosk táctil (scroll con controles, botones grandes). Pensada para pentesting y
 Base de arquitectura lista para que un LLM genere las features. Hoy implementa:
 
 - **Home**: información del sistema (SO, kernel, CPU, uptime, carga, memoria,
-  temperatura, IP) leída de `/proc` y `/sys`.
+  temperatura, IP) leída de `/proc` y `/sys`, más la tarjeta **Software
+  requerido**: comprueba Nmap, Hashcat, hcxdumptool, hcxpcapngtool e `iw`, muestra
+  sus versiones y permite instalar desde la propia app los paquetes que falten
+  con `apt-get` (root + Internet).
 - **Nmap** (Escaneo de redes): asistente de 5 pasos con navegación en el appbar
   y UI 100 % táctil (sin teclado): objetivo IP/CIDR con octetos + máscara,
   técnicas y puertos simples, opciones avanzadas plegadas, detección, NSE,

@@ -24,6 +24,7 @@ void main() {
     // lleva ":" porque la fila es inline).
     expect(find.textContaining('Sistema operativo'), findsOneWidget);
     expect(find.textContaining('Kernel'), findsOneWidget);
+    expect(find.text('Software requerido'), findsOneWidget);
 
     // La segunda página del panel es accesible con el botón inferior.
     await tester.tap(find.byIcon(Icons.keyboard_arrow_down));
