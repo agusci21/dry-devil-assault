@@ -1,15 +1,30 @@
 import 'package:dry_devil/integrations/app_lifecycle/app_lifecycle.dart';
 import 'package:dry_devil/integrations/app_lifecycle/i_app_lifecycle.dart';
+import 'package:dry_devil/integrations/hcx_output/hcx_capture_files.dart';
+import 'package:dry_devil/integrations/hcx_output/i_hcx_capture_files.dart';
 import 'package:dry_devil/integrations/injector/i_injector.dart';
 import 'package:dry_devil/integrations/injector/injector.dart';
 import 'package:dry_devil/integrations/nmap_output/i_nmap_xml_output.dart';
 import 'package:dry_devil/integrations/nmap_output/nmap_xml_output.dart';
 import 'package:dry_devil/integrations/process/i_process_runner.dart';
 import 'package:dry_devil/integrations/process/process_runner.dart';
+import 'package:dry_devil/integrations/storage/hive_handshake_history_store.dart';
 import 'package:dry_devil/integrations/storage/hive_nmap_history_store.dart';
+import 'package:dry_devil/integrations/storage/i_handshake_history_store.dart';
 import 'package:dry_devil/integrations/storage/i_nmap_history_store.dart';
 import 'package:dry_devil/integrations/system_info_source/i_system_info_source.dart';
 import 'package:dry_devil/integrations/system_info_source/system_info_source.dart';
+import 'package:dry_devil/modules/handshake/components/handshake_history_panel/cubit/handshake_history_cubit.dart';
+import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_cubit.dart';
+import 'package:dry_devil/modules/handshake/repositories/handshake/handshake_repository.dart';
+import 'package:dry_devil/modules/handshake/repositories/handshake/i_handshake_repository.dart';
+import 'package:dry_devil/modules/handshake/repositories/handshake_history/handshake_history_repository.dart';
+import 'package:dry_devil/modules/handshake/repositories/handshake_history/i_handshake_history_repository.dart';
+import 'package:dry_devil/modules/handshake/services/handshake/handshake_service.dart';
+import 'package:dry_devil/modules/handshake/services/handshake/i_handshake_service.dart';
+import 'package:dry_devil/modules/handshake/services/handshake_history/handshake_history_service.dart';
+import 'package:dry_devil/modules/handshake/services/handshake_history/i_handshake_history_service.dart';
+import 'package:dry_devil/modules/handshake/services/parser/handshake_parser.dart';
 import 'package:dry_devil/modules/home/components/system_info_panel/cubit/system_info_cubit.dart';
 import 'package:dry_devil/modules/home/repositories/system_info/i_system_info_repository.dart';
 import 'package:dry_devil/modules/home/repositories/system_info/system_info_repository.dart';
@@ -45,6 +60,13 @@ abstract final class IoCManager {
       ..registerLazySingleton<INmapXmlOutputFactory>(NmapXmlOutputFactory.new)
       ..registerLazySingleton<INmapHistoryStore>(
         () => const HiveNmapHistoryStore(),
+      )
+      ..registerLazySingleton<IHcxCaptureFiles>(HcxCaptureFiles.new)
+      ..registerLazySingleton<IHandshakeHistoryStore>(
+        () => const HiveHandshakeHistoryStore(),
+      )
+      ..registerLazySingleton<IHandshakeParser>(
+        () => const HandshakeParser(),
       )
       ..registerLazySingleton<ISystemInfoSource>(
         () => SystemInfoSource(processRunner: i.resolve<IProcessRunner>()),
@@ -89,6 +111,38 @@ abstract final class IoCManager {
       )
       ..registerFactory<NmapHistoryCubit>(
         () => NmapHistoryCubit(service: i.resolve<INmapHistoryService>()),
+      )
+      ..registerLazySingleton<IHandshakeRepository>(
+        () => HandshakeRepository(
+          processRunner: i.resolve<IProcessRunner>(),
+          captureFiles: i.resolve<IHcxCaptureFiles>(),
+          parser: i.resolve<IHandshakeParser>(),
+        ),
+      )
+      ..registerLazySingleton<IHandshakeHistoryRepository>(
+        () => HandshakeHistoryRepository(
+          store: i.resolve<IHandshakeHistoryStore>(),
+        ),
+      )
+      ..registerLazySingleton<IHandshakeService>(
+        () => HandshakeService(repository: i.resolve<IHandshakeRepository>()),
+      )
+      ..registerLazySingleton<IHandshakeHistoryService>(
+        () => HandshakeHistoryService(
+          repository: i.resolve<IHandshakeHistoryRepository>(),
+        ),
+      )
+      ..registerFactory<HandshakeCubit>(
+        () => HandshakeCubit(
+          service: i.resolve<IHandshakeService>(),
+          historyService: i.resolve<IHandshakeHistoryService>(),
+          parser: i.resolve<IHandshakeParser>(),
+        ),
+      )
+      ..registerFactory<HandshakeHistoryCubit>(
+        () => HandshakeHistoryCubit(
+          service: i.resolve<IHandshakeHistoryService>(),
+        ),
       )
       ..registerFactory<AppShellCubit>(
         () => AppShellCubit(appLifecycle: i.resolve<IAppLifecycle>()),

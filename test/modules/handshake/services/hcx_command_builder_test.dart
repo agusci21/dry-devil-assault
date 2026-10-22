@@ -1,0 +1,172 @@
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:dry_devil/modules/handshake/entities/handshake_band.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_config.dart';
+import 'package:dry_devil/modules/handshake/entities/hcx_version.dart';
+import 'package:dry_devil/modules/handshake/entities/wifi_access_point.dart';
+import 'package:dry_devil/modules/handshake/services/command_builder/hcx_command_builder.dart';
+
+void main() {
+  const resolver = HcxCommandBuilderResolver();
+  const v7 = HcxCommandBuilderV7();
+  const v6 = HcxCommandBuilderV6();
+  const target = HandshakeConfig(
+    interfaceName: 'wlan1',
+    target: WifiAccessPointFixture.target,
+  );
+
+  test('resolver selects the dialect or null', () {
+    expect(resolver.resolve(HcxVersion.v7), isA<HcxCommandBuilderV7>());
+    expect(resolver.resolve(HcxVersion.v6), isA<HcxCommandBuilderV6>());
+    expect(resolver.resolve(null), isNull);
+    expect(v7.version, HcxVersion.v7);
+    expect(v6.version, HcxVersion.v6);
+  });
+
+  group('v7', () {
+    test('builds the active rcascan discovery', () {
+      final command = v7.buildScan(
+        const HandshakeConfig(interfaceName: 'wlan1'),
+      );
+      expect(command.executable, 'hcxdumptool');
+      expect(command.arguments, [
+        '-i',
+        'wlan1',
+        '--rcascan=active',
+        '--rds=3',
+        '--rdt',
+        '-F',
+      ]);
+      expect(command.summary, contains('canales'));
+    });
+
+    test('builds a targeted passive capture in the AP channel', () {
+      final command = v7.buildCapture(target, '/tmp/a.pcapng');
+      expect(command.arguments, containsAllInOrder(['-i', 'wlan1']));
+      expect(command.arguments, containsAllInOrder(['-w', '/tmp/a.pcapng']));
+      expect(command.arguments, containsAllInOrder(['-f', '2437']));
+      expect(command.arguments, contains('--m2max=0'));
+      expect(command.arguments, contains('--associationmax=0'));
+      expect(command.arguments, contains('--disable_disassociation'));
+      expect(command.arguments, contains('--proberesponsetx=0'));
+      expect(command.summary, contains('Pasivo'));
+      expect(command.summary, contains('MiRed'));
+    });
+
+    test('builds active captures without the passive flags', () {
+      const config = HandshakeConfig(
+        interfaceName: 'wlan1',
+        target: WifiAccessPointFixture.target,
+        passive: false,
+      );
+      final command = v7.buildCapture(config, '/tmp/a.pcapng');
+      expect(command.arguments, contains('--m2max=3'));
+      expect(command.arguments, contains('--associationmax=3'));
+      expect(command.arguments, contains('--proberesponsetx=1'));
+      expect(command.arguments, isNot(contains('--m2max=0')));
+      expect(command.summary, contains('Activo'));
+    });
+
+    test('uses band-specific channel plans when there is no target', () {
+      final auto = v7.buildCapture(
+        const HandshakeConfig(interfaceName: 'wlan1'),
+        '/tmp/a.pcapng',
+      );
+      expect(auto.arguments, contains('-F'));
+      expect(auto.summary, contains('Sin objetivo'));
+
+      final only24 = v7.buildCapture(
+        const HandshakeConfig(
+          interfaceName: 'wlan1',
+          band: HandshakeBand.only24,
+        ),
+        '/tmp/a.pcapng',
+      );
+      expect(only24.arguments, containsAllInOrder(['-c', '1a,6a,11a']));
+
+      final only5 = v7.buildCapture(
+        const HandshakeConfig(
+          interfaceName: 'wlan1',
+          band: HandshakeBand.only5,
+        ),
+        '/tmp/a.pcapng',
+      );
+      expect(only5.arguments.join(' '), contains('36b'));
+    });
+  });
+
+  group('v6', () {
+    test('builds the legacy rcascan discovery', () {
+      final command = v6.buildScan(
+        const HandshakeConfig(interfaceName: 'wlan0'),
+      );
+      expect(command.arguments, [
+        '-i',
+        'wlan0',
+        '--do_rcascan',
+        '-s',
+        '4',
+      ]);
+      expect(command.summary, contains('2,4/5 GHz'));
+    });
+
+    test('builds a targeted passive capture by frequency', () {
+      final command = v6.buildCapture(target, '/tmp/a.pcapng');
+      expect(command.arguments, containsAllInOrder(['-o', '/tmp/a.pcapng']));
+      expect(command.arguments, containsAllInOrder(['-c', '2437']));
+      expect(command.arguments, contains('--disable_deauthentication'));
+      expect(command.arguments, contains('--disable_ap_attacks'));
+      expect(command.arguments, contains('--disable_client_attacks'));
+      expect(command.summary, contains('Pasivo'));
+    });
+
+    test('builds active and band-specific variants', () {
+      const active = HandshakeConfig(
+        interfaceName: 'wlan1',
+        target: WifiAccessPointFixture.target,
+        passive: false,
+      );
+      final activeCommand = v6.buildCapture(active, '/tmp/a.pcapng');
+      expect(
+        activeCommand.arguments,
+        isNot(contains('--disable_deauthentication')),
+      );
+      expect(activeCommand.summary, contains('Activo'));
+
+      final auto = v6.buildCapture(
+        const HandshakeConfig(interfaceName: 'wlan1'),
+        '/tmp/a.pcapng',
+      );
+      expect(auto.arguments, containsAllInOrder(['-s', '4']));
+      expect(auto.summary, contains('Sin objetivo'));
+
+      final only24 = v6.buildCapture(
+        const HandshakeConfig(
+          interfaceName: 'wlan1',
+          band: HandshakeBand.only24,
+        ),
+        '/tmp/a.pcapng',
+      );
+      expect(only24.arguments, containsAllInOrder(['-s', '2']));
+
+      final only5 = v6.buildCapture(
+        const HandshakeConfig(
+          interfaceName: 'wlan1',
+          band: HandshakeBand.only5,
+        ),
+        '/tmp/a.pcapng',
+      );
+      expect(only5.arguments, containsAllInOrder(['-s', '3']));
+    });
+  });
+}
+
+abstract final class WifiAccessPointFixture {
+  static const target = WifiAccessPoint(
+    bssid: 'aa:bb:cc:dd:ee:ff',
+    ssid: 'MiRed',
+    channel: 6,
+    frequencyMhz: 2437,
+    signalDbm: -45,
+  );
+}

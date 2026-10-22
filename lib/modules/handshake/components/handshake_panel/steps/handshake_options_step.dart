@@ -1,0 +1,132 @@
+import 'package:flutter/material.dart';
+
+import 'package:dry_devil/application/theme/app_theme.dart';
+import 'package:dry_devil/core/widgets/dd_button.dart';
+import 'package:dry_devil/core/widgets/dd_expansion_panel.dart';
+import 'package:dry_devil/core/widgets/dd_info_row.dart';
+import 'package:dry_devil/core/widgets/dd_number_stepper.dart';
+import 'package:dry_devil/core/widgets/dd_text.dart';
+import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_cubit.dart';
+import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_state.dart';
+
+/// Step 3: aggressiveness, auto-stop and time limit.
+final class HandshakeOptionsStep extends StatelessWidget {
+  const HandshakeOptionsStep({
+    super.key,
+    required this.state,
+    required this.cubit,
+  });
+
+  final HandshakeState state;
+  final HandshakeCubit cubit;
+
+  @override
+  Widget build(BuildContext context) {
+    final config = state.config;
+    final target = config.target;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DdExpansionPanel(
+          title: 'Modo de captura',
+          subtitle: config.passive ? 'Pasivo (recomendado)' : 'Activo',
+          icon: Icons.shield_outlined,
+          initiallyExpanded: true,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              DdButton(
+                label: config.passive ? 'Modo pasivo' : 'Modo activo',
+                icon: config.passive
+                    ? Icons.visibility_outlined
+                    : Icons.flash_on,
+                selected: config.passive,
+                dense: true,
+                onPressed: () => cubit.setPassive(!config.passive),
+              ),
+              const SizedBox(height: DdSpacing.xs),
+              DdText(
+                config.passive
+                    ? 'Escucha y salta de canal. No asocia, no desautentica y '
+                          'no responde a clientes.'
+                    : 'Puede asociarse al AP y desautenticar clientes para '
+                          'forzar el handshake.',
+                variant: DdTextVariant.caption,
+                color: AppColors.textSecondary,
+              ),
+              const SizedBox(height: DdSpacing.sm),
+              DdButton(
+                label: config.stopAfterFirstHandshake
+                    ? 'Detener al primer handshake'
+                    : 'Seguir capturando',
+                icon: config.stopAfterFirstHandshake
+                    ? Icons.check_box
+                    : Icons.check_box_outline_blank,
+                dense: true,
+                selected: config.stopAfterFirstHandshake,
+                onPressed: () => cubit.setStopAfterFirstHandshake(
+                  !config.stopAfterFirstHandshake,
+                ),
+              ),
+              const SizedBox(height: DdSpacing.sm),
+              DdNumberStepper(
+                label: 'Duración máxima',
+                display: config.durationMinutes == 0
+                    ? 'Sin límite'
+                    : '${config.durationMinutes} min',
+                decrementKey: const ValueKey<String>(
+                  'handshake-duration-dec',
+                ),
+                incrementKey: const ValueKey<String>(
+                  'handshake-duration-inc',
+                ),
+                onStep: (delta) {
+                  final current = config.durationMinutes;
+                  var next = current + delta;
+                  if (next < 0) next = 0;
+                  if (next > 120) next = 120;
+                  cubit.setDurationMinutes(next);
+                },
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: DdSpacing.sm),
+        DdExpansionPanel(
+          title: 'Resumen',
+          icon: Icons.summarize_outlined,
+          initiallyExpanded: true,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              DdInfoRow(label: 'Adaptador', value: config.interfaceName),
+              DdInfoRow(
+                label: 'Objetivo',
+                value: target == null ? '—' : target.displayName,
+              ),
+              DdInfoRow(
+                label: 'BSSID',
+                value: target?.bssid ?? '—',
+                mono: true,
+              ),
+              DdInfoRow(
+                label: 'Canal',
+                value: target == null ? '—' : '${target.channel}',
+              ),
+              DdInfoRow(
+                label: 'Modo',
+                value: config.passive ? 'Pasivo' : 'Activo',
+              ),
+              DdInfoRow(
+                label: 'Duración',
+                value: config.durationMinutes == 0
+                    ? 'Sin límite'
+                    : '${config.durationMinutes} min',
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}

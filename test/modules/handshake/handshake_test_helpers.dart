@@ -1,0 +1,416 @@
+import 'dart:async';
+
+import 'package:dry_devil/core/errors/app_error.dart';
+import 'package:dry_devil/core/result/result.dart';
+import 'package:dry_devil/integrations/hcx_output/i_hcx_capture_files.dart';
+import 'package:dry_devil/integrations/process/i_process_runner.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_config.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_record.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_session.dart';
+import 'package:dry_devil/modules/handshake/entities/hcx_command.dart';
+import 'package:dry_devil/modules/handshake/entities/hcx_version.dart';
+import 'package:dry_devil/modules/handshake/entities/wifi_access_point.dart';
+import 'package:dry_devil/modules/handshake/entities/wireless_interface.dart';
+import 'package:dry_devil/modules/handshake/repositories/handshake/i_handshake_repository.dart';
+import 'package:dry_devil/modules/handshake/repositories/handshake/query/handshake_queries.dart';
+import 'package:dry_devil/modules/handshake/repositories/handshake_history/i_handshake_history_repository.dart';
+import 'package:dry_devil/modules/handshake/repositories/handshake_history/query/find_all_handshake_captures_query.dart';
+import 'package:dry_devil/modules/handshake/repositories/handshake_history/query/save_handshake_capture_command.dart';
+import 'package:dry_devil/modules/handshake/services/handshake/i_handshake_service.dart';
+import 'package:dry_devil/modules/handshake/services/handshake/input_output/check_environment/check_environment_input.dart';
+import 'package:dry_devil/modules/handshake/services/handshake/input_output/check_environment/check_environment_output.dart';
+import 'package:dry_devil/modules/handshake/services/handshake/input_output/finish_capture/finish_capture_input.dart';
+import 'package:dry_devil/modules/handshake/services/handshake/input_output/finish_capture/finish_capture_output.dart';
+import 'package:dry_devil/modules/handshake/services/handshake/input_output/list_interfaces/list_interfaces_input.dart';
+import 'package:dry_devil/modules/handshake/services/handshake/input_output/list_interfaces/list_interfaces_output.dart';
+import 'package:dry_devil/modules/handshake/services/handshake/input_output/restore_interface/restore_interface_input.dart';
+import 'package:dry_devil/modules/handshake/services/handshake/input_output/restore_interface/restore_interface_output.dart';
+import 'package:dry_devil/modules/handshake/services/handshake/input_output/scan_access_points/scan_access_points_input.dart';
+import 'package:dry_devil/modules/handshake/services/handshake/input_output/scan_access_points/scan_access_points_output.dart';
+import 'package:dry_devil/modules/handshake/services/handshake/input_output/start_capture/start_capture_input.dart';
+import 'package:dry_devil/modules/handshake/services/handshake/input_output/start_capture/start_capture_output.dart';
+import 'package:dry_devil/modules/handshake/services/handshake_history/i_handshake_history_service.dart';
+import 'package:dry_devil/modules/handshake/services/handshake_history/input_output/get_history/get_history_input.dart';
+import 'package:dry_devil/modules/handshake/services/handshake_history/input_output/get_history/get_history_output.dart';
+import 'package:dry_devil/modules/handshake/services/handshake_history/input_output/save_capture/save_capture_input.dart';
+import 'package:dry_devil/modules/handshake/services/handshake_history/input_output/save_capture/save_capture_output.dart';
+
+const HcxToolInfo defaultToolInfo = HcxToolInfo(
+  version: HcxVersion.v7,
+  dumpToolVersion: 'hcxdumptool 7.0.1',
+  convertToolVersion: 'hcxpcapngtool 7.0.1',
+);
+
+const WirelessInterface defaultInterface = WirelessInterface(
+  name: 'wlan1',
+  phy: 0,
+  type: 'managed',
+  channel: 6,
+  frequencyMhz: 2437,
+  monitorSupported: true,
+);
+
+final class FakeHandshakeService implements IHandshakeService {
+  CheckHandshakeEnvironmentOutput environmentOutput =
+      const CheckHandshakeEnvironmentSuccess(
+        toolInfo: defaultToolInfo,
+        isRoot: true,
+      );
+  ListWirelessInterfacesOutput interfacesOutput =
+      const ListWirelessInterfacesSuccess([defaultInterface]);
+  ScanAccessPointsOutput? scanOutput;
+  StartHandshakeCaptureOutput? captureOutput;
+  Completer<ScanAccessPointsOutput>? scanCompleter;
+  Completer<StartHandshakeCaptureOutput>? captureCompleter;
+  Completer<RestoreManagedInterfaceOutput>? restoreCompleter;
+  FinishHandshakeCaptureOutput finishOutput =
+      const FinishHandshakeCaptureSuccess(HandshakeConversion.empty());
+  RestoreManagedInterfaceOutput restoreOutput =
+      const RestoreManagedInterfaceSuccess(
+        InterfaceRestoreResult(wasMonitor: true),
+      );
+
+  int environmentCalls = 0;
+  int interfaceCalls = 0;
+  int scanCalls = 0;
+  int startCalls = 0;
+  int finishCalls = 0;
+  int restoreCalls = 0;
+
+  ScanAccessPointsInput? lastScanInput;
+  StartHandshakeCaptureInput? lastStartInput;
+  FinishHandshakeCaptureInput? lastFinishInput;
+  RestoreManagedInterfaceInput? lastRestoreInput;
+
+  @override
+  Future<CheckHandshakeEnvironmentOutput> checkEnvironment(
+    CheckHandshakeEnvironmentInput input,
+  ) async {
+    environmentCalls++;
+    return environmentOutput;
+  }
+
+  @override
+  Future<ListWirelessInterfacesOutput> listInterfaces(
+    ListWirelessInterfacesInput input,
+  ) async {
+    interfaceCalls++;
+    return interfacesOutput;
+  }
+
+  @override
+  Future<ScanAccessPointsOutput> scanAccessPoints(
+    ScanAccessPointsInput input,
+  ) async {
+    scanCalls++;
+    lastScanInput = input;
+    if (scanCompleter != null) return scanCompleter!.future;
+    return scanOutput ?? const ScanAccessPointsFailed(GenericError());
+  }
+
+  @override
+  Future<StartHandshakeCaptureOutput> startCapture(
+    StartHandshakeCaptureInput input,
+  ) async {
+    startCalls++;
+    lastStartInput = input;
+    if (captureCompleter != null) return captureCompleter!.future;
+    return captureOutput ??
+        const StartHandshakeCaptureFailed(GenericError());
+  }
+
+  @override
+  Future<FinishHandshakeCaptureOutput> finishCapture(
+    FinishHandshakeCaptureInput input,
+  ) async {
+    finishCalls++;
+    lastFinishInput = input;
+    return finishOutput;
+  }
+
+  @override
+  Future<RestoreManagedInterfaceOutput> restoreManagedInterface(
+    RestoreManagedInterfaceInput input,
+  ) async {
+    restoreCalls++;
+    lastRestoreInput = input;
+    if (restoreCompleter != null) return restoreCompleter!.future;
+    return restoreOutput;
+  }
+}
+
+final class FakeHandshakeHistoryService implements IHandshakeHistoryService {
+  SaveHandshakeCaptureOutput saveOutput =
+      const SaveHandshakeCaptureSuccess();
+  GetHandshakeHistoryOutput loadOutput =
+      const GetHandshakeHistorySuccess([]);
+
+  int saveCalls = 0;
+  int loadCalls = 0;
+  SaveHandshakeCaptureInput? lastSaveInput;
+
+  @override
+  Future<SaveHandshakeCaptureOutput> save(
+    SaveHandshakeCaptureInput input,
+  ) async {
+    saveCalls++;
+    lastSaveInput = input;
+    return saveOutput;
+  }
+
+  @override
+  Future<GetHandshakeHistoryOutput> load(GetHandshakeHistoryInput input) async {
+    loadCalls++;
+    return loadOutput;
+  }
+}
+
+final class FakeHandshakeRepository implements IHandshakeRepository {
+  Result<HcxToolInfo> toolsResult = const Success(defaultToolInfo);
+  Result<bool> rootResult = const Success(true);
+  Result<List<WirelessInterface>> interfacesResult =
+      const Success([defaultInterface]);
+  Result<HandshakeScanSession>? scanResult;
+  Result<HandshakeSession>? captureResult;
+  Result<HandshakeConversion> conversionResult =
+      const Success(HandshakeConversion.empty());
+  Result<InterfaceRestoreResult> restoreResult = const Success(
+    InterfaceRestoreResult(wasMonitor: true),
+  );
+
+  int detectCalls = 0;
+  int rootCalls = 0;
+  int interfaceCalls = 0;
+  int scanCalls = 0;
+  int captureCalls = 0;
+  int finishCalls = 0;
+  int restoreCalls = 0;
+
+  StartHandshakeScanQuery? lastScanQuery;
+  StartHandshakeCaptureQuery? lastCaptureQuery;
+  FinishHandshakeCaptureQuery? lastFinishQuery;
+  RestoreManagedInterfaceQuery? lastRestoreQuery;
+
+  @override
+  Future<Result<HcxToolInfo>> detectTools() async {
+    detectCalls++;
+    return toolsResult;
+  }
+
+  @override
+  Future<Result<bool>> isRoot() async {
+    rootCalls++;
+    return rootResult;
+  }
+
+  @override
+  Future<Result<List<WirelessInterface>>> listInterfaces() async {
+    interfaceCalls++;
+    return interfacesResult;
+  }
+
+  @override
+  Future<Result<HandshakeScanSession>> startScan(
+    StartHandshakeScanQuery query,
+  ) async {
+    scanCalls++;
+    lastScanQuery = query;
+    return scanResult ?? const Failure(GenericError());
+  }
+
+  @override
+  Future<Result<HandshakeSession>> startCapture(
+    StartHandshakeCaptureQuery query,
+  ) async {
+    captureCalls++;
+    lastCaptureQuery = query;
+    return captureResult ?? const Failure(GenericError());
+  }
+
+  @override
+  Future<Result<HandshakeConversion>> finishCapture(
+    FinishHandshakeCaptureQuery query,
+  ) async {
+    finishCalls++;
+    lastFinishQuery = query;
+    return conversionResult;
+  }
+
+  @override
+  Future<Result<InterfaceRestoreResult>> restoreManagedInterface(
+    RestoreManagedInterfaceQuery query,
+  ) async {
+    restoreCalls++;
+    lastRestoreQuery = query;
+    return restoreResult;
+  }
+}
+
+final class FakeHandshakeHistoryRepository
+    implements IHandshakeHistoryRepository {
+  Result<bool> saveResult = const Success(true);
+  Result<List<HandshakeRecord>> loadResult = const Success([]);
+  int saveCalls = 0;
+  int loadCalls = 0;
+
+  @override
+  Future<Result<bool>> save(SaveHandshakeCaptureCommand command) async {
+    saveCalls++;
+    return saveResult;
+  }
+
+  @override
+  Future<Result<List<HandshakeRecord>>> findAll(
+    FindAllHandshakeCapturesQuery query,
+  ) async {
+    loadCalls++;
+    return loadResult;
+  }
+}
+
+final class FakeHcxCaptureFiles implements IHcxCaptureFiles {
+  HcxCaptureFilesPaths paths = const HcxCaptureFilesPaths(
+    pcapngPath: '/tmp/capture.pcapng',
+    hashPath: '/tmp/capture.hc22000',
+  );
+  final Map<String, List<String>> files = {};
+  final Set<String> deleted = {};
+  Object? prepareError;
+  Object? deleteError;
+
+  @override
+  Future<HcxCaptureFilesPaths> prepare(String captureId) async {
+    if (prepareError != null) throw prepareError!;
+    return paths;
+  }
+
+  @override
+  Future<bool> exists(String path) async => files.containsKey(path);
+
+  @override
+  Future<List<String>> readLines(String path) async =>
+      files[path] ?? const [];
+
+  @override
+  Future<void> writeLines(String path, List<String> lines) async {
+    files[path] = List<String>.from(lines);
+  }
+
+  @override
+  Future<void> deleteFile(String path) async {
+    if (deleteError != null) throw deleteError!;
+    deleted.add(path);
+    files.remove(path);
+  }
+}
+
+final class QueuedProcessRunner implements IProcessRunner {
+  final List<CommandResult> runResults = [];
+  final List<IProcessHandle> startHandles = [];
+  Object? runError;
+  Object? startError;
+  final Set<String> throwingExecutables = <String>{};
+  int runCalls = 0;
+  int startCalls = 0;
+  String? lastExecutable;
+  List<String>? lastArguments;
+
+  @override
+  Future<CommandResult> run(String executable, List<String> arguments) async {
+    runCalls++;
+    lastExecutable = executable;
+    lastArguments = arguments;
+    if (runError != null) throw runError!;
+    if (throwingExecutables.contains(executable)) {
+      throw StateError('missing $executable');
+    }
+    if (runResults.isEmpty) {
+      return const CommandResult(exitCode: 0, stdout: '', stderr: '');
+    }
+    return runResults.removeAt(0);
+  }
+
+  @override
+  Future<IProcessHandle> start(
+    String executable,
+    List<String> arguments,
+  ) async {
+    startCalls++;
+    lastExecutable = executable;
+    lastArguments = arguments;
+    if (startError != null) throw startError!;
+    if (startHandles.isEmpty) return FakeProcessHandle();
+    return startHandles.removeAt(0);
+  }
+}
+
+final class FakeProcessHandle implements IProcessHandle {
+  final StreamController<String> stdoutController =
+      StreamController<String>.broadcast();
+  final StreamController<String> stderrController =
+      StreamController<String>.broadcast();
+  final Completer<int> exitCompleter = Completer<int>();
+  int killCalls = 0;
+
+  @override
+  Stream<String> get stdoutLines => stdoutController.stream;
+
+  @override
+  Stream<String> get stderrLines => stderrController.stream;
+
+  @override
+  Future<int> get exitCode => exitCompleter.future;
+
+  @override
+  void kill() => killCalls++;
+
+  void emitStdout(String line) => stdoutController.add(line);
+
+  void emitStderr(String line) => stderrController.add(line);
+
+  Future<void> finish(int code) async {
+    if (!stdoutController.isClosed) await stdoutController.close();
+    if (!stderrController.isClosed) await stderrController.close();
+    if (!exitCompleter.isCompleted) exitCompleter.complete(code);
+  }
+}
+
+HandshakeScanSession scanSessionFrom(FakeProcessHandle handle) =>
+    HandshakeScanSession(
+      stdoutLines: handle.stdoutLines,
+      stderrLines: handle.stderrLines,
+      exitCode: handle.exitCode,
+      stop: handle.kill,
+    );
+
+HandshakeSession captureSessionFrom(
+  FakeProcessHandle handle, {
+  String pcapngPath = '/tmp/capture.pcapng',
+  String hashPath = '/tmp/capture.hc22000',
+}) => HandshakeSession(
+  pcapngPath: pcapngPath,
+  hashPath: hashPath,
+  stdoutLines: handle.stdoutLines,
+  stderrLines: handle.stderrLines,
+  exitCode: handle.exitCode,
+  stop: handle.kill,
+);
+
+HandshakeConfig targetedConfig({
+  String interfaceName = 'wlan1',
+  bool passive = true,
+  bool stopAfterFirstHandshake = true,
+  int durationMinutes = 0,
+}) => HandshakeConfig(
+  interfaceName: interfaceName,
+  target: const WifiAccessPoint(
+    bssid: 'aa:bb:cc:dd:ee:ff',
+    ssid: 'MiRed',
+    channel: 6,
+    frequencyMhz: 2437,
+    signalDbm: -45,
+  ),
+  passive: passive,
+  stopAfterFirstHandshake: stopAfterFirstHandshake,
+  durationMinutes: durationMinutes,
+);

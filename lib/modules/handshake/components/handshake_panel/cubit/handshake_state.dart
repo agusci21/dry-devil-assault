@@ -1,0 +1,301 @@
+import 'package:equatable/equatable.dart';
+
+import 'package:dry_devil/modules/handshake/entities/handshake_config.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_event.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_record.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_session.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_stats.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_step.dart';
+import 'package:dry_devil/modules/handshake/entities/hcx_command.dart';
+import 'package:dry_devil/modules/handshake/entities/wifi_access_point.dart';
+import 'package:dry_devil/modules/handshake/entities/wireless_interface.dart';
+
+/// Lifecycle phase of the handshake feature.
+enum HandshakePhase { configuring, capturing, finishing, finished }
+
+/// Which pane is shown when the capture ends.
+enum HandshakeResultView { events, summary }
+
+const Object _unset = Object();
+
+/// Immutable state of `HandshakeCubit`.
+final class HandshakeState extends Equatable {
+  const HandshakeState({
+    required this.config,
+    required this.step,
+    required this.environmentKnown,
+    required this.toolInfo,
+    required this.isRoot,
+    required this.environmentError,
+    required this.managementMessage,
+    required this.interfaceMode,
+    required this.interfaces,
+    required this.interfacesLoading,
+    required this.interfacesError,
+    required this.accessPoints,
+    required this.newAccessPointBssids,
+    required this.scanning,
+    required this.scanError,
+    required this.phase,
+    required this.outcome,
+    required this.autoStopped,
+    required this.command,
+    required this.events,
+    required this.eventsTruncated,
+    required this.stats,
+    required this.exitCode,
+    required this.startedAt,
+    required this.finishedAt,
+    required this.elapsed,
+    required this.conversion,
+    required this.conversionError,
+    required this.hashPath,
+    required this.finishing,
+    required this.view,
+    required this.historySaved,
+    required this.historyError,
+  });
+
+  const HandshakeState.initial()
+    : config = const HandshakeConfig(),
+      step = HandshakeStep.adapter,
+      environmentKnown = false,
+      toolInfo = null,
+      isRoot = false,
+      environmentError = null,
+      managementMessage = null,
+      interfaceMode = WirelessInterfaceMode.unknown,
+      interfaces = const [],
+      interfacesLoading = false,
+      interfacesError = null,
+      accessPoints = const [],
+      newAccessPointBssids = const {},
+      scanning = false,
+      scanError = null,
+      phase = HandshakePhase.configuring,
+      outcome = HandshakeOutcome.none,
+      autoStopped = false,
+      command = null,
+      events = const [],
+      eventsTruncated = false,
+      stats = const HandshakeStats(),
+      exitCode = null,
+      startedAt = null,
+      finishedAt = null,
+      elapsed = null,
+      conversion = null,
+      conversionError = null,
+      hashPath = null,
+      finishing = false,
+      view = HandshakeResultView.events,
+      historySaved = false,
+      historyError = null;
+
+  final HandshakeConfig config;
+  final HandshakeStep step;
+  final bool environmentKnown;
+  final HcxToolInfo? toolInfo;
+  final bool isRoot;
+  final String? environmentError;
+  final String? managementMessage;
+  final WirelessInterfaceMode interfaceMode;
+
+  final List<WirelessInterface> interfaces;
+  final bool interfacesLoading;
+  final String? interfacesError;
+
+  final List<WifiAccessPoint> accessPoints;
+  final Set<String> newAccessPointBssids;
+  final bool scanning;
+  final String? scanError;
+
+  final HandshakePhase phase;
+  final HandshakeOutcome outcome;
+  final bool autoStopped;
+  final HcxCommand? command;
+
+  final List<HandshakeEvent> events;
+  final bool eventsTruncated;
+  final HandshakeStats stats;
+
+  final int? exitCode;
+  final DateTime? startedAt;
+  final DateTime? finishedAt;
+  final Duration? elapsed;
+
+  final HandshakeConversion? conversion;
+  final String? conversionError;
+  final String? hashPath;
+  final bool finishing;
+
+  final HandshakeResultView view;
+  final bool historySaved;
+  final String? historyError;
+
+  bool get hasPrevious => step.index > 0;
+
+  bool get canGoNext {
+    if (phase != HandshakePhase.configuring || scanning) return false;
+    if (environmentKnown && toolInfo == null) return false;
+    return switch (step) {
+      HandshakeStep.adapter => config.hasInterface,
+      HandshakeStep.target => config.hasTarget,
+      HandshakeStep.options => true,
+      HandshakeStep.confirm => false,
+    };
+  }
+
+  bool get canExecute =>
+      phase == HandshakePhase.configuring &&
+      step == HandshakeStep.confirm &&
+      command != null &&
+      environmentKnown &&
+      toolInfo != null &&
+      isRoot &&
+      config.hasInterface &&
+      config.hasTarget &&
+      !scanning;
+
+  /// Non-blocking warning shown on the confirmation step.
+  String? get privilegeWarning =>
+      environmentKnown && !isRoot
+      ? 'hcxdumptool necesita root. Ejecuta la app como root en la Pi; '
+            'sin privilegios la captura fallará.'
+      : null;
+
+  HandshakeState copyWith({
+    HandshakeConfig? config,
+    HandshakeStep? step,
+    bool? environmentKnown,
+    Object? toolInfo = _unset,
+    bool? isRoot,
+    Object? environmentError = _unset,
+    Object? managementMessage = _unset,
+    WirelessInterfaceMode? interfaceMode,
+    List<WirelessInterface>? interfaces,
+    bool? interfacesLoading,
+    Object? interfacesError = _unset,
+    List<WifiAccessPoint>? accessPoints,
+    Set<String>? newAccessPointBssids,
+    bool? scanning,
+    Object? scanError = _unset,
+    HandshakePhase? phase,
+    HandshakeOutcome? outcome,
+    bool? autoStopped,
+    Object? command = _unset,
+    List<HandshakeEvent>? events,
+    bool? eventsTruncated,
+    HandshakeStats? stats,
+    Object? exitCode = _unset,
+    Object? startedAt = _unset,
+    Object? finishedAt = _unset,
+    Object? elapsed = _unset,
+    Object? conversion = _unset,
+    Object? conversionError = _unset,
+    Object? hashPath = _unset,
+    bool? finishing,
+    HandshakeResultView? view,
+    bool? historySaved,
+    Object? historyError = _unset,
+  }) {
+    return HandshakeState(
+      config: config ?? this.config,
+      step: step ?? this.step,
+      environmentKnown: environmentKnown ?? this.environmentKnown,
+      toolInfo: identical(toolInfo, _unset)
+          ? this.toolInfo
+          : toolInfo as HcxToolInfo?,
+      isRoot: isRoot ?? this.isRoot,
+      environmentError: identical(environmentError, _unset)
+          ? this.environmentError
+          : environmentError as String?,
+      managementMessage: identical(managementMessage, _unset)
+          ? this.managementMessage
+          : managementMessage as String?,
+      interfaceMode: interfaceMode ?? this.interfaceMode,
+      interfaces: interfaces ?? this.interfaces,
+      interfacesLoading: interfacesLoading ?? this.interfacesLoading,
+      interfacesError: identical(interfacesError, _unset)
+          ? this.interfacesError
+          : interfacesError as String?,
+      accessPoints: accessPoints ?? this.accessPoints,
+      newAccessPointBssids:
+          newAccessPointBssids ?? this.newAccessPointBssids,
+      scanning: scanning ?? this.scanning,
+      scanError: identical(scanError, _unset)
+          ? this.scanError
+          : scanError as String?,
+      phase: phase ?? this.phase,
+      outcome: outcome ?? this.outcome,
+      autoStopped: autoStopped ?? this.autoStopped,
+      command: identical(command, _unset)
+          ? this.command
+          : command as HcxCommand?,
+      events: events ?? this.events,
+      eventsTruncated: eventsTruncated ?? this.eventsTruncated,
+      stats: stats ?? this.stats,
+      exitCode: identical(exitCode, _unset)
+          ? this.exitCode
+          : exitCode as int?,
+      startedAt: identical(startedAt, _unset)
+          ? this.startedAt
+          : startedAt as DateTime?,
+      finishedAt: identical(finishedAt, _unset)
+          ? this.finishedAt
+          : finishedAt as DateTime?,
+      elapsed: identical(elapsed, _unset) ? this.elapsed : elapsed as Duration?,
+      conversion: identical(conversion, _unset)
+          ? this.conversion
+          : conversion as HandshakeConversion?,
+      conversionError: identical(conversionError, _unset)
+          ? this.conversionError
+          : conversionError as String?,
+      hashPath: identical(hashPath, _unset)
+          ? this.hashPath
+          : hashPath as String?,
+      finishing: finishing ?? this.finishing,
+      view: view ?? this.view,
+      historySaved: historySaved ?? this.historySaved,
+      historyError: identical(historyError, _unset)
+          ? this.historyError
+          : historyError as String?,
+    );
+  }
+
+  @override
+  List<Object?> get props => [
+    config,
+    step,
+    environmentKnown,
+    toolInfo,
+    isRoot,
+    environmentError,
+    managementMessage,
+    interfaceMode,
+    interfaces,
+    interfacesLoading,
+    interfacesError,
+    accessPoints,
+    newAccessPointBssids,
+    scanning,
+    scanError,
+    phase,
+    outcome,
+    autoStopped,
+    command,
+    Object.hashAll(events),
+    eventsTruncated,
+    stats,
+    exitCode,
+    startedAt,
+    finishedAt,
+    elapsed,
+    conversion,
+    conversionError,
+    hashPath,
+    finishing,
+    view,
+    historySaved,
+    historyError,
+  ];
+}

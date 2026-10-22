@@ -62,8 +62,38 @@ Las features de auditoría ejecutarán herramientas nativas. Instalar en el
 dispositivo:
 
 ```bash
-sudo apt-get install -y nmap hcxtools aircrack-ng
+sudo apt-get install -y nmap hcxtools hcxdumptool aircrack-ng iw
 ```
+
+La captura de handshakes usa además `stdbuf` (paquete `coreutils`, ya presente
+en Raspberry Pi OS) para recibir la salida de hcxdumptool línea a línea. Se
+recomienda compilar hcxdumptool/hcxpcapngtool 7.x desde upstream; la app detecta
+la versión en runtime y también soporta el 6.x de los repositorios.
+
+Si usas NetworkManager, instala `nmcli` (paquete `network-manager`). La app
+detiene NetworkManager y wpa_supplicant mientras usa el adaptador
+(`systemctl stop`), los vuelve a arrancar desde **Reconectar WiFi** y usa
+`nmcli` para liberar/reconectar la interfaz. Si `nmcli` o `systemctl` no están,
+esas operaciones son best-effort y no bloquean la captura. **Mientras dure una
+búsqueda o captura la red del dispositivo puede quedar desconectada**; es
+intencionado para que hcxdumptool tenga acceso exclusivo.
+
+### hcxdumptool 7.x (opcional, recomendado)
+
+Compila e instala las dos herramientas emparejadas (las versiones deben
+coincidir):
+
+```bash
+git clone https://github.com/ZerBea/hcxdumptool.git
+cd hcxdumptool && make && sudo make install
+
+git clone https://github.com/ZerBea/hcxtools.git
+cd hcxtools && make && sudo make install
+```
+
+El módulo ejecuta `hcxdumptool -v` al arrancar; si detecta 7.x usa
+`--rcascan=active`, `--rds` y `--rds=4`, y si detecta 6.x usa `--do_rcascan` y
+`--enable_status`. No hay que elegir nada en la UI.
 
 La app las invoca a través de `IProcessRunner` (`integrations/process/`), así
 que la UI no acopla su presencia; cada feature debe documentar sus dependencias

@@ -1,0 +1,238 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_cubit.dart';
+import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_state.dart';
+import 'package:dry_devil/modules/handshake/components/handshake_panel/steps/handshake_adapter_step.dart';
+import 'package:dry_devil/modules/handshake/components/handshake_panel/steps/handshake_confirm_step.dart';
+import 'package:dry_devil/modules/handshake/components/handshake_panel/steps/handshake_target_step.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_config.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_step.dart';
+import 'package:dry_devil/modules/handshake/entities/hcx_command.dart';
+import 'package:dry_devil/modules/handshake/entities/wifi_access_point.dart';
+import 'package:dry_devil/modules/handshake/entities/wireless_interface.dart';
+import 'package:dry_devil/modules/handshake/services/parser/handshake_parser.dart';
+
+import '../../../test_helpers.dart';
+import '../handshake_test_helpers.dart';
+
+const _target = WifiAccessPoint(
+  bssid: 'aa:bb:cc:dd:ee:ff',
+  ssid: 'MiRed',
+  channel: 6,
+  frequencyMhz: 2437,
+  signalDbm: -45,
+);
+
+Future<HandshakeCubit> _cubit(FakeHandshakeService service) async {
+  final cubit = HandshakeCubit(
+    service: service,
+    historyService: FakeHandshakeHistoryService(),
+    parser: const HandshakeParser(),
+  );
+  addTearDown(cubit.close);
+  await cubit.initialize();
+  return cubit;
+}
+
+Widget _wrap(Widget child) =>
+    wrap(SingleChildScrollView(child: child));
+
+void main() {
+  testWidgets('adapter step shows loading, empty and selectable states',
+      (tester) async {
+    final service = FakeHandshakeService();
+    final cubit = await _cubit(service);
+
+    await tester.pumpWidget(
+      _wrap(
+        HandshakeAdapterStep(
+          state: HandshakeState.initial().copyWith(interfacesLoading: true),
+          cubit: cubit,
+        ),
+      ),
+    );
+    expect(find.text('Buscando adaptadores…'), findsOneWidget);
+
+    await tester.pumpWidget(
+      _wrap(
+        HandshakeAdapterStep(
+          state: HandshakeState.initial().copyWith(
+            environmentKnown: true,
+            toolInfo: defaultToolInfo,
+            interfaces: const [],
+          ),
+          cubit: cubit,
+        ),
+      ),
+    );
+    expect(find.textContaining('No se encontraron interfaces'), findsOneWidget);
+    await tester.tap(find.text('Actualizar adaptadores'));
+    await tester.pump();
+    expect(service.interfaceCalls, 2);
+
+    await tester.pumpWidget(
+      _wrap(
+        HandshakeAdapterStep(
+          state: HandshakeState.initial().copyWith(
+            environmentKnown: true,
+            toolInfo: defaultToolInfo,
+            interfaces: const [
+              WirelessInterface(name: 'wlan0', type: 'managed'),
+              defaultInterface,
+            ],
+            config: const HandshakeConfig(interfaceName: 'wlan1'),
+          ),
+          cubit: cubit,
+        ),
+      ),
+    );
+    await tester.tap(find.text('wlan0'));
+    await tester.pump();
+    expect(cubit.state.config.interfaceName, 'wlan0');
+  });
+
+  testWidgets('target step renders all signal strengths', (tester) async {    final cubit = await _cubit(FakeHandshakeService());
+    final accessPoints = [
+      const WifiAccessPoint(
+        bssid: 'aa:bb:cc:dd:ee:01',
+        ssid: 'Cuatro',
+        channel: 1,
+        frequencyMhz: 2412,
+        signalDbm: -45,
+      ),
+      const WifiAccessPoint(
+        bssid: 'aa:bb:cc:dd:ee:02',
+        ssid: 'Tres',
+        channel: 6,
+        frequencyMhz: 2437,
+        signalDbm: -60,
+      ),
+      const WifiAccessPoint(
+        bssid: 'aa:bb:cc:dd:ee:03',
+        ssid: 'Dos',
+        channel: 11,
+        frequencyMhz: 2462,
+        signalDbm: -75,
+      ),
+      const WifiAccessPoint(
+        bssid: 'aa:bb:cc:dd:ee:04',
+        ssid: 'Una',
+        channel: 1,
+        frequencyMhz: 2412,
+        signalDbm: -90,
+      ),
+    ];
+    await tester.pumpWidget(
+      _wrap(
+        HandshakeTargetStep(
+          state: HandshakeState.initial().copyWith(
+            step: HandshakeStep.target,
+            config: const HandshakeConfig(interfaceName: 'wlan1'),
+            accessPoints: accessPoints,
+          ),
+          cubit: cubit,
+        ),
+      ),
+    );
+    expect(find.byIcon(Icons.signal_wifi_4_bar), findsOneWidget);
+    expect(find.byIcon(Icons.network_wifi_3_bar), findsOneWidget);
+    expect(find.byIcon(Icons.network_wifi_2_bar), findsOneWidget);
+    expect(find.byIcon(Icons.network_wifi_1_bar), findsOneWidget);
+  });
+
+  testWidgets('confirm step warns when the app is not root', (tester) async {
+    final cubit = await _cubit(FakeHandshakeService());
+    await tester.pumpWidget(
+      _wrap(
+        HandshakeConfirmStep(
+          state: HandshakeState.initial().copyWith(
+            step: HandshakeStep.confirm,
+            environmentKnown: true,
+            isRoot: false,
+            config: const HandshakeConfig(
+              interfaceName: 'wlan1',
+              target: _target,
+            ),
+            command: const HcxCommand(
+              executable: 'hcxdumptool',
+              arguments: [],
+              summary: 'resumen',
+            ),
+          ),
+          cubit: cubit,
+        ),
+      ),
+    );
+    expect(find.textContaining('necesita root'), findsOneWidget);
+    expect(find.text('Iniciar captura'), findsOneWidget);
+  });
+
+  testWidgets('target step shows new networks on wide and compact layouts',
+      (tester) async {
+    final cubit = await _cubit(FakeHandshakeService());
+    const first = WifiAccessPoint(
+      bssid: 'aa:bb:cc:dd:ee:01',
+      ssid: 'Nueva',
+      channel: 1,
+      frequencyMhz: 2412,
+      signalDbm: -45,
+    );
+    const second = WifiAccessPoint(
+      bssid: 'aa:bb:cc:dd:ee:02',
+      ssid: 'Vieja',
+      channel: 6,
+      frequencyMhz: 2437,
+      signalDbm: -60,
+    );
+    final state = HandshakeState.initial().copyWith(
+      step: HandshakeStep.target,
+      config: const HandshakeConfig(interfaceName: 'wlan1'),
+      accessPoints: const [first, second],
+      newAccessPointBssids: const {'aa:bb:cc:dd:ee:01'},
+    );
+    setViewport(tester, const Size(800, 600));
+    await tester.pumpWidget(
+      _wrap(HandshakeTargetStep(state: state, cubit: cubit)),
+    );
+    expect(find.text('Redes nuevas'), findsOneWidget);
+    expect(find.text('NUEVA'), findsWidgets);
+
+    setViewport(tester, const Size(360, 600));
+    await tester.pumpWidget(
+      _wrap(HandshakeTargetStep(state: state, cubit: cubit)),
+    );
+    expect(find.text('Redes nuevas'), findsOneWidget);
+  });
+
+  testWidgets('target step shows discovered networks while scanning',
+      (tester) async {
+    final cubit = await _cubit(FakeHandshakeService());
+    const discovered = WifiAccessPoint(
+      bssid: 'aa:bb:cc:dd:ee:01',
+      ssid: 'MiRed',
+      channel: 1,
+      frequencyMhz: 2412,
+      signalDbm: -45,
+    );
+    final state = HandshakeState.initial().copyWith(
+      step: HandshakeStep.target,
+      config: const HandshakeConfig(interfaceName: 'wlan1'),
+      accessPoints: const [discovered],
+      newAccessPointBssids: const {'aa:bb:cc:dd:ee:01'},
+      scanning: true,
+    );
+    await tester.pumpWidget(
+      _wrap(HandshakeTargetStep(state: state, cubit: cubit)),
+    );
+    expect(find.text('Buscando redes cercanas…'), findsOneWidget);
+    expect(find.text('MiRed'), findsWidgets);
+    expect(find.text('NUEVA'), findsWidgets);
+
+    final empty = state.copyWith(accessPoints: const []);
+    await tester.pumpWidget(
+      _wrap(HandshakeTargetStep(state: empty, cubit: cubit)),
+    );
+    expect(find.text('Esperando redes…'), findsOneWidget);
+  });
+}

@@ -8,6 +8,10 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('arranca, muestra el navbar y navega', (tester) async {
+    tester.view.physicalSize = const Size(1024, 768);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     await app.main();
     await tester.pumpAndSettle();
 
@@ -59,5 +63,18 @@ void main() {
     expect(find.text('Comando a ejecutar'), findsOneWidget);
     expect(find.textContaining('.1/24'), findsWidgets);
     expect(find.text('Ejecutar escaneo'), findsOneWidget);
+
+    // Abre el asistente de handshakes sin lanzar herramientas nativas.
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    if (find.text('Captura de handshakes').evaluate().isEmpty) {
+      await tester.tap(find.byIcon(Icons.keyboard_arrow_down));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.text('Captura de handshakes'));
+    await tester.pumpAndSettle();
+    expect(find.text('Captura de handshakes'), findsOneWidget);
+    expect(find.textContaining('Paso 1/4'), findsOneWidget);
+    expect(find.text('Adaptador WiFi'), findsOneWidget);
   });
 }

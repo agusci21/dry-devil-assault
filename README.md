@@ -19,13 +19,25 @@ Base de arquitectura lista para que un LLM genere las features. Hoy implementa:
   coloreado y táctil, explicación y consola en vivo con scroll y botones.
   Ver [`docs/features/nmap/flow.md`](docs/features/nmap/flow.md) y el
   [`catálogo`](docs/features/nmap/catalog.md).
+- **Captura de handshakes** (`hcxtools`): asistente táctil de 4 pasos
+  (adaptador, red objetivo, opciones, confirmar), descubrimiento rcascan con
+  marca de **redes nuevas**, captura pasiva por defecto o activa opcional,
+  consola de eventos legibles, diales de métricas, liberación/reconexión de la
+  interfaz (modo monitor ⇄ gestionado), conversión a `.22000`, filtrado por
+  BSSID y guardado en Hive. Compatible con hcxdumptool 6.x y 7.x (detecta la
+  versión en runtime). Ver
+  [`docs/features/handshake/flow.md`](docs/features/handshake/flow.md).
+- **Historial**: selector **Escaneos / Handshakes** para consultar cada
+  servicio implementado.
+- **Hashcat**: pantalla placeholder a la que se navega automáticamente tras una
+  captura con hashes; muestra la captura y la ruta del `.22000` para la futura
+  ejecución de `hashcat -m 22000`.
 - **Shell**: panel superpuesto desplegable con las features potenciales
   (Escaneo de redes · Vulnerabilidades · Captura de handshakes · Ajustes).
 - **Design system** genérico (`Dd*`) y patrón completo
   **componente ⇄ cubit ⇄ servicio ⇄ repositorio ⇄ integración**.
 
-Features planificadas (no implementadas aún): detección de vulnerabilidades y
-captura de handshakes (`hcxtools`).
+Features planificadas (no implementadas aún): detección de vulnerabilidades.
 
 ## Arquitectura
 
@@ -57,6 +69,10 @@ los skills en [`.opencode/skills/`](.opencode/skills/).
 - Flutter SDK (channel stable).
 - `clang`, `cmake`, `ninja`, `gtk3-dev` (deps de Flutter Linux).
 - `nmap` para probar la feature de escaneo de redes.
+- `hcxdumptool` (captura) y `hcxtools` (conversión con `hcxpcapngtool`); en
+  Debian son paquetes separados. Se recomienda 7.x compilado desde upstream; la
+  app también soporta el 6.x de Raspberry Pi OS bookworm. `iw` para listar
+  interfaces y `coreutils` (`stdbuf`) para el buffering por línea.
 
 En la Pi la app corre como root y ejecuta `nmap` directamente. En el portátil,
 si no se ejecuta como root, la feature usa `sudo -n nmap`; para escaneos que

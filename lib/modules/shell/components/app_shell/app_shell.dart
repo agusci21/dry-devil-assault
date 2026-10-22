@@ -5,14 +5,22 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:dry_devil/application/theme/app_theme.dart';
 import 'package:dry_devil/core/constants/app_constants.dart';
+import 'package:dry_devil/core/formatters/format.dart';
 import 'package:dry_devil/core/widgets/dd_button.dart';
 import 'package:dry_devil/core/widgets/dd_icon_button.dart';
 import 'package:dry_devil/core/widgets/dd_scaffold.dart';
 import 'package:dry_devil/core/widgets/dd_speed_dial.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
+import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_cubit.dart';
+import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_state.dart';
+import 'package:dry_devil/modules/handshake/components/handshake_panel/handshake_panel.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_record.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_step.dart';
+import 'package:dry_devil/modules/handshake/entities/wireless_interface.dart';
+import 'package:dry_devil/modules/hashcat/components/hashcat_panel/hashcat_panel.dart';
+import 'package:dry_devil/modules/hashcat/entities/hashcat_launch_data.dart';
 import 'package:dry_devil/modules/home/components/system_info_panel/system_info_panel.dart';
-import 'package:dry_devil/modules/nmap/components/nmap_history_panel/nmap_history_panel.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_cubit.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_state.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/nmap_panel.dart';
@@ -21,6 +29,7 @@ import 'package:dry_devil/modules/nmap/entities/nmap_scan_config.dart';
 import 'package:dry_devil/modules/shell/components/app_shell/cubit/app_shell_cubit.dart';
 import 'package:dry_devil/modules/shell/components/app_shell/cubit/app_shell_state.dart';
 import 'package:dry_devil/modules/shell/components/coming_soon/coming_soon.dart';
+import 'package:dry_devil/modules/shell/components/history_panel/history_panel.dart';
 import 'package:dry_devil/modules/shell/entities/feature_option.dart';
 
 /// App shell: fullscreen layout with an overlay feature panel and a content
@@ -43,12 +52,16 @@ class _AppShellState extends State<AppShell> {
       widget.cubit ?? IoCManager.get<AppShellCubit>();
   final ValueNotifier<bool> _speedDialOpen = ValueNotifier<bool>(false);
   NmapCubit? _nmapCubit;
+  HandshakeCubit? _handshakeCubit;
+  HashcatLaunchData? _hashcatData;
+  HistoryFeature _historyFeature = HistoryFeature.networkScans;
   bool _historyDetailOpen = false;
 
   @override
   void dispose() {
     _speedDialOpen.dispose();
     _disposeNmapCubit();
+    _disposeHandshakeCubit();
     super.dispose();
   }
 
@@ -57,7 +70,15 @@ class _AppShellState extends State<AppShell> {
     _nmapCubit = null;
   }
 
+  void _disposeHandshakeCubit() {
+    _handshakeCubit?.close();
+    _handshakeCubit = null;
+  }
+
   NmapCubit _scanCubit() => _nmapCubit ??= IoCManager.get<NmapCubit>();
+
+  HandshakeCubit _captureCubit() =>
+      _handshakeCubit ??= IoCManager.get<HandshakeCubit>();
 
   void _rescanHost(NmapHost host) {
     _scanCubit().rescanHost(host);
@@ -115,6 +136,98 @@ class _AppShellState extends State<AppShell> {
     ];
   }
 
+  List<DdSpeedDialAction> _handshakeSpeedDialActions(
+    HandshakeCubit cubit,
+    HandshakeState state,
+  ) {
+    final busy =
+        state.phase == HandshakePhase.capturing ||
+        state.phase == HandshakePhase.finishing ||
+        state.scanning;
+    final monitor = state.interfaceMode == WirelessInterfaceMode.monitor;
+    return [
+      if (state.phase == HandshakePhase.finished)
+        DdSpeedDialAction(
+          icon: state.view == HandshakeResultView.summary
+              ? Icons.notifications_active_outlined
+              : Icons.insights_outlined,
+          label: state.view == HandshakeResultView.summary
+              ? 'Ver eventos'
+              : 'Ver resumen',
+          onPressed: state.view == HandshakeResultView.summary
+              ? cubit.showEvents
+              : cubit.showSummary,
+        ),
+      if (state.phase == HandshakePhase.capturing)
+        DdSpeedDialAction(
+          icon: Icons.stop,
+          label: 'Detener captura',
+          danger: true,
+          onPressed: cubit.stop,
+        ),
+      if (state.scanning)
+        DdSpeedDialAction(
+          icon: Icons.stop,
+          label: 'Detener búsqueda',
+          danger: true,
+          onPressed: cubit.stopScan,
+        ),
+      if (!busy)
+        DdSpeedDialAction(
+          icon: monitor ? Icons.portable_wifi_off : Icons.wifi,
+          label: monitor
+              ? 'Monitor activo · volver a gestionado'
+              : 'WiFi gestionado · reconectar',
+          selected: monitor,
+          onPressed: cubit.reconnectInterface,
+        ),
+      DdSpeedDialAction(
+        icon: Icons.history,
+        label: 'Historial de handshakes',
+        onPressed: _openHandshakeHistory,
+      ),
+      DdSpeedDialAction(
+        icon: Icons.power_settings_new,
+        label: 'Apagar',
+        danger: true,
+        onPressed: _cubit.closeApp,
+      ),
+    ];
+  }
+
+  void _openHandshakeHistory() {
+    _speedDialOpen.value = false;
+    setState(() => _historyFeature = HistoryFeature.handshakes);
+    _cubit.select(FeatureOption.history);
+  }
+
+  void _openHashcat(HandshakeState state) {
+    final conversion = state.conversion;
+    if (conversion == null || !conversion.hasHashes) return;
+    setState(() {
+      _hashcatData = HashcatLaunchData(
+        targetLabel: state.config.target?.displayName ?? 'Captura',
+        hashPath: state.hashPath,
+        hashCount: conversion.hashCount,
+        networks: conversion.networks,
+        autoStopped: state.autoStopped,
+      );
+    });
+    _cubit.select(FeatureOption.hashcat);
+  }
+
+  void _selectFeature(AppShellState state, FeatureOption option) {
+    setState(() {
+      if (option == FeatureOption.history) {
+        _historyFeature = HistoryFeature.networkScans;
+      }
+    });
+    _cubit.select(option);
+    if (state.panelExpanded) {
+      _cubit.togglePanel();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return DdScaffold(
@@ -125,6 +238,10 @@ class _AppShellState extends State<AppShell> {
         listener: (context, state) {
           if (state.selected != FeatureOption.networkScan) {
             _disposeNmapCubit();
+          }
+          if (state.selected != FeatureOption.handshakeCapture &&
+              state.selected != FeatureOption.hashcat) {
+            _disposeHandshakeCubit();
           }
           _speedDialOpen.value = false;
           _historyDetailOpen = false;
@@ -200,12 +317,7 @@ class _AppShellState extends State<AppShell> {
               child: _FeatureList(
                 selected: state.selected,
                 compact: compact,
-                onSelected: (option) {
-                  _cubit.select(option);
-                  if (state.panelExpanded) {
-                    _cubit.togglePanel();
-                  }
-                },
+                onSelected: (option) => _selectFeature(state, option),
               ),
             ),
           ],
@@ -219,10 +331,19 @@ class _AppShellState extends State<AppShell> {
     final nmapCubit = state.selected == FeatureOption.networkScan
         ? (_nmapCubit ??= IoCManager.get<NmapCubit>())
         : null;
+    final handshakeCubit = state.selected == FeatureOption.handshakeCapture
+        ? _captureCubit()
+        : state.selected == FeatureOption.hashcat
+        ? _handshakeCubit
+        : null;
+    final handshakeHeaderCubit =
+        state.selected == FeatureOption.handshakeCapture
+        ? handshakeCubit
+        : null;
     final hideHeader =
         state.selected == FeatureOption.history && _historyDetailOpen;
 
-    return Column(
+    final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (!hideHeader && nmapCubit != null)
@@ -261,6 +382,30 @@ class _AppShellState extends State<AppShell> {
               nmapState: nmapState,
             ),
           )
+        else if (!hideHeader && handshakeHeaderCubit != null)
+          BlocBuilder<HandshakeCubit, HandshakeState>(
+            bloc: handshakeHeaderCubit,
+            buildWhen: (previous, current) =>
+                previous.phase != current.phase ||
+                previous.step != current.step ||
+                previous.config != current.config ||
+                previous.canGoNext != current.canGoNext ||
+                previous.hasPrevious != current.hasPrevious ||
+                previous.scanning != current.scanning ||
+                previous.stats != current.stats ||
+                previous.outcome != current.outcome ||
+                previous.autoStopped != current.autoStopped ||
+                previous.interfaceMode != current.interfaceMode ||
+                previous.elapsed != current.elapsed ||
+                previous.historySaved != current.historySaved ||
+                previous.view != current.view,
+            builder: (context, handshakeState) => _buildHandshakeHeader(
+              state,
+              compact,
+              cubit: handshakeHeaderCubit,
+              handshakeState: handshakeState,
+            ),
+          )
         else if (!hideHeader)
           _buildHeader(state, compact),
         if (!hideHeader)
@@ -268,11 +413,135 @@ class _AppShellState extends State<AppShell> {
         Expanded(
           child: Padding(
             padding: EdgeInsets.fromLTRB(padding, 0, padding, padding),
-            child: _contentFor(state.selected, nmapCubit),
+            child: _contentFor(state.selected, nmapCubit, handshakeCubit),
           ),
         ),
       ],
     );
+    if (handshakeCubit == null) return content;
+    return BlocListener<HandshakeCubit, HandshakeState>(
+      bloc: handshakeCubit,
+      listenWhen: (previous, current) =>
+          previous.phase != current.phase ||
+          previous.conversion != current.conversion,
+      listener: (context, handshakeState) {
+        if (handshakeState.phase == HandshakePhase.finished &&
+            handshakeState.outcome != HandshakeOutcome.failed &&
+            (handshakeState.conversion?.hasHashes ?? false)) {
+          _openHashcat(handshakeState);
+        }
+      },
+      child: content,
+    );
+  }
+
+  Widget _buildHandshakeHeader(
+    AppShellState state,
+    bool compact, {
+    required HandshakeCubit cubit,
+    required HandshakeState handshakeState,
+  }) {
+    final padding = compact ? DdSpacing.xs : DdSpacing.md;
+    final gap = compact ? DdSpacing.sm : DdSpacing.md;
+    final controlSize = compact ? 40.0 : 48.0;
+    final configuring = handshakeState.phase == HandshakePhase.configuring;
+    final dialIcon = switch (handshakeState.interfaceMode) {
+      WirelessInterfaceMode.monitor => Icons.portable_wifi_off,
+      WirelessInterfaceMode.managed => Icons.wifi,
+      WirelessInterfaceMode.unknown => Icons.wifi_find,
+    };
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        padding,
+        compact ? DdSpacing.xs : DdSpacing.md,
+        padding,
+        0,
+      ),
+      child: Row(
+        children: [
+          DdIconButton(
+            icon: Icons.menu,
+            size: controlSize,
+            onPressed: _toggleFeaturePanel,
+          ),
+          SizedBox(width: gap),
+          if (configuring) ...[
+            Semantics(
+              button: true,
+              label: 'Paso anterior',
+              child: DdIconButton(
+                icon: Icons.chevron_left,
+                size: controlSize,
+                onPressed: handshakeState.hasPrevious
+                    ? cubit.previousStep
+                    : null,
+              ),
+            ),
+            const SizedBox(width: DdSpacing.xs),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DdText(
+                  state.selected.label,
+                  variant: compact ? DdTextVariant.body : DdTextVariant.heading,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                DdText(
+                  _handshakeSubtitle(handshakeState),
+                  variant: DdTextVariant.caption,
+                  color: AppColors.textSecondary,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          if (configuring) ...[
+            const SizedBox(width: DdSpacing.xs),
+            Semantics(
+              button: true,
+              label: 'Paso siguiente',
+              child: DdIconButton(
+                icon: Icons.chevron_right,
+                size: controlSize,
+                onPressed: handshakeState.canGoNext
+                    ? cubit.nextStep
+                    : null,
+              ),
+            ),
+          ],
+          SizedBox(width: gap),
+          DdSpeedDial(
+            actions: _handshakeSpeedDialActions(cubit, handshakeState),
+            icon: dialIcon,
+            size: controlSize,
+            badge: handshakeState.historySaved,
+            openCloseDial: _speedDialOpen,
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _handshakeSubtitle(HandshakeState state) {
+    return switch (state.phase) {
+      HandshakePhase.configuring =>
+        'Paso ${state.step.index + 1}/${HandshakeStep.values.length} · '
+            '${state.step.label}'
+            '${state.scanning ? ' · Buscando…' : ''}',
+      HandshakePhase.capturing =>
+        'Capturando · ${Format.uptime(state.elapsed?.inSeconds ?? 0)} · '
+            '${state.config.target?.displayName ?? 'todas'}',
+      HandshakePhase.finishing => 'Procesando hashes…',
+      HandshakePhase.finished =>
+        '${state.conversion?.hashCount ?? 0} hashes · '
+            '${state.autoStopped ? 'Handshake detectado' : handshakeOutcomeLabel(state.outcome)}',
+    };
   }
 
   Widget _buildHeader(
@@ -477,24 +746,51 @@ class _AppShellState extends State<AppShell> {
     return '$target · $hosts hosts · $openPorts abiertos$saved';
   }
 
-  Widget _contentFor(FeatureOption option, NmapCubit? nmapCubit) =>
-      switch (option) {
-        FeatureOption.home => const SystemInfoPanel(),
-        FeatureOption.networkScan => NmapPanel(
-          cubit: nmapCubit,
-          ownsCubit: false,
-        ),
-        FeatureOption.history => NmapHistoryPanel(
-          onRescanHost: _rescanHost,
-          onRunSuggestion: _runSuggestion,
-          onDetailChanged: (open) {
-            if (_historyDetailOpen != open) {
-              setState(() => _historyDetailOpen = open);
-            }
-          },
-        ),
-        _ => ComingSoon(featureLabel: option.label),
-      };
+  Widget _buildHashcat(HandshakeCubit? cubit) {
+    if (cubit == null) return HashcatPanel(data: _hashcatData);
+    return BlocBuilder<HandshakeCubit, HandshakeState>(
+      bloc: cubit,
+      buildWhen: (previous, current) =>
+          previous.interfaceMode != current.interfaceMode ||
+          previous.managementMessage != current.managementMessage,
+      builder: (context, handshakeState) => HashcatPanel(
+        data: _hashcatData,
+        onReconnect: cubit.reconnectInterface,
+        monitorMode:
+            handshakeState.interfaceMode == WirelessInterfaceMode.monitor,
+        message: handshakeState.managementMessage,
+      ),
+    );
+  }
+
+  Widget _contentFor(
+    FeatureOption option,
+    NmapCubit? nmapCubit,
+    HandshakeCubit? handshakeCubit,
+  ) => switch (option) {
+    FeatureOption.home => const SystemInfoPanel(),
+    FeatureOption.networkScan => NmapPanel(
+      cubit: nmapCubit,
+      ownsCubit: false,
+    ),
+    FeatureOption.handshakeCapture => HandshakePanel(
+      cubit: handshakeCubit,
+      ownsCubit: false,
+    ),
+    FeatureOption.hashcat => _buildHashcat(handshakeCubit),
+    FeatureOption.history => HistoryPanel(
+      key: ValueKey<HistoryFeature>(_historyFeature),
+      initialFeature: _historyFeature,
+      onRescanHost: _rescanHost,
+      onRunSuggestion: _runSuggestion,
+      onDetailChanged: (open) {
+        if (_historyDetailOpen != open) {
+          setState(() => _historyDetailOpen = open);
+        }
+      },
+    ),
+    _ => ComingSoon(featureLabel: option.label),
+  };
 }
 
 /// Feature list with button-based paging.

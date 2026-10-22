@@ -3,15 +3,30 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
 import 'package:dry_devil/integrations/app_lifecycle/app_lifecycle.dart';
 import 'package:dry_devil/integrations/app_lifecycle/i_app_lifecycle.dart';
+import 'package:dry_devil/integrations/hcx_output/hcx_capture_files.dart';
+import 'package:dry_devil/integrations/hcx_output/i_hcx_capture_files.dart';
 import 'package:dry_devil/integrations/nmap_output/i_nmap_xml_output.dart';
 import 'package:dry_devil/integrations/nmap_output/nmap_xml_output.dart';
 import 'package:dry_devil/integrations/process/i_process_runner.dart';
+import 'package:dry_devil/integrations/storage/hive_handshake_history_store.dart';
 import 'package:dry_devil/integrations/storage/hive_nmap_history_store.dart';
+import 'package:dry_devil/integrations/storage/i_handshake_history_store.dart';
 import 'package:dry_devil/integrations/storage/i_nmap_history_store.dart';
 import 'package:dry_devil/integrations/process/process_runner.dart';
 import 'package:dry_devil/integrations/system_info_source/i_system_info_source.dart';
 import 'package:dry_devil/integrations/system_info_source/system_info_source.dart';
 import 'package:dry_devil/modules/home/components/system_info_panel/cubit/system_info_cubit.dart';
+import 'package:dry_devil/modules/handshake/components/handshake_history_panel/cubit/handshake_history_cubit.dart';
+import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_cubit.dart';
+import 'package:dry_devil/modules/handshake/repositories/handshake/handshake_repository.dart';
+import 'package:dry_devil/modules/handshake/repositories/handshake/i_handshake_repository.dart';
+import 'package:dry_devil/modules/handshake/repositories/handshake_history/handshake_history_repository.dart';
+import 'package:dry_devil/modules/handshake/repositories/handshake_history/i_handshake_history_repository.dart';
+import 'package:dry_devil/modules/handshake/services/handshake/handshake_service.dart';
+import 'package:dry_devil/modules/handshake/services/handshake/i_handshake_service.dart';
+import 'package:dry_devil/modules/handshake/services/handshake_history/handshake_history_service.dart';
+import 'package:dry_devil/modules/handshake/services/handshake_history/i_handshake_history_service.dart';
+import 'package:dry_devil/modules/handshake/services/parser/handshake_parser.dart';
 import 'package:dry_devil/modules/home/repositories/system_info/i_system_info_repository.dart';
 import 'package:dry_devil/modules/home/repositories/system_info/system_info_repository.dart';
 import 'package:dry_devil/modules/home/services/system_info/i_system_info_service.dart';
@@ -48,6 +63,12 @@ void main() {
       isA<NmapXmlOutputFactory>(),
     );
     expect(IoCManager.get<INmapHistoryStore>(), isA<HiveNmapHistoryStore>());
+    expect(IoCManager.get<IHcxCaptureFiles>(), isA<HcxCaptureFiles>());
+    expect(
+      IoCManager.get<IHandshakeHistoryStore>(),
+      isA<HiveHandshakeHistoryStore>(),
+    );
+    expect(IoCManager.get<IHandshakeParser>(), isA<HandshakeParser>());
     expect(IoCManager.get<ISystemInfoSource>(), isA<SystemInfoSource>());
     expect(
       IoCManager.get<ISystemInfoRepository>(),
@@ -66,6 +87,21 @@ void main() {
     expect(IoCManager.get<INmapHistoryService>(), isA<NmapHistoryService>());
     expect(IoCManager.get<NmapCubit>(), isA<NmapCubit>());
     expect(IoCManager.get<NmapHistoryCubit>(), isA<NmapHistoryCubit>());
+    expect(IoCManager.get<IHandshakeRepository>(), isA<HandshakeRepository>());
+    expect(
+      IoCManager.get<IHandshakeHistoryRepository>(),
+      isA<HandshakeHistoryRepository>(),
+    );
+    expect(IoCManager.get<IHandshakeService>(), isA<HandshakeService>());
+    expect(
+      IoCManager.get<IHandshakeHistoryService>(),
+      isA<HandshakeHistoryService>(),
+    );
+    expect(IoCManager.get<HandshakeCubit>(), isA<HandshakeCubit>());
+    expect(
+      IoCManager.get<HandshakeHistoryCubit>(),
+      isA<HandshakeHistoryCubit>(),
+    );
     expect(IoCManager.get<AppShellCubit>(), isA<AppShellCubit>());
   });
 }

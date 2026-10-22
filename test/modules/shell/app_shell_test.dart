@@ -599,18 +599,18 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('1/2'), findsOneWidget);
+    expect(find.text('1/3'), findsOneWidget);
     expect(find.text('Inicio'), findsOneWidget);
     expect(find.text('Captura de handshakes'), findsNothing);
 
     await tester.tap(find.byIcon(Icons.keyboard_arrow_down));
     await tester.pumpAndSettle();
-    expect(find.text('2/2'), findsOneWidget);
+    expect(find.text('2/3'), findsOneWidget);
     expect(find.text('Captura de handshakes'), findsOneWidget);
     expect(find.text('Ajustes'), findsWidgets);
 
     await tester.tap(find.byIcon(Icons.keyboard_arrow_up));
     await tester.pumpAndSettle();
-    expect(find.text('1/2'), findsOneWidget);
+    expect(find.text('1/3'), findsOneWidget);
   });
 }
