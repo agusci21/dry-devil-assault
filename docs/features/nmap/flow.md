@@ -41,11 +41,12 @@ y su salida en vivo.
      reemplaza el subtítulo por `n/m · IP · hostname` con un punto de color para
      el estado del host. A la izquierda del texto están `‹` / `›` para recorrer
      hosts; el índice se mueve junto con la lista y el detalle.
-   - **Menú radial de acciones**: consola, lista de hosts, topología y apagado
-     se agrupan en un único botón de acciones en la esquina superior derecha.
-     Al abrirlo se despliega un abanico radial y el centro se convierte en una
-     `X` que cierra el menú. El indicador de guardado (nube verde) va como badge
-     del botón, no como un botón extra.
+   - **Menú de acciones (speed dial)**: consola, lista de hosts, topología y
+     apagado se agrupan en un único botón de acciones en la esquina superior
+     derecha. Al abrirlo, el propio botón se transforma en una `X` y las
+     acciones se despliegan hacia abajo con etiquetas, sin scrim ni popup; la
+     pantalla de fondo sigue visible. El indicador de guardado (nube verde) va
+     como badge del botón, no como un botón extra.
    - **Lista**: hosts activos con el nombre de host como título y la IP como
      subtítulo cuando nmap la conoce; icono de SO con nombre y versión; badge de
      puertos abiertos y de vulnerabilidades. Cada tarjeta es táctil y abre el

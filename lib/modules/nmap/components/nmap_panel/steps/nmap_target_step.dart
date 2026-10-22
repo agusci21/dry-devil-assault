@@ -7,6 +7,9 @@ import 'package:dry_devil/core/widgets/dd_text.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_ip_target.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_scan_config.dart';
 
+/// Hold cadence for the IP octets: one third of the generic 80 ms repeat.
+const Duration _ipRepeatInterval = Duration(milliseconds: 240);
+
 /// Step 1: touch-only IPv4/CIDR target selector.
 final class NmapTargetStep extends StatelessWidget {
   const NmapTargetStep({
@@ -71,8 +74,8 @@ final class NmapTargetStep extends StatelessWidget {
               ),
               const SizedBox(height: DdSpacing.xs),
               DdText(
-                'Mantén pulsadas las flechas para avanzar rápido. La máscara '
-                '«sin /» equivale a un único host.',
+                'Mantén pulsadas las flechas para avanzar de forma continua. '
+                'La máscara «sin /» equivale a un único host.',
                 variant: DdTextVariant.caption,
                 color: AppColors.textSecondary,
               ),
@@ -149,6 +152,7 @@ class _IpSelector extends StatelessWidget {
                     display: '${ip.octets[index]}',
                     label: 'octeto ${index + 1}',
                     buttonSize: 38,
+                    repeatInterval: _ipRepeatInterval,
                     upKey: ValueKey<String>('nmap-octet-${index + 1}-up'),
                     downKey: ValueKey<String>('nmap-octet-${index + 1}-down'),
                     onStep: (delta) => onOctetStep(index, delta),
@@ -161,6 +165,7 @@ class _IpSelector extends StatelessWidget {
                 display: ip.mask == null ? 'sin /' : '/${ip.mask}',
                 label: 'máscara',
                 buttonSize: 38,
+                repeatInterval: _ipRepeatInterval,
                 upKey: const ValueKey<String>('nmap-mask-up'),
                 downKey: const ValueKey<String>('nmap-mask-down'),
                 onStep: onMaskStep,

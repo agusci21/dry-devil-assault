@@ -15,15 +15,18 @@ Al crear o modificar cualquier widget, componente, pantalla o estilo.
 - **Usa SIEMPRE los widgets `Dd*`** de `lib/core/widgets/`:
   `DdText`, `DdButton`, `DdIconButton`, `DdPanel`, `DdInfoRow`,
   `DdStatusIndicator`, `DdDivider`, `DdProgress`, `DdAlert`, `DdDpad`,
-  `DdRadialMenu`, `DdScaffold`. No uses `Text`/`ElevatedButton`/`ListView`
+  `DdSpeedDial`, `DdScaffold`. No uses `Text`/`ElevatedButton`/`ListView`
   crudos.
 - **Scroll con controles**: se permite scroll táctil y con rueda, pero todo
   contenido que no cabe debe usar `DdScrollArea` (barra visible + botones
-  arriba/abajo). No uses `SingleChildScrollView` directo en la UI.
-  La navegación de listas también puede hacerse con `DdDpad` o botones.
+  arriba/abajo). Cada pulsación avanza **1/3 de la velocidad anterior**
+  (`DdScrollArea.buttonStepFraction`). No uses `SingleChildScrollView` directo
+  en la UI. La navegación de listas también puede hacerse con `DdDpad` o botones.
 - **Una sola appbar**: no apiles una segunda barra de navegación. Los controles
   de una pantalla se acoplan a la cabecera existente y, si están relacionados,
-  se agrupan en un `DdRadialMenu` (consola, vista, topología, apagado, …).
+  se agrupan en un `DdSpeedDial` (consola, vista, topología, apagado, …). El
+  disparador se transforma en `X` al abrirse y las acciones se despliegan sin
+  scrim ni popup.
 - **Listas ancladas**: la selección debe quedar siempre completa en pantalla
   (`Scrollable.ensureVisible`); los cambios de detalle reinician el scroll.
 - **Contenido granular**: usa `DdExpansionPanel` por sección e incluso por

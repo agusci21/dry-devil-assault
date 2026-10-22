@@ -7,8 +7,8 @@ import 'package:dry_devil/application/theme/app_theme.dart';
 import 'package:dry_devil/core/constants/app_constants.dart';
 import 'package:dry_devil/core/widgets/dd_button.dart';
 import 'package:dry_devil/core/widgets/dd_icon_button.dart';
-import 'package:dry_devil/core/widgets/dd_radial_menu.dart';
 import 'package:dry_devil/core/widgets/dd_scaffold.dart';
+import 'package:dry_devil/core/widgets/dd_speed_dial.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
 import 'package:dry_devil/modules/home/components/system_info_panel/system_info_panel.dart';
@@ -41,12 +41,13 @@ final class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   late final AppShellCubit _cubit =
       widget.cubit ?? IoCManager.get<AppShellCubit>();
+  final ValueNotifier<bool> _speedDialOpen = ValueNotifier<bool>(false);
   NmapCubit? _nmapCubit;
-  bool _actionsOpen = false;
   bool _historyDetailOpen = false;
 
   @override
   void dispose() {
+    _speedDialOpen.dispose();
     _disposeNmapCubit();
     super.dispose();
   }
@@ -68,34 +69,27 @@ class _AppShellState extends State<AppShell> {
     _cubit.select(FeatureOption.networkScan);
   }
 
-  void _closeActions() {
-    setState(() => _actionsOpen = false);
-  }
-
-  void _toggleActions() {
-    setState(() => _actionsOpen = !_actionsOpen);
-  }
-
   void _toggleFeaturePanel() {
+    _speedDialOpen.value = false;
     _cubit.togglePanel();
   }
 
-  List<DdRadialAction> _radialActions(NmapCubit cubit, NmapState state) {
+  List<DdSpeedDialAction> _speedDialActions(NmapCubit cubit, NmapState state) {
     return [
       if (state.view == NmapResultView.results)
-        DdRadialAction(
+        DdSpeedDialAction(
           icon: Icons.article_outlined,
           label: 'Ver consola',
           onPressed: cubit.showConsole,
         )
       else if (state.canShowResults)
-        DdRadialAction(
+        DdSpeedDialAction(
           icon: Icons.insights_outlined,
           label: 'Ver resultados',
           onPressed: cubit.showResults,
         ),
       if (state.canShowResults) ...[
-        DdRadialAction(
+        DdSpeedDialAction(
           icon: Icons.view_list,
           label: 'Lista de hosts',
           selected:
@@ -103,7 +97,7 @@ class _AppShellState extends State<AppShell> {
               state.resultPane == NmapResultPane.list,
           onPressed: () => cubit.showResultPane(NmapResultPane.list),
         ),
-        DdRadialAction(
+        DdSpeedDialAction(
           icon: Icons.hub_outlined,
           label: 'Topología',
           selected:
@@ -112,7 +106,7 @@ class _AppShellState extends State<AppShell> {
           onPressed: () => cubit.showResultPane(NmapResultPane.topology),
         ),
       ],
-      DdRadialAction(
+      DdSpeedDialAction(
         icon: Icons.power_settings_new,
         label: 'Apagar',
         danger: true,
@@ -132,7 +126,7 @@ class _AppShellState extends State<AppShell> {
           if (state.selected != FeatureOption.networkScan) {
             _disposeNmapCubit();
           }
-          _actionsOpen = false;
+          _speedDialOpen.value = false;
           _historyDetailOpen = false;
         },
         builder: (context, state) {
@@ -141,22 +135,6 @@ class _AppShellState extends State<AppShell> {
             fit: StackFit.expand,
             children: [
               _buildContent(state, compact),
-              if (_actionsOpen && _nmapCubit != null)
-                Positioned.fill(
-                  child: BlocBuilder<NmapCubit, NmapState>(
-                    bloc: _nmapCubit,
-                    buildWhen: (previous, current) =>
-                        previous.phase != current.phase ||
-                        previous.view != current.view ||
-                        previous.resultPane != current.resultPane ||
-                        previous.report != current.report ||
-                        previous.historySaved != current.historySaved,
-                    builder: (context, nmapState) => DdRadialMenu(
-                      actions: _radialActions(_nmapCubit!, nmapState),
-                      onClose: _closeActions,
-                    ),
-                  ),
-                ),
               if (state.panelExpanded) ...[
                 Positioned.fill(child: _buildScrim()),
                 Positioned(
@@ -404,7 +382,7 @@ class _AppShellState extends State<AppShell> {
           ],
           SizedBox(width: gap),
           if (nmapCubit != null && finished && nmapState!.canShowResults)
-            _actionsButton(nmapState, controlSize)
+            _speedDial(nmapCubit, nmapState, controlSize)
           else
             Semantics(
               button: true,
@@ -454,37 +432,12 @@ class _AppShellState extends State<AppShell> {
     );
   }
 
-  Widget _actionsButton(NmapState nmapState, double size) {
-    return Semantics(
-      button: true,
-      label: _actionsOpen ? 'Cerrar acciones' : 'Abrir acciones del escaneo',
-      child: SizedBox(
-        width: size,
-        height: size,
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Positioned.fill(
-              child: DdIconButton(
-                icon: Icons.apps,
-                size: size,
-                selected: _actionsOpen,
-                onPressed: _toggleActions,
-              ),
-            ),
-            if (nmapState.historySaved)
-              const Positioned(
-                top: 1,
-                right: 1,
-                child: Icon(
-                  Icons.cloud_done_outlined,
-                  color: AppColors.success,
-                  size: 13,
-                ),
-              ),
-          ],
-        ),
-      ),
+  Widget _speedDial(NmapCubit cubit, NmapState nmapState, double size) {
+    return DdSpeedDial(
+      actions: _speedDialActions(cubit, nmapState),
+      size: size,
+      badge: nmapState.historySaved,
+      openCloseDial: _speedDialOpen,
     );
   }
 

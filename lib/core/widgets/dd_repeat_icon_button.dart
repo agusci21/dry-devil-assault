@@ -9,7 +9,7 @@ import 'package:dry_devil/application/theme/app_theme.dart';
 /// A short tap invokes [onPressed] once. Holding for 350 ms starts repeating
 /// and accelerates: the first ticks move by 1, then by 5, then by 10. Moving
 /// the pointer more than a few pixels cancels the gesture so it does not
-/// interfere with scrolling.
+/// interfere with scrolling. [repeatInterval] controls the repeat cadence.
 final class DdRepeatIconButton extends StatefulWidget {
   const DdRepeatIconButton({
     super.key,
@@ -17,6 +17,7 @@ final class DdRepeatIconButton extends StatefulWidget {
     required this.onPressed,
     this.onRepeat,
     this.size = 40,
+    this.repeatInterval = const Duration(milliseconds: 80),
     this.semanticLabel,
   });
 
@@ -24,6 +25,9 @@ final class DdRepeatIconButton extends StatefulWidget {
   final VoidCallback onPressed;
   final ValueChanged<int>? onRepeat;
   final double size;
+
+  /// Cadence between repeated steps while the pointer is held.
+  final Duration repeatInterval;
   final String? semanticLabel;
 
   @override
@@ -65,10 +69,7 @@ class _DdRepeatIconButtonState extends State<DdRepeatIconButton> {
     if (!mounted || !_pressed) return;
     _repeated = true;
     _repeatOnce();
-    _repeatTimer = Timer.periodic(
-      const Duration(milliseconds: 80),
-      (_) => _repeatOnce(),
-    );
+    _repeatTimer = Timer.periodic(widget.repeatInterval, (_) => _repeatOnce());
   }
 
   void _repeatOnce() {

@@ -198,5 +198,35 @@ void main() {
       expect(steps.length, greaterThan(1));
       expect(steps.every((step) => step < 0), isTrue);
     });
+    testWidgets('a slower repeat interval produces fewer steps', (
+      tester,
+    ) async {
+      Future<int> holdSteps(Duration interval) async {
+        final steps = <int>[];
+        await tester.pumpWidget(
+          _wrap(
+            DdNumberSpinner(
+              display: '0',
+              repeatInterval: interval,
+              onStep: steps.add,
+            ),
+          ),
+        );
+
+        final gesture = await tester.startGesture(
+          tester.getCenter(find.byIcon(Icons.keyboard_arrow_up)),
+        );
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump(const Duration(milliseconds: 480));
+        await gesture.up();
+        await tester.pumpAndSettle();
+        return steps.length;
+      }
+
+      final fastSteps = await holdSteps(const Duration(milliseconds: 80));
+      final slowSteps = await holdSteps(const Duration(milliseconds: 240));
+
+      expect(slowSteps, lessThan(fastSteps));
+    });
   });
 }

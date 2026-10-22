@@ -36,9 +36,19 @@ void main() {
     expect(button(Icons.keyboard_arrow_up).onPressed, isNull);
     expect(button(Icons.keyboard_arrow_down).onPressed, isNotNull);
 
+    final step = controller.position.viewportDimension * 0.8 / 3;
+
     await tester.tap(find.byIcon(Icons.keyboard_arrow_down));
     await tester.pumpAndSettle();
-    expect(controller.offset, greaterThan(0));
+    expect(controller.offset, closeTo(step, 0.01));
+
+    await tester.tap(find.byIcon(Icons.keyboard_arrow_down));
+    await tester.pumpAndSettle();
+    expect(controller.offset, closeTo(step * 2, 0.01));
+
+    await tester.tap(find.byIcon(Icons.keyboard_arrow_up));
+    await tester.pumpAndSettle();
+    expect(controller.offset, closeTo(step, 0.01));
 
     await tester.tap(find.byIcon(Icons.keyboard_arrow_up));
     await tester.pumpAndSettle();

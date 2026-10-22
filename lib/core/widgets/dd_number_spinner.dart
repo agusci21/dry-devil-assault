@@ -15,6 +15,7 @@ final class DdNumberSpinner extends StatelessWidget {
     required this.onStep,
     this.label,
     this.buttonSize = 38,
+    this.repeatInterval = const Duration(milliseconds: 80),
     this.upKey,
     this.downKey,
   });
@@ -23,6 +24,9 @@ final class DdNumberSpinner extends StatelessWidget {
   final ValueChanged<int> onStep;
   final String? label;
   final double buttonSize;
+
+  /// Cadence between repeated steps while an arrow is held.
+  final Duration repeatInterval;
   final Key? upKey;
   final Key? downKey;
 
@@ -39,6 +43,7 @@ final class DdNumberSpinner extends StatelessWidget {
             key: upKey,
             icon: Icons.keyboard_arrow_up,
             size: buttonSize,
+            repeatInterval: repeatInterval,
             semanticLabel: 'Aumentar $name',
             onPressed: () => onStep(1),
             onRepeat: onStep,
@@ -66,6 +71,7 @@ final class DdNumberSpinner extends StatelessWidget {
             key: downKey,
             icon: Icons.keyboard_arrow_down,
             size: buttonSize,
+            repeatInterval: repeatInterval,
             semanticLabel: 'Disminuir $name',
             onPressed: () => onStep(-1),
             onRepeat: (step) => onStep(-step),

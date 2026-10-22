@@ -57,7 +57,7 @@ flowchart LR
 
 | Directorio | Responsabilidad | Ejemplo |
 |---|---|---|
-| `core/widgets/` | design system genérico | `DdButton`, `DdText`, `DdRadialMenu` |
+| `core/widgets/` | design system genérico | `DdButton`, `DdText`, `DdSpeedDial` |
 | `core/errors/` | errores normalizados | `AppError` |
 | `core/result/` | resultado de operación | `Result<T>` |
 | `core/query/` | queries/comandos de repositorio | `FindAllQuery<T>` |

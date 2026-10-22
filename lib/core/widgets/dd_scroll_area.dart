@@ -19,6 +19,13 @@ final class DdScrollArea extends StatefulWidget {
     this.buttonSize = AppConstants.minTouchTarget,
   });
 
+  /// Fraction of the viewport advanced by each scroll-button press.
+  ///
+  /// One third of the previous 0.8 step. Button presses only advance the
+  /// viewport (they do not anchor a selection), so a smaller step keeps
+  /// navigation precise instead of jumping almost a full screen.
+  static const double buttonStepFraction = 0.8 / 3;
+
   final Widget child;
 
   /// Optional external controller. When omitted the widget owns its own.
@@ -120,7 +127,9 @@ class _DdScrollAreaState extends State<DdScrollArea> {
               child: DdIconButton(
                 icon: Icons.keyboard_arrow_up,
                 size: widget.buttonSize,
-                onPressed: _canScrollUp ? () => _scrollBy(-0.8) : null,
+                onPressed: _canScrollUp
+                    ? () => _scrollBy(-DdScrollArea.buttonStepFraction)
+                    : null,
               ),
             ),
             const SizedBox(height: DdSpacing.sm),
@@ -130,7 +139,9 @@ class _DdScrollAreaState extends State<DdScrollArea> {
               child: DdIconButton(
                 icon: Icons.keyboard_arrow_down,
                 size: widget.buttonSize,
-                onPressed: _canScrollDown ? () => _scrollBy(0.8) : null,
+                onPressed: _canScrollDown
+                    ? () => _scrollBy(DdScrollArea.buttonStepFraction)
+                    : null,
               ),
             ),
           ],

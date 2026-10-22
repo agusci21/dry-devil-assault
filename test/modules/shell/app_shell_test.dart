@@ -330,7 +330,7 @@ void main() {
     expect(find.byIcon(Icons.menu), findsOneWidget);
   });
 
-  testWidgets('groups result controls in the app bar radial menu', (
+  testWidgets('groups result controls in the app bar speed dial', (
     tester,
   ) async {
     setViewport(tester, const Size(480, 320));
