@@ -32,7 +32,26 @@ y su salida en vivo.
    que controla esa opción. Las filas de la explicación hacen lo mismo.
 5. **Ejecutar escaneo** arranca el proceso y muestra la consola en vivo. El
    usuario puede desplazarse con dedo/rueda y con los botones de scroll.
-6. **Detener** termina el proceso. Al finalizar se muestra el código de salida,
+6. Al terminar, el reporte XML de nmap se transforma en una **pantalla
+   dedicada de resultados** tipo Zenmap, a pantalla completa dentro del área
+   de contenido (sin la fila de estado ni las pestañas, para ganar altura):
+   - **Lista**: hosts activos con IP, hostname, SO y puertos abiertos. Cada
+     tarjeta es táctil y abre el detalle del host.
+   - **Topología**: mapa radial con los hosts alrededor del dispositivo. Los
+     hosts con traceroute se colocan en anillos según sus saltos. La navegación
+     usa una brújula de botones (oeste, norte, sur, este y abrir); el mapa
+     también selecciona el host más cercano al tocarlo.
+   - **Detalle**: resumen (estado, direcciones, MAC/fabricante, SO, uptime,
+     distancia, latencia), puertos con servicio/versión/CPE/scripts NSE,
+     coincidencias de SO, scripts de host y ruta (traceroute). La navegación
+     entre hosts es con `‹` / `›`; el contenido se desplaza con `DdScrollArea`.
+   - En pantallas grandes (≥400x520 lógicos) la lista o el mapa se muestran
+     junto al detalle del host seleccionado, en dos columnas.
+   - El botón de volver regresa a la consola; la pestaña **Resultados (N)** la
+     reabre.
+   - El resultado se guarda automáticamente en Hive y queda disponible en
+     **Historial**.
+7. **Detener** termina el proceso. Al finalizar se muestra el código de salida,
    la duración y los botones **Editar** (vuelve a Confirmar) y **Nuevo**
    (reinicia el asistente).
 
@@ -58,15 +77,36 @@ flowchart TD
   Cubit -->|checkPrivilege / start| Service[NmapService]
   Service -->|isRoot / start| Repo[NmapRepository]
   Repo -->|run id -u / start| Runner[IProcessRunner]
+  Repo -->|-oX scratch + read/delete| Xml[NmapXmlOutputFactory]
+  Cubit -->|parse XML| Parser[NmapReportParser]
+  Cubit -->|save record| History[NmapHistoryService]
+  History -->|save/read| HistoryRepo[NmapHistoryRepository]
+  HistoryRepo -->|write/read| Hive[(HiveBox nmap_scans)]
+  Panel -->|Historial| HistoryPanel[NmapHistoryPanel]
+  HistoryPanel -->|load| History
   Runner -->|Process.start| OS[(nmap o sudo -n nmap)]
 ```
 
 - `NmapCubit` mantiene el paso actual, la configuración, la vista previa, el
-  estado de ejecución y las líneas de consola.
+  estado de ejecución, las líneas de consola, el tiempo transcurrido y el
+  reporte parseado. Un `Timer.periodic` de 1 s actualiza `elapsed` mientras
+  nmap trabaja (el contador ya no se queda clavado en 1 s).
 - `NmapCommandBuilder` es una función pura de validación y construcción. No
   ejecuta nada.
 - `NmapService` traduce `Result` del repositorio a `Output` tipados.
-- `NmapRepository` es el único punto que habla con `IProcessRunner`.
+- `NmapRepository` es el único punto que habla con `IProcessRunner`: añade
+  `-oX <scratch>` a la invocación y expone `NmapSession.reportXml`.
+- `NmapXmlOutputFactory` crea el archivo temporal, lo lee con un límite de
+  4 MB y lo borra siempre (incluido el caso de error o cancelación).
+- `NmapReportParser` convierte el XML de nmap en `NmapScanReport`: hosts,
+  direcciones, hostnames, puertos, servicios, CPE, scripts, SO, traceroute y
+  estadísticas. Es tolerante con elementos desconocidos.
+- `NmapResultScreen` es la pantalla dedicada reutilizada por el escaneo en vivo
+  y por el historial. `NmapTopologyLayout` calcula anillos y selección
+  direccional; `NmapTopologyView` pinta el mapa y la brújula.
+- `NmapHistoryService`/`NmapHistoryRepository` guardan y leen
+  `NmapScanRecord`; `HiveNmapHistoryStore` abre la caja `nmap_scans` en el
+  límite de infraestructura.
 - `IProcessRunner.start` expone `stdoutLines`, `stderrLines`, `exitCode` y
   `kill`.
 
@@ -99,8 +139,22 @@ la pantalla cancela el escaneo**.
 - En desarrollo (usuario normal) la app detecta `id -u != 0` y antepone
   `sudo -n nmap`. `-n` evita que sudo intente pedir contraseña sin TTY.
 - Si sudo requiere contraseña, el proceso falla y la consola muestra el error.
-  Para depurar escaneos privilegiados en el portátil hace falta configurar sudo
-  sin contraseña para `nmap` o ejecutar la app como root.
+  Para depurar escaneos privilegiados en el portátil hay dos opciones:
+  1. Ejecutar la app como root con la configuración de VS Code
+     **Dry Devil · Linux 480x320 (root/sudo)**. Usa
+     `scripts/flutter_as_root.sh` como `customTool`, pide credenciales con
+     `pkexec` (o `sudo` + `zenity`) y devuelve la propiedad de `build/`,
+     `.dart_tool/` y `linux/flutter/` al terminar.
+  2. Configurar sudoers sin contraseña **solo para nmap** y lanzar la
+     configuración normal; el builder usará `sudo -n nmap`:
+
+     ```sudoers
+     # /etc/sudoers.d/dry-devil-nmap
+     tu_usuario ALL=(root) NOPASSWD: /usr/bin/nmap
+     ```
+
+     Valida con `sudo visudo -c` y usa `sudo -n nmap --version` para
+     comprobar que no pide contraseña.
 - La vista previa muestra `sudo -n` en rojo cuando corresponde.
 
 ## Validación y seguridad
@@ -131,26 +185,46 @@ Ver [`catalog.md`](catalog.md) para la lista completa de opciones expuestas.
 | Privilegios no detectados | `nmap_privilege_check_failed` | Se asume sudo -n |
 | nmap no se puede iniciar | `CouldNotExecute('nmap_start_failed')` | Consola con línea de error |
 | nmap termina con código ≠ 0 | — | Estado `Falló (código N)` |
+| No se puede guardar el historial | `CouldNotExecute('nmap_history_save_failed')` | `DdAlert` en la pantalla de resultados |
+| No se puede leer el historial | `CouldNotExecute('nmap_history_load_failed')` | `DdAlert` con **Reintentar** |
 
 ## Persistencia
 
-**No se persiste nada en esta versión.** La configuración y la salida viven solo
-en memoria mientras el componente está montado.
+Cada escaneo terminado se guarda en la caja Hive **`nmap_scans`** con:
 
-Antes de implementar historial o guardado de salidas hay que definir una
-**política de retención de salidas**:
+- comando visible, objetivos/red, resultado (`completed`/`failed`/`cancelled`),
+  código de salida, inicio, fin, duración y fecha de guardado;
+- el reporte completo (hosts, direcciones, puertos, servicios, CPE, scripts,
+  SO, traceroute y estadísticas).
 
-1. Consentimiento y autorización del operador.
-2. Ubicación y cifrado en reposo (Hive, disco, exportación).
-3. Tiempo de retención y borrado seguro.
-4. Acceso por usuario/sesión y auditoría.
-5. Redacción de datos sensibles (hostnames, IPs, credenciales, hashes,
-   handshakes).
-6. Tamaño máximo y política de rotación.
-7. Exportación y compartición.
+El modelo de cajas/documentos está en
+[`data-model.md`](data-model.md). La caja se abre en
+`HiveNmapHistoryStore`, nunca en la UI ni en el cubit. `HiveBootstrap.initForApp`
+inicializa Hive en el directorio de soporte de la app antes del composition
+root.
 
-Hasta que esa política esté aprobada, no se debe añadir una caja Hive ni escribir
-salidas de nmap en disco.
+El XML de nmap sigue siendo **temporal**: `NmapXmlOutputFactory` crea un
+directorio privado en `/tmp`, limita la lectura a 4 MB para no agotar la RAM de
+la Pi Zero 2 W y borra el archivo y el directorio en cuanto termina el proceso
+(también al cancelar o fallar). Lo que se conserva es el documento Hive, no el
+XML crudo.
+
+Política actual y límites:
+
+1. Uso local del operador; no hay exportación ni compartición desde la UI.
+2. Sin cifrado en reposo ni purga automática todavía; la caja puede contener
+   IPs y hostnames sensibles.
+3. El historial se lee completo; no se filtra por red ni por fecha.
+4. La retención/rotación y el borrado seguro quedan como decisión de producto
+   antes de añadir más funciones de compartición.
+
+## Historial
+
+`FeatureOption.history` monta `NmapHistoryPanel`. El panel carga
+`NmapHistoryService.load()`, muestra red, fecha/hora, comando, hosts, puertos y
+resultado, y al tocar un registro reutiliza `NmapResultScreen` (lista,
+topología y detalle) con los datos guardados. El botón de refrescar vuelve a
+leer la caja.
 
 ## Dependencia externa
 
@@ -165,9 +239,16 @@ La feature falla de forma controlada si el binario no existe al ejecutar.
 ## Tests
 
 - Unitarios del builder: catálogo, validaciones, sudo/no-sudo, explicaciones.
-- Unitarios del servicio y repositorio con fakes de `IProcessRunner`.
+- Unitarios del servicio y repositorio con fakes de `IProcessRunner` y de la
+  fábrica de XML temporal.
+- Unitarios del parser de reportes: XML completo, hosts caídos, atributos
+  ausentes, CDATA/comentarios/entidades y XML malformado.
 - Unitarios del cubit: privilegios, navegación, streaming, stop, edición,
-  reinicio y truncado.
-- Widgets: pasos, paneles, preview táctil, consola, scroll y ejecución.
+  reinicio, truncado, parseo del reporte, guardado en historial y temporizador
+  de duración.
+- Unitarios del historial: serialización del registro, repositorio (Hive store
+  fake), servicio, cubit y caja Hive real sobre un directorio temporal.
+- Widgets: pasos, paneles, preview táctil, consola, pantalla de resultados,
+  lista/topología, detalle de host, historial, scroll y ejecución.
 - Integración: arranque, navegación al wizard y vista previa del comando sin
   ejecutar un escaneo real.

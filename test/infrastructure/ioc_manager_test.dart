@@ -3,7 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
 import 'package:dry_devil/integrations/app_lifecycle/app_lifecycle.dart';
 import 'package:dry_devil/integrations/app_lifecycle/i_app_lifecycle.dart';
+import 'package:dry_devil/integrations/nmap_output/i_nmap_xml_output.dart';
+import 'package:dry_devil/integrations/nmap_output/nmap_xml_output.dart';
 import 'package:dry_devil/integrations/process/i_process_runner.dart';
+import 'package:dry_devil/integrations/storage/hive_nmap_history_store.dart';
+import 'package:dry_devil/integrations/storage/i_nmap_history_store.dart';
 import 'package:dry_devil/integrations/process/process_runner.dart';
 import 'package:dry_devil/integrations/system_info_source/i_system_info_source.dart';
 import 'package:dry_devil/integrations/system_info_source/system_info_source.dart';
@@ -13,12 +17,19 @@ import 'package:dry_devil/modules/home/repositories/system_info/system_info_repo
 import 'package:dry_devil/modules/home/services/system_info/i_system_info_service.dart';
 import 'package:dry_devil/modules/home/services/system_info/system_info_service.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_cubit.dart';
+import 'package:dry_devil/modules/nmap/components/nmap_history_panel/cubit/nmap_history_cubit.dart';
 import 'package:dry_devil/modules/nmap/repositories/nmap/i_nmap_repository.dart';
 import 'package:dry_devil/modules/nmap/repositories/nmap/nmap_repository.dart';
+import 'package:dry_devil/modules/nmap/repositories/nmap_history/i_nmap_history_repository.dart';
+import 'package:dry_devil/modules/nmap/repositories/nmap_history/nmap_history_repository.dart';
 import 'package:dry_devil/modules/nmap/services/command_builder/i_nmap_command_builder.dart';
 import 'package:dry_devil/modules/nmap/services/command_builder/nmap_command_builder.dart';
 import 'package:dry_devil/modules/nmap/services/nmap/i_nmap_service.dart';
 import 'package:dry_devil/modules/nmap/services/nmap/nmap_service.dart';
+import 'package:dry_devil/modules/nmap/services/nmap_history/i_nmap_history_service.dart';
+import 'package:dry_devil/modules/nmap/services/nmap_history/nmap_history_service.dart';
+import 'package:dry_devil/modules/nmap/services/report_parser/i_nmap_report_parser.dart';
+import 'package:dry_devil/modules/nmap/services/report_parser/nmap_report_parser.dart';
 import 'package:dry_devil/modules/shell/components/app_shell/cubit/app_shell_cubit.dart';
 
 void main() {
@@ -32,6 +43,11 @@ void main() {
 
     expect(IoCManager.get<IAppLifecycle>(), isA<AppLifecycle>());
     expect(IoCManager.get<IProcessRunner>(), isA<ProcessRunner>());
+    expect(
+      IoCManager.get<INmapXmlOutputFactory>(),
+      isA<NmapXmlOutputFactory>(),
+    );
+    expect(IoCManager.get<INmapHistoryStore>(), isA<HiveNmapHistoryStore>());
     expect(IoCManager.get<ISystemInfoSource>(), isA<SystemInfoSource>());
     expect(
       IoCManager.get<ISystemInfoRepository>(),
@@ -40,9 +56,16 @@ void main() {
     expect(IoCManager.get<ISystemInfoService>(), isA<SystemInfoService>());
     expect(IoCManager.get<SystemInfoCubit>(), isA<SystemInfoCubit>());
     expect(IoCManager.get<INmapCommandBuilder>(), isA<NmapCommandBuilder>());
+    expect(IoCManager.get<INmapReportParser>(), isA<NmapReportParser>());
     expect(IoCManager.get<INmapRepository>(), isA<NmapRepository>());
+    expect(
+      IoCManager.get<INmapHistoryRepository>(),
+      isA<NmapHistoryRepository>(),
+    );
     expect(IoCManager.get<INmapService>(), isA<NmapService>());
+    expect(IoCManager.get<INmapHistoryService>(), isA<NmapHistoryService>());
     expect(IoCManager.get<NmapCubit>(), isA<NmapCubit>());
+    expect(IoCManager.get<NmapHistoryCubit>(), isA<NmapHistoryCubit>());
     expect(IoCManager.get<AppShellCubit>(), isA<AppShellCubit>());
   });
 }

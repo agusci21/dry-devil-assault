@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/core/result/result.dart';
+import 'package:dry_devil/integrations/nmap_output/i_nmap_xml_output.dart';
 import 'package:dry_devil/integrations/process/i_process_runner.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_command.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_scan_config.dart';
@@ -17,6 +18,15 @@ import 'package:dry_devil/modules/nmap/services/nmap/input_output/check_nmap_pri
 import 'package:dry_devil/modules/nmap/services/nmap/input_output/check_nmap_privilege/check_nmap_privilege_output.dart';
 import 'package:dry_devil/modules/nmap/services/nmap/input_output/start_nmap_scan/start_nmap_scan_input.dart';
 import 'package:dry_devil/modules/nmap/services/nmap/input_output/start_nmap_scan/start_nmap_scan_output.dart';
+import 'package:dry_devil/modules/nmap/entities/nmap_scan_record.dart';
+import 'package:dry_devil/modules/nmap/services/nmap_history/i_nmap_history_service.dart';
+import 'package:dry_devil/modules/nmap/services/nmap_history/input_output/get_nmap_history/get_nmap_history_input.dart';
+import 'package:dry_devil/modules/nmap/services/nmap_history/input_output/get_nmap_history/get_nmap_history_output.dart';
+import 'package:dry_devil/modules/nmap/services/nmap_history/input_output/save_nmap_scan/save_nmap_scan_input.dart';
+import 'package:dry_devil/modules/nmap/services/nmap_history/input_output/save_nmap_scan/save_nmap_scan_output.dart';
+import 'package:dry_devil/modules/nmap/services/report_parser/i_nmap_report_parser.dart';
+import 'package:dry_devil/modules/nmap/services/report_parser/input_output/parse_nmap_report_input.dart';
+import 'package:dry_devil/modules/nmap/services/report_parser/input_output/parse_nmap_report_output.dart';
 
 /// Fake process handle with controllable streams and exit code.
 final class FakeProcessHandle implements IProcessHandle {
@@ -108,6 +118,7 @@ final class FakeNmapRepository implements INmapRepository {
             stderrLines: const Stream.empty(),
             exitCode: Future.value(0),
             stop: () {},
+            reportXml: Future<String?>.value(),
           ),
         );
   }
@@ -143,6 +154,7 @@ final class FakeNmapService implements INmapService {
                   stderrLines: const Stream.empty(),
                   exitCode: Future.value(0),
                   stop: () {},
+                  reportXml: Future<String?>.value(),
                 ),
               ),
         );
@@ -198,13 +210,86 @@ NmapCommand fakeCommand({bool sudo = true, NmapStep step = NmapStep.scan}) {
   );
 }
 
-NmapSession fakeSession(FakeProcessHandle handle) {
+NmapSession fakeSession(
+  FakeProcessHandle handle, {
+  Future<String?>? reportXml,
+}) {
   return NmapSession(
     stdoutLines: handle.stdoutLines,
     stderrLines: handle.stderrLines,
     exitCode: handle.exitCode,
     stop: handle.kill,
+    reportXml: reportXml ?? Future<String?>.value(),
   );
+}
+
+final class FakeNmapReportParser implements INmapReportParser {
+  ParseNmapReportOutput output = const ParseNmapReportFailed(GenericError());
+  int calls = 0;
+  String? lastXml;
+
+  @override
+  ParseNmapReportOutput parse(ParseNmapReportInput input) {
+    calls++;
+    lastXml = input.xml;
+    return output;
+  }
+}
+
+final class FakeNmapXmlOutput implements INmapXmlOutput {
+  FakeNmapXmlOutput({
+    this.path = '/tmp/dry_devil_fake_report.xml',
+    this.contents,
+  });
+
+  @override
+  final String path;
+  String? contents;
+  Object? readError;
+  int readCalls = 0;
+
+  @override
+  Future<String?> readAndDelete() async {
+    readCalls++;
+    if (readError != null) throw readError!;
+    return contents;
+  }
+}
+
+final class FakeNmapXmlOutputFactory implements INmapXmlOutputFactory {
+  FakeNmapXmlOutput? output;
+  Object? createError;
+  int createCalls = 0;
+
+  @override
+  Future<INmapXmlOutput> create() async {
+    createCalls++;
+    if (createError != null) throw createError!;
+    return output ??= FakeNmapXmlOutput();
+  }
+}
+
+final class FakeNmapHistoryService implements INmapHistoryService {
+  SaveNmapScanOutput saveOutput = const SaveNmapScanSuccess();
+  GetNmapHistoryOutput historyOutput = const GetNmapHistorySuccess([]);
+  Completer<SaveNmapScanOutput>? saveCompleter;
+  Completer<GetNmapHistoryOutput>? historyCompleter;
+  int saveCalls = 0;
+  int loadCalls = 0;
+  NmapScanRecord? lastRecord;
+
+  @override
+  Future<SaveNmapScanOutput> save(SaveNmapScanInput input) {
+    saveCalls++;
+    lastRecord = input.record;
+    return saveCompleter?.future ?? Future.value(saveOutput);
+  }
+
+  @override
+  Future<GetNmapHistoryOutput> load(GetNmapHistoryInput input) {
+    loadCalls++;
+    return historyCompleter?.future ?? Future.value(historyOutput);
+  }
 }
 
 const CouldNotExecute fakeFailure = CouldNotExecute(

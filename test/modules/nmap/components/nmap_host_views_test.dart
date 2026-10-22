@@ -1,0 +1,336 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:dry_devil/application/theme/app_theme.dart';
+import 'package:dry_devil/modules/nmap/components/nmap_panel/widgets/nmap_host_detail_view.dart';
+import 'package:dry_devil/modules/nmap/components/nmap_panel/widgets/nmap_host_list_view.dart';
+import 'package:dry_devil/modules/nmap/entities/nmap_host.dart';
+
+import '../../../test_helpers.dart';
+
+Widget _wrap(Widget child) {
+  return MaterialApp(
+    theme: AppTheme.dark(),
+    home: Scaffold(
+      body: SizedBox(
+        width: 480,
+        height: 320,
+        child: Padding(
+          padding: const EdgeInsets.all(DdSpacing.sm),
+          child: child,
+        ),
+      ),
+    ),
+  );
+}
+
+NmapPort _port(
+  int port, {
+  String state = 'open',
+  String service = 'http',
+  String? product,
+  String? version,
+  String? extraInfo,
+  String? reason,
+  List<String> cpes = const [],
+  List<NmapScript> scripts = const [],
+}) {
+  return NmapPort(
+    port: port,
+    protocol: 'tcp',
+    state: state,
+    service: service,
+    product: product,
+    version: version,
+    extraInfo: extraInfo,
+    reason: reason,
+    cpes: cpes,
+    scripts: scripts,
+  );
+}
+
+void main() {
+  group('NmapHostListView', () {
+    testWidgets('renders discoveries and selects a host', (tester) async {
+      setViewport(tester, const Size(480, 320));
+      final report = NmapScanReport(
+        hosts: [
+          NmapHost(
+            address: '10.0.0.1',
+            status: NmapHostStatus.up,
+            hostnames: const ['router.local'],
+            osMatches: const [NmapOsMatch(name: 'Linux 5.X', accuracy: 98)],
+            ports: [for (var port = 1; port <= 9; port++) _port(port)],
+          ),
+          const NmapHost(address: '10.0.0.2', status: NmapHostStatus.down),
+          const NmapHost(address: '10.0.0.3', status: NmapHostStatus.unknown),
+        ],
+      );
+      var selected = -1;
+
+      await tester.pumpWidget(
+        _wrap(
+          NmapHostListView(
+            report: report,
+            onSelected: (index) {
+              selected = index;
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('1 host'), findsOneWidget);
+      expect(find.text('9 puertos abiertos'), findsOneWidget);
+      expect(find.text('router.local'), findsOneWidget);
+      expect(find.textContaining('Linux 5.X'), findsWidgets);
+      expect(find.textContaining('Activo'), findsWidgets);
+      expect(find.textContaining('…'), findsWidgets);
+
+      await tester.tap(find.text('10.0.0.1'));
+      await tester.pump();
+      expect(selected, 0);
+    });
+
+    testWidgets('shows down and unknown hosts when nothing is up', (
+      tester,
+    ) async {
+      setViewport(tester, const Size(480, 320));
+      final report = NmapScanReport(
+        hosts: const [
+          NmapHost(address: '10.0.0.2', status: NmapHostStatus.down),
+          NmapHost(address: '10.0.0.3', status: NmapHostStatus.unknown),
+        ],
+      );
+
+      await tester.pumpWidget(
+        _wrap(NmapHostListView(report: report, onSelected: (_) {})),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('2 hosts'), findsOneWidget);
+      expect(find.textContaining('Caído'), findsWidgets);
+      expect(find.textContaining('Desconocido'), findsWidgets);
+    });
+
+    testWidgets('renders an empty report without host tiles', (tester) async {
+      setViewport(tester, const Size(480, 320));
+      final report = NmapScanReport(hosts: const []);
+
+      await tester.pumpWidget(
+        _wrap(NmapHostListView(report: report, onSelected: (_) {})),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('0 hosts'), findsOneWidget);
+      expect(find.text('0 puertos abiertos'), findsOneWidget);
+    });
+  });
+
+  group('NmapHostDetailView', () {
+    testWidgets('shows all host characteristics', (tester) async {
+      setViewport(tester, const Size(480, 320));
+      final host = NmapHost(
+        address: '10.0.0.1',
+        status: NmapHostStatus.up,
+        addresses: const [
+          NmapAddress(address: '10.0.0.1', type: 'ipv4'),
+          NmapAddress(address: '192.168.1.10', type: 'ipv4'),
+          NmapAddress(
+            address: 'AA:BB:CC:DD:EE:FF',
+            type: 'mac',
+            vendor: 'Acme',
+          ),
+        ],
+        hostnames: const ['router.local'],
+        reason: 'syn-ack',
+        ports: [
+          _port(
+            22,
+            service: 'ssh',
+            product: 'OpenSSH',
+            version: '9.6',
+            extraInfo: 'Ubuntu',
+            reason: 'syn-ack',
+            cpes: const ['cpe:/a:openbsd:openssh:9.6'],
+            scripts: const [
+              NmapScript(id: 'ssh-hostkey', output: 'SHA256:abc'),
+            ],
+          ),
+          _port(80, state: 'filtered', reason: 'no-response'),
+          _port(443, state: 'closed'),
+        ],
+        extraPorts: const [
+          NmapExtraPorts(state: 'closed', count: 990, protocol: 'tcp'),
+          NmapExtraPorts(state: 'filtered', count: 5),
+        ],
+        osMatches: const [
+          NmapOsMatch(
+            name: 'Linux 5.X',
+            accuracy: 98,
+            classes: [
+              NmapOsClass(
+                type: 'general purpose',
+                vendor: 'Linux',
+                osFamily: 'Linux',
+                osGen: '5.X',
+                accuracy: 98,
+                cpes: ['cpe:/o:linux:linux_kernel:5'],
+              ),
+            ],
+          ),
+        ],
+        scripts: const [NmapScript(id: 'smb-os-discovery', output: 'Linux')],
+        trace: const [
+          NmapHop(ttl: 1, address: '10.0.0.254', host: 'gw.local', rtt: 1.2),
+          NmapHop(ttl: 2, address: '10.0.0.1'),
+        ],
+        uptimeSeconds: 3661,
+        distance: 2,
+        latencyMs: 1.5,
+      );
+
+      await tester.pumpWidget(
+        _wrap(
+          NmapHostDetailView(
+            host: host,
+            index: 0,
+            total: 2,
+            onBack: () {},
+            onPrevious: () {},
+            onNext: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('10.0.0.1'), findsWidgets);
+      expect(find.text('192.168.1.10'), findsOneWidget);
+      expect(find.text('router.local'), findsWidgets);
+      expect(find.text('1/2'), findsOneWidget);
+      expect(find.text('Activo'), findsOneWidget);
+      expect(find.text('syn-ack'), findsWidgets);
+      expect(find.textContaining('Acme'), findsOneWidget);
+      expect(find.text('Linux 5.X'), findsOneWidget);
+      expect(find.text('1h 1m 1s'), findsOneWidget);
+      expect(find.text('2 saltos'), findsOneWidget);
+      expect(find.text('1.5 ms'), findsOneWidget);
+      expect(find.text('Puertos (3)'), findsOneWidget);
+      expect(find.textContaining('990 closed/tcp'), findsOneWidget);
+      expect(find.textContaining('5 filtered'), findsOneWidget);
+      expect(find.text('Sistema operativo'), findsOneWidget);
+      expect(find.text('general purpose · Linux · 5.X'), findsWidgets);
+      expect(find.text('cpe:/o:linux:linux_kernel:5'), findsOneWidget);
+      expect(find.text('Scripts NSE'), findsOneWidget);
+      expect(find.text('smb-os-discovery'), findsOneWidget);
+      expect(find.text('Ruta'), findsOneWidget);
+      expect(find.textContaining('gw.local'), findsOneWidget);
+      expect(find.textContaining('1.2 ms'), findsOneWidget);
+    });
+
+    testWidgets('handles missing optional host data', (tester) async {
+      setViewport(tester, const Size(480, 320));
+      final host = NmapHost(
+        address: '10.0.0.9',
+        status: NmapHostStatus.unknown,
+        addresses: const [
+          NmapAddress(address: '10.0.0.9', type: 'ipv4'),
+          NmapAddress(address: 'AA:BB:CC:DD:EE:FF', type: 'mac'),
+        ],
+      );
+
+      await tester.pumpWidget(
+        _wrap(
+          NmapHostDetailView(
+            host: host,
+            index: 0,
+            total: 1,
+            onBack: () {},
+            onPrevious: () {},
+            onNext: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Desconocido'), findsOneWidget);
+      expect(find.text('AA:BB:CC:DD:EE:FF'), findsWidgets);
+      expect(find.text('—'), findsOneWidget);
+      expect(find.text('No detectado'), findsOneWidget);
+      expect(find.text('Sin puertos reportados.'), findsOneWidget);
+      expect(find.text('Sistema operativo'), findsNothing);
+      expect(find.text('Scripts NSE'), findsNothing);
+      expect(find.text('Ruta'), findsNothing);
+      expect(find.text('1/1'), findsOneWidget);
+    });
+
+    testWidgets('caps very large port and trace lists', (tester) async {
+      setViewport(tester, const Size(480, 320));
+      final host = NmapHost(
+        address: '10.0.0.50',
+        status: NmapHostStatus.up,
+        addresses: const [NmapAddress(address: '10.0.0.50', type: 'ipv4')],
+        ports: [for (var port = 1; port <= 301; port++) _port(port)],
+        osMatches: const [NmapOsMatch(name: 'Linux', accuracy: 90)],
+        trace: [
+          for (var ttl = 1; ttl <= 31; ttl++)
+            NmapHop(ttl: ttl, address: '10.0.0.$ttl'),
+        ],
+      );
+
+      await tester.pumpWidget(
+        _wrap(
+          NmapHostDetailView(
+            host: host,
+            index: 0,
+            total: 1,
+            onBack: () {},
+            onPrevious: () {},
+            onNext: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('… y 1 puertos más.'), findsOneWidget);
+      expect(find.text('… y 1 saltos más.'), findsOneWidget);
+      expect(find.text('Sin clasificar'), findsNothing);
+    });
+
+    testWidgets('keeps the back and host navigation buttons tappable', (
+      tester,
+    ) async {
+      setViewport(tester, const Size(480, 320));
+      var back = 0;
+      var previous = 0;
+      var next = 0;
+      final host = const NmapHost(
+        address: '10.0.0.1',
+        status: NmapHostStatus.up,
+      );
+
+      await tester.pumpWidget(
+        _wrap(
+          NmapHostDetailView(
+            host: host,
+            index: 0,
+            total: 1,
+            onBack: () => back++,
+            onPrevious: () => previous++,
+            onNext: () => next++,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.tap(find.byIcon(Icons.chevron_left));
+      await tester.tap(find.byIcon(Icons.chevron_right));
+      await tester.pump();
+
+      expect(back, 1);
+      expect(previous, 1);
+      expect(next, 1);
+    });
+  });
+}

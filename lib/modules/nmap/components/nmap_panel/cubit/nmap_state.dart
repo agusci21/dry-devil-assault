@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 
 import 'package:dry_devil/modules/nmap/entities/nmap_command.dart';
+import 'package:dry_devil/modules/nmap/entities/nmap_host.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_scan_config.dart';
 
 /// Lifecycle phase of the feature.
@@ -8,6 +9,9 @@ enum NmapPhase { configuring, running, finished }
 
 /// How a finished run ended.
 enum NmapRunOutcome { none, completed, failed, cancelled }
+
+/// Which pane is shown after a scan finishes.
+enum NmapResultView { console, results }
 
 /// One line of the live console output.
 final class NmapConsoleLine extends Equatable {
@@ -38,6 +42,13 @@ final class NmapState extends Equatable {
     required this.startedAt,
     required this.finishedAt,
     required this.truncated,
+    required this.elapsed,
+    required this.report,
+    required this.reportError,
+    required this.reportLoading,
+    required this.view,
+    required this.historySaved,
+    required this.historyError,
   });
 
   const NmapState.initial()
@@ -53,7 +64,14 @@ final class NmapState extends Equatable {
       exitCode = null,
       startedAt = null,
       finishedAt = null,
-      truncated = false;
+      truncated = false,
+      elapsed = null,
+      report = null,
+      reportError = null,
+      reportLoading = false,
+      view = NmapResultView.console,
+      historySaved = false,
+      historyError = null;
 
   final NmapScanConfig config;
   final NmapStep step;
@@ -69,6 +87,16 @@ final class NmapState extends Equatable {
   final DateTime? finishedAt;
   final bool truncated;
 
+  /// Live duration of the run. Updated by the cubit once per second so the
+  /// compact counter does not freeze while nmap is still working.
+  final Duration? elapsed;
+  final NmapScanReport? report;
+  final String? reportError;
+  final bool reportLoading;
+  final NmapResultView view;
+  final bool historySaved;
+  final String? historyError;
+
   bool get hasPrevious => step.index > 0;
 
   bool get canGoNext => step != NmapStep.confirm && command != null;
@@ -79,11 +107,10 @@ final class NmapState extends Equatable {
       command != null &&
       privilegeKnown;
 
-  Duration? get elapsed {
-    final start = startedAt;
-    if (start == null) return null;
-    return (finishedAt ?? DateTime.now()).difference(start);
-  }
+  /// Hosts that can be inspected in the report view.
+  List<NmapHost> get reportHosts => report?.visibleHosts ?? const <NmapHost>[];
+
+  bool get canShowResults => phase == NmapPhase.finished && report != null;
 
   NmapState copyWith({
     NmapScanConfig? config,
@@ -99,6 +126,13 @@ final class NmapState extends Equatable {
     Object? startedAt = _unset,
     Object? finishedAt = _unset,
     bool? truncated,
+    Object? elapsed = _unset,
+    Object? report = _unset,
+    Object? reportError = _unset,
+    bool? reportLoading,
+    NmapResultView? view,
+    bool? historySaved,
+    Object? historyError = _unset,
   }) {
     return NmapState(
       config: config ?? this.config,
@@ -122,6 +156,19 @@ final class NmapState extends Equatable {
           ? this.finishedAt
           : finishedAt as DateTime?,
       truncated: truncated ?? this.truncated,
+      elapsed: identical(elapsed, _unset) ? this.elapsed : elapsed as Duration?,
+      report: identical(report, _unset)
+          ? this.report
+          : report as NmapScanReport?,
+      reportError: identical(reportError, _unset)
+          ? this.reportError
+          : reportError as String?,
+      reportLoading: reportLoading ?? this.reportLoading,
+      view: view ?? this.view,
+      historySaved: historySaved ?? this.historySaved,
+      historyError: identical(historyError, _unset)
+          ? this.historyError
+          : historyError as String?,
     );
   }
 
@@ -140,5 +187,12 @@ final class NmapState extends Equatable {
     startedAt,
     finishedAt,
     truncated,
+    elapsed,
+    report,
+    reportError,
+    reportLoading,
+    view,
+    historySaved,
+    historyError,
   ];
 }

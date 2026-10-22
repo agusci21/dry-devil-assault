@@ -7,6 +7,7 @@ import 'package:dry_devil/modules/nmap/components/nmap_panel/nmap_panel.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/widgets/nmap_execution_view.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_scan_config.dart';
 import 'package:dry_devil/modules/nmap/services/command_builder/nmap_command_builder.dart';
+import 'package:dry_devil/modules/nmap/services/report_parser/nmap_report_parser.dart';
 
 import '../../../test_helpers.dart';
 import '../nmap_test_helpers.dart';
@@ -27,6 +28,8 @@ NmapCubit _cubit({FakeNmapService? service}) {
   return NmapCubit(
     service: service ?? FakeNmapService(),
     builder: const NmapCommandBuilder(),
+    reportParser: const NmapReportParser(),
+    historyService: FakeNmapHistoryService(),
   );
 }
 

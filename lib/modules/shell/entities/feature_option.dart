@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 enum FeatureOption {
   home(label: 'Inicio', icon: Icons.home_outlined),
   networkScan(label: 'Escaneo de redes', icon: Icons.radar),
+  history(label: 'Historial', icon: Icons.history),
   vulnerabilityScan(label: 'Vulnerabilidades', icon: Icons.security),
   handshakeCapture(label: 'Captura de handshakes', icon: Icons.wifi_lock),
   settings(label: 'Ajustes', icon: Icons.settings_outlined);

@@ -51,4 +51,13 @@ abstract final class Format {
   /// Formats a list of IP addresses as a comma-separated string, or `—`.
   static String ipList(List<String> addresses) =>
       addresses.isEmpty ? '\u2014' : addresses.join(', ');
+
+  /// Formats a local date/time as `YYYY-MM-DD HH:MM:SS`, or `—`.
+  static String dateTime(DateTime? value) {
+    if (value == null) return '\u2014';
+    final local = value.toLocal();
+    String two(int part) => part.toString().padLeft(2, '0');
+    return '${local.year}-${two(local.month)}-${two(local.day)} '
+        '${two(local.hour)}:${two(local.minute)}:${two(local.second)}';
+  }
 }

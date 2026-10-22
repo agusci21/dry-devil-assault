@@ -5,6 +5,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_state.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_scan_config.dart';
+import 'package:dry_devil/modules/nmap/entities/nmap_host.dart';
+import 'package:dry_devil/modules/nmap/entities/nmap_scan_record.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_session.dart';
 import 'package:dry_devil/modules/nmap/services/command_builder/i_nmap_command_builder.dart';
 import 'package:dry_devil/modules/nmap/services/command_builder/input_output/build_nmap_command_input.dart';
@@ -14,14 +16,25 @@ import 'package:dry_devil/modules/nmap/services/nmap/input_output/check_nmap_pri
 import 'package:dry_devil/modules/nmap/services/nmap/input_output/check_nmap_privilege/check_nmap_privilege_output.dart';
 import 'package:dry_devil/modules/nmap/services/nmap/input_output/start_nmap_scan/start_nmap_scan_input.dart';
 import 'package:dry_devil/modules/nmap/services/nmap/input_output/start_nmap_scan/start_nmap_scan_output.dart';
+import 'package:dry_devil/modules/nmap/services/nmap_history/i_nmap_history_service.dart';
+import 'package:dry_devil/modules/nmap/services/nmap_history/input_output/save_nmap_scan/save_nmap_scan_input.dart';
+import 'package:dry_devil/modules/nmap/services/nmap_history/input_output/save_nmap_scan/save_nmap_scan_output.dart';
+import 'package:dry_devil/modules/nmap/services/report_parser/i_nmap_report_parser.dart';
+import 'package:dry_devil/modules/nmap/services/report_parser/input_output/parse_nmap_report_input.dart';
+import 'package:dry_devil/modules/nmap/services/report_parser/input_output/parse_nmap_report_output.dart';
 
-/// Coordinates the Nmap wizard, command preview and live console.
+/// Coordinates the Nmap wizard, command preview, live console and discoveries.
 final class NmapCubit extends Cubit<NmapState> {
   NmapCubit({
     required INmapService service,
     required INmapCommandBuilder builder,
+    required INmapReportParser reportParser,
+    required INmapHistoryService historyService,
+    this.elapsedTick = const Duration(seconds: 1),
   }) : _service = service,
        _builder = builder,
+       _reportParser = reportParser,
+       _historyService = historyService,
        super(const NmapState.initial());
 
   /// Keeps the output bounded on the 512 MB target.
@@ -29,10 +42,16 @@ final class NmapCubit extends Cubit<NmapState> {
 
   final INmapService _service;
   final INmapCommandBuilder _builder;
+  final INmapReportParser _reportParser;
+  final INmapHistoryService _historyService;
+
+  /// How often the elapsed counter is refreshed while nmap is running.
+  final Duration elapsedTick;
 
   NmapSession? _session;
   StreamSubscription<String>? _stdoutSubscription;
   StreamSubscription<String>? _stderrSubscription;
+  Timer? _elapsedTimer;
   bool _initialized = false;
   bool _starting = false;
   bool _cancelled = false;
@@ -98,8 +117,16 @@ final class NmapCubit extends Cubit<NmapState> {
             startedAt: DateTime.now(),
             finishedAt: null,
             truncated: false,
+            elapsed: Duration.zero,
+            report: null,
+            reportError: null,
+            reportLoading: false,
+            view: NmapResultView.console,
+            historySaved: false,
+            historyError: null,
           ),
         );
+        _startElapsedTimer();
         final stdoutSubscription = session.stdoutLines.listen(
           (line) => _append(line, isError: false),
         );
@@ -121,6 +148,8 @@ final class NmapCubit extends Cubit<NmapState> {
             outcome: NmapRunOutcome.failed,
             lines: [NmapConsoleLine(_message(error), isError: true)],
             finishedAt: DateTime.now(),
+            elapsed: Duration.zero,
+            reportLoading: false,
           ),
         );
     }
@@ -133,14 +162,28 @@ final class NmapCubit extends Cubit<NmapState> {
     _cancelled = true;
     _session?.stop();
     _session = null;
+    _cancelElapsedTimer();
     _cleanupSubscriptions();
+    final finishedAt = DateTime.now();
+    final elapsed = _elapsedUntil(finishedAt) ?? Duration.zero;
     emit(
       state.copyWith(
         phase: NmapPhase.finished,
         outcome: NmapRunOutcome.cancelled,
-        finishedAt: DateTime.now(),
+        finishedAt: finishedAt,
+        elapsed: elapsed,
+        reportLoading: false,
+        historySaved: false,
+        historyError: null,
       ),
     );
+    final record = _recordFor(
+      outcome: NmapScanOutcome.cancelled,
+      exitCode: null,
+      finishedAt: finishedAt,
+      duration: elapsed,
+    );
+    if (record != null) unawaited(_persist(record));
   }
 
   /// Returns to the confirm step keeping the current configuration.
@@ -156,6 +199,13 @@ final class NmapCubit extends Cubit<NmapState> {
         startedAt: null,
         finishedAt: null,
         truncated: false,
+        elapsed: null,
+        report: null,
+        reportError: null,
+        reportLoading: false,
+        view: NmapResultView.console,
+        historySaved: false,
+        historyError: null,
       ),
     );
   }
@@ -168,6 +218,18 @@ final class NmapCubit extends Cubit<NmapState> {
       privilegeKnown: state.privilegeKnown,
     );
     emit(_rebuild(base));
+  }
+
+  /// Shows the raw nmap console.
+  void showConsole() {
+    if (state.phase != NmapPhase.finished) return;
+    emit(state.copyWith(view: NmapResultView.console));
+  }
+
+  /// Shows the full-screen discoveries result.
+  void showResults() {
+    if (!state.canShowResults) return;
+    emit(state.copyWith(view: NmapResultView.results));
   }
 
   void _append(String text, {required bool isError}) {
@@ -188,19 +250,177 @@ final class NmapCubit extends Cubit<NmapState> {
         : exitCode == 0
         ? NmapRunOutcome.completed
         : NmapRunOutcome.failed;
+    final session = _session;
     _session = null;
+    _cancelElapsedTimer();
     _cleanupSubscriptions();
+    final finishedAt = DateTime.now();
+    final elapsed = _elapsedUntil(finishedAt) ?? Duration.zero;
+    final shouldParse = outcome != NmapRunOutcome.cancelled && session != null;
     emit(
       state.copyWith(
         phase: NmapPhase.finished,
         outcome: outcome,
         exitCode: exitCode,
-        finishedAt: DateTime.now(),
+        finishedAt: finishedAt,
+        elapsed: elapsed,
+        reportLoading: shouldParse,
+        historySaved: false,
+        historyError: null,
       ),
+    );
+
+    final record = _recordFor(
+      outcome: _scanOutcome(outcome),
+      exitCode: exitCode,
+      finishedAt: finishedAt,
+      duration: elapsed,
+    );
+    if (shouldParse) {
+      unawaited(_completeRun(session, record));
+    }
+  }
+
+  Future<void> _completeRun(NmapSession session, NmapScanRecord? record) async {
+    final report = await _parseReport(session);
+    if (isClosed) return;
+    final finalRecord = record?.withReport(report);
+    if (finalRecord != null) await _persist(finalRecord);
+  }
+
+  Future<NmapScanReport?> _parseReport(NmapSession session) async {
+    final xml = await session.reportXml;
+    if (isClosed) return null;
+    final canEmit = state.phase == NmapPhase.finished;
+
+    if (xml == null || xml.trim().isEmpty) {
+      if (canEmit) {
+        emit(
+          state.copyWith(
+            reportLoading: false,
+            reportError: state.outcome == NmapRunOutcome.completed
+                ? 'No se pudo leer el reporte del escaneo.'
+                : null,
+          ),
+        );
+      }
+      return null;
+    }
+
+    final output = _reportParser.parse(ParseNmapReportInput(xml));
+    if (isClosed) return null;
+    switch (output) {
+      case ParseNmapReportSuccess(:final report):
+        if (canEmit) {
+          final hosts = report.visibleHosts;
+          emit(
+            state.copyWith(
+              report: report,
+              reportError: null,
+              reportLoading: false,
+              view: hosts.isEmpty
+                  ? NmapResultView.console
+                  : NmapResultView.results,
+            ),
+          );
+        }
+        return report;
+      case ParseNmapReportFailed(:final error):
+        if (canEmit) {
+          emit(
+            state.copyWith(
+              reportLoading: false,
+              reportError: _reportMessage(error),
+              view: NmapResultView.console,
+            ),
+          );
+        }
+        return null;
+    }
+  }
+
+  Future<void> _persist(NmapScanRecord record) async {
+    if (!isClosed && state.phase == NmapPhase.finished) {
+      emit(state.copyWith(historyError: null));
+    }
+    final output = await _historyService.save(SaveNmapScanInput(record));
+    if (isClosed || state.phase != NmapPhase.finished) return;
+    switch (output) {
+      case SaveNmapScanSuccess():
+        emit(state.copyWith(historySaved: true, historyError: null));
+      case SaveNmapScanFailed(:final error):
+        emit(
+          state.copyWith(
+            historySaved: false,
+            historyError: _historyMessage(error),
+          ),
+        );
+    }
+  }
+
+  NmapScanRecord? _recordFor({
+    required NmapScanOutcome outcome,
+    required int? exitCode,
+    required DateTime finishedAt,
+    required Duration duration,
+  }) {
+    final command = state.command;
+    final startedAt = state.startedAt;
+    if (command == null || startedAt == null) return null;
+    return NmapScanRecord(
+      id: '${finishedAt.microsecondsSinceEpoch}',
+      command: command.display,
+      targets: command.targets,
+      outcome: outcome,
+      startedAt: startedAt,
+      finishedAt: finishedAt,
+      duration: duration,
+      savedAt: DateTime.now(),
+      exitCode: exitCode,
     );
   }
 
+  NmapScanOutcome _scanOutcome(NmapRunOutcome outcome) {
+    return switch (outcome) {
+      NmapRunOutcome.completed => NmapScanOutcome.completed,
+      NmapRunOutcome.cancelled => NmapScanOutcome.cancelled,
+      NmapRunOutcome.failed || NmapRunOutcome.none => NmapScanOutcome.failed,
+    };
+  }
+
+  String _historyMessage(AppError error) {
+    if (error is CouldNotExecute && error.details != null) {
+      return error.details!;
+    }
+    return 'No se pudo guardar el escaneo en el historial.';
+  }
+
+  Duration? _elapsedUntil(DateTime finishedAt) {
+    final startedAt = state.startedAt;
+    if (startedAt == null) return null;
+    return finishedAt.difference(startedAt);
+  }
+
+  void _startElapsedTimer() {
+    _cancelElapsedTimer();
+    _elapsedTimer = Timer.periodic(elapsedTick, (_) => _tickElapsed());
+  }
+
+  void _tickElapsed() {
+    if (isClosed || state.phase != NmapPhase.running) return;
+    final startedAt = state.startedAt;
+    if (startedAt == null) return;
+    final elapsed = DateTime.now().difference(startedAt);
+    emit(state.copyWith(elapsed: elapsed));
+  }
+
+  void _cancelElapsedTimer() {
+    _elapsedTimer?.cancel();
+    _elapsedTimer = null;
+  }
+
   void _stopAndCleanup() {
+    _cancelElapsedTimer();
     if (state.phase == NmapPhase.running) {
       _cancelled = true;
       _session?.stop();
@@ -239,8 +459,16 @@ final class NmapCubit extends Cubit<NmapState> {
     return 'No se pudo preparar el escaneo.';
   }
 
+  String _reportMessage(AppError error) {
+    if (error is CouldNotExecute && error.details != null) {
+      return error.details!;
+    }
+    return 'No se pudo leer el reporte del escaneo.';
+  }
+
   @override
   Future<void> close() {
+    _cancelElapsedTimer();
     _stopAndCleanup();
     return super.close();
   }

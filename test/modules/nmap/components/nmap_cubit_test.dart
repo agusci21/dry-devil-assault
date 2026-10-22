@@ -5,19 +5,34 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_cubit.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_state.dart';
+import 'package:dry_devil/modules/nmap/entities/nmap_host.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_scan_config.dart';
+import 'package:dry_devil/modules/nmap/entities/nmap_scan_record.dart';
+import 'package:dry_devil/modules/nmap/services/nmap_history/input_output/save_nmap_scan/save_nmap_scan_output.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_session.dart';
 import 'package:dry_devil/modules/nmap/services/command_builder/input_output/build_nmap_command_output.dart';
 import 'package:dry_devil/modules/nmap/services/command_builder/nmap_command_builder.dart';
 import 'package:dry_devil/modules/nmap/services/nmap/input_output/check_nmap_privilege/check_nmap_privilege_output.dart';
 import 'package:dry_devil/modules/nmap/services/nmap/input_output/start_nmap_scan/start_nmap_scan_output.dart';
+import 'package:dry_devil/modules/nmap/services/report_parser/i_nmap_report_parser.dart';
+import 'package:dry_devil/modules/nmap/services/report_parser/input_output/parse_nmap_report_output.dart';
+import 'package:dry_devil/modules/nmap/services/report_parser/nmap_report_parser.dart';
 
 import '../nmap_test_helpers.dart';
 
-NmapCubit _cubit({FakeNmapService? service, FakeNmapCommandBuilder? builder}) {
+NmapCubit _cubit({
+  FakeNmapService? service,
+  FakeNmapCommandBuilder? builder,
+  INmapReportParser? reportParser,
+  FakeNmapHistoryService? historyService,
+  Duration elapsedTick = const Duration(seconds: 1),
+}) {
   return NmapCubit(
     service: service ?? FakeNmapService(),
     builder: builder ?? const NmapCommandBuilder(),
+    reportParser: reportParser ?? const NmapReportParser(),
+    historyService: historyService ?? FakeNmapHistoryService(),
+    elapsedTick: elapsedTick,
   );
 }
 
@@ -419,6 +434,7 @@ void main() {
         stderrLines: const Stream<String>.empty(),
         exitCode: Future.value(0),
         stop: handle.kill,
+        reportXml: Future<String?>.value(),
       );
       final service = FakeNmapService()
         ..startOutput = StartNmapScanSuccess(session);
@@ -435,4 +451,324 @@ void main() {
       await cubit.close();
     });
   });
+
+  group('NmapCubit report parsing', () {
+    test('parses the XML report and opens the results screen', () async {
+      final handle = FakeProcessHandle();
+      final service = FakeNmapService()
+        ..startOutput = StartNmapScanSuccess(
+          fakeSession(handle, reportXml: Future.value('<nmaprun/>')),
+        );
+      final parser = FakeNmapReportParser()
+        ..output = const ParseNmapReportSuccess(_sampleReport);
+      final history = FakeNmapHistoryService();
+      final cubit = _cubit(
+        service: service,
+        reportParser: parser,
+        historyService: history,
+      );
+      await _ready(cubit);
+      await cubit.start();
+
+      await handle.finish(0);
+      await _flush();
+      await _flush();
+
+      expect(parser.calls, 1);
+      expect(parser.lastXml, '<nmaprun/>');
+      expect(cubit.state.report, same(_sampleReport));
+      expect(cubit.state.reportLoading, isFalse);
+      expect(cubit.state.view, NmapResultView.results);
+      expect(cubit.state.reportHosts, hasLength(2));
+      expect(cubit.state.canShowResults, isTrue);
+      expect(history.saveCalls, 1);
+      expect(history.lastRecord?.report, same(_sampleReport));
+      expect(cubit.state.historySaved, isTrue);
+
+      cubit.showConsole();
+      expect(cubit.state.view, NmapResultView.console);
+      cubit.showResults();
+      expect(cubit.state.view, NmapResultView.results);
+      await cubit.close();
+    });
+
+    test('ignores result navigation before a report exists', () async {
+      final cubit = _cubit();
+      await _ready(cubit);
+
+      cubit.showConsole();
+      cubit.showResults();
+
+      expect(cubit.state.view, NmapResultView.console);
+      expect(cubit.state.reportHosts, isEmpty);
+      expect(cubit.state.canShowResults, isFalse);
+      await cubit.close();
+    });
+
+    test('keeps the results visible when history saving fails', () async {
+      final handle = FakeProcessHandle();
+      final service = FakeNmapService()
+        ..startOutput = StartNmapScanSuccess(
+          fakeSession(handle, reportXml: Future.value('<nmaprun/>')),
+        );
+      final parser = FakeNmapReportParser()
+        ..output = const ParseNmapReportSuccess(_sampleReport);
+      final history = FakeNmapHistoryService()
+        ..saveOutput = const SaveNmapScanFailed(
+          CouldNotExecute('save_failed', details: 'disco lleno'),
+        );
+      final cubit = _cubit(
+        service: service,
+        reportParser: parser,
+        historyService: history,
+      );
+      await _ready(cubit);
+      await cubit.start();
+      await handle.finish(0);
+      await _flush();
+      await _flush();
+
+      expect(cubit.state.view, NmapResultView.results);
+      expect(cubit.state.report, same(_sampleReport));
+      expect(cubit.state.historySaved, isFalse);
+      expect(cubit.state.historyError, 'disco lleno');
+      await cubit.close();
+    });
+
+    test('uses a generic message when history saving has no details', () async {
+      final handle = FakeProcessHandle();
+      final service = FakeNmapService()
+        ..startOutput = StartNmapScanSuccess(
+          fakeSession(handle, reportXml: Future.value()),
+        );
+      final history = FakeNmapHistoryService()
+        ..saveOutput = const SaveNmapScanFailed(GenericError());
+      final cubit = _cubit(service: service, historyService: history);
+      await _ready(cubit);
+      await cubit.start();
+      await handle.finish(0);
+      await _flush();
+      await _flush();
+
+      expect(
+        cubit.state.historyError,
+        'No se pudo guardar el escaneo en el historial.',
+      );
+      await cubit.close();
+    });
+
+    test('persists a cancelled scan without a report', () async {
+      final handle = FakeProcessHandle();
+      final service = FakeNmapService()
+        ..startOutput = StartNmapScanSuccess(fakeSession(handle));
+      final history = FakeNmapHistoryService();
+      final cubit = _cubit(service: service, historyService: history);
+      await _ready(cubit);
+      await cubit.start();
+      cubit.stop();
+      await _flush();
+      await _flush();
+
+      expect(history.saveCalls, 1);
+      expect(history.lastRecord?.outcome, NmapScanOutcome.cancelled);
+      expect(history.lastRecord?.report, isNull);
+      expect(cubit.state.historySaved, isTrue);
+      await cubit.close();
+    });
+
+    test('reports an unreadable report after a completed scan', () async {
+      final handle = FakeProcessHandle();
+      final service = FakeNmapService()
+        ..startOutput = StartNmapScanSuccess(
+          fakeSession(handle, reportXml: Future.value('   ')),
+        );
+      final cubit = _cubit(service: service);
+      await _ready(cubit);
+      await cubit.start();
+      await handle.finish(0);
+      await _flush();
+      await _flush();
+
+      expect(cubit.state.reportLoading, isFalse);
+      expect(
+        cubit.state.reportError,
+        'No se pudo leer el reporte del escaneo.',
+      );
+      expect(cubit.state.view, NmapResultView.console);
+      await cubit.close();
+    });
+
+    test('does not flag a missing report after a failed scan', () async {
+      final handle = FakeProcessHandle();
+      final service = FakeNmapService()
+        ..startOutput = StartNmapScanSuccess(fakeSession(handle));
+      final cubit = _cubit(service: service);
+      await _ready(cubit);
+      await cubit.start();
+      await handle.finish(1);
+      await _flush();
+      await _flush();
+
+      expect(cubit.state.outcome, NmapRunOutcome.failed);
+      expect(cubit.state.reportError, isNull);
+      expect(cubit.state.reportLoading, isFalse);
+      await cubit.close();
+    });
+
+    test('shows parser details and keeps the console visible', () async {
+      final handle = FakeProcessHandle();
+      final service = FakeNmapService()
+        ..startOutput = StartNmapScanSuccess(
+          fakeSession(handle, reportXml: Future.value('<broken>')),
+        );
+      final parser = FakeNmapReportParser()
+        ..output = const ParseNmapReportFailed(
+          CouldNotExecute('bad_xml', details: 'XML roto'),
+        );
+      final cubit = _cubit(service: service, reportParser: parser);
+      await _ready(cubit);
+      await cubit.start();
+      await handle.finish(0);
+      await _flush();
+      await _flush();
+
+      expect(cubit.state.reportError, 'XML roto');
+      expect(cubit.state.view, NmapResultView.console);
+      await cubit.close();
+    });
+
+    test('uses a generic message for a report parser failure', () async {
+      final handle = FakeProcessHandle();
+      final service = FakeNmapService()
+        ..startOutput = StartNmapScanSuccess(
+          fakeSession(handle, reportXml: Future.value('<broken>')),
+        );
+      final parser = FakeNmapReportParser()
+        ..output = const ParseNmapReportFailed(GenericError());
+      final cubit = _cubit(service: service, reportParser: parser);
+      await _ready(cubit);
+      await cubit.start();
+      await handle.finish(0);
+      await _flush();
+      await _flush();
+
+      expect(
+        cubit.state.reportError,
+        'No se pudo leer el reporte del escaneo.',
+      );
+      await cubit.close();
+    });
+
+    test('drops the report when the cubit is closed while waiting', () async {
+      final handle = FakeProcessHandle();
+      final completer = Completer<String?>();
+      final service = FakeNmapService()
+        ..startOutput = StartNmapScanSuccess(
+          fakeSession(handle, reportXml: completer.future),
+        );
+      final cubit = _cubit(service: service);
+      await _ready(cubit);
+      await cubit.start();
+      await handle.finish(0);
+      await _flush();
+
+      await cubit.close();
+      completer.complete('<nmaprun/>');
+      await _flush();
+
+      expect(cubit.isClosed, isTrue);
+    });
+
+    test('drops the report when the user edits before it is parsed', () async {
+      final handle = FakeProcessHandle();
+      final completer = Completer<String?>();
+      final service = FakeNmapService()
+        ..startOutput = StartNmapScanSuccess(
+          fakeSession(handle, reportXml: completer.future),
+        );
+      final parser = FakeNmapReportParser()
+        ..output = const ParseNmapReportSuccess(_sampleReport);
+      final history = FakeNmapHistoryService();
+      final cubit = _cubit(
+        service: service,
+        reportParser: parser,
+        historyService: history,
+      );
+      await _ready(cubit);
+      await cubit.start();
+      await handle.finish(0);
+      await _flush();
+
+      cubit.edit();
+      completer.complete('<nmaprun/>');
+      await _flush();
+      await _flush();
+
+      expect(cubit.state.phase, NmapPhase.configuring);
+      expect(cubit.state.report, isNull);
+      expect(parser.calls, 1);
+      expect(history.saveCalls, 1);
+      expect(history.lastRecord?.report, same(_sampleReport));
+      await cubit.close();
+    });
+  });
+
+  group('NmapCubit elapsed timer', () {
+    test('refreshes the elapsed duration and stops when finished', () async {
+      final handle = FakeProcessHandle();
+      final service = FakeNmapService()
+        ..startOutput = StartNmapScanSuccess(fakeSession(handle));
+      final cubit = _cubit(
+        service: service,
+        elapsedTick: const Duration(milliseconds: 5),
+      );
+      await _ready(cubit);
+      await cubit.start();
+
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+      expect(cubit.state.elapsed, isNotNull);
+      expect(cubit.state.elapsed, greaterThan(const Duration(milliseconds: 5)));
+
+      await handle.finish(0);
+      await _flush();
+      final finalElapsed = cubit.state.elapsed;
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(cubit.state.elapsed, finalElapsed);
+      await cubit.close();
+    });
+
+    test('stops the timer when the scan is cancelled', () async {
+      final handle = FakeProcessHandle();
+      final service = FakeNmapService()
+        ..startOutput = StartNmapScanSuccess(fakeSession(handle));
+      final cubit = _cubit(
+        service: service,
+        elapsedTick: const Duration(milliseconds: 5),
+      );
+      await _ready(cubit);
+      await cubit.start();
+      await Future<void>.delayed(const Duration(milliseconds: 15));
+
+      cubit.stop();
+      final stoppedElapsed = cubit.state.elapsed;
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      expect(cubit.state.elapsed, stoppedElapsed);
+      await cubit.close();
+    });
+  });
 }
+
+const NmapScanReport _sampleReport = NmapScanReport(
+  hosts: [
+    NmapHost(
+      address: '10.0.0.1',
+      status: NmapHostStatus.up,
+      hostnames: ['router.local'],
+      ports: [
+        NmapPort(port: 80, protocol: 'tcp', state: 'open', service: 'http'),
+      ],
+    ),
+    NmapHost(address: '10.0.0.2', status: NmapHostStatus.up),
+  ],
+);

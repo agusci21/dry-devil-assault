@@ -87,7 +87,12 @@ void main() {
     test('maps the process handle to a session', () async {
       final handle = FakeProcessHandle();
       final runner = FakeProcessRunner()..startHandle = handle;
-      final repository = NmapRepository(processRunner: runner);
+      final output = FakeNmapXmlOutput(contents: '<nmaprun/>');
+      final factory = FakeNmapXmlOutputFactory()..output = output;
+      final repository = NmapRepository(
+        processRunner: runner,
+        xmlOutputFactory: factory,
+      );
       final command = fakeCommand();
 
       final result = await repository.start(StartNmapQuery(command));
@@ -95,7 +100,8 @@ void main() {
       expect(result, isA<Success<NmapSession>>());
       final session = result.valueOrNull!;
       expect(runner.lastExecutable, 'sudo');
-      expect(runner.lastArguments, command.arguments);
+      expect(runner.lastArguments, [...command.arguments, '-oX', output.path]);
+      expect(factory.createCalls, 1);
 
       final stdout = session.stdoutLines.first;
       final stderr = session.stderrLines.first;
@@ -107,17 +113,55 @@ void main() {
       expect(handle.killCalls, 1);
       await handle.finish(0);
       expect(await session.exitCode, 0);
+      expect(await session.reportXml, '<nmaprun/>');
+      expect(output.readCalls, 1);
     });
 
-    test('maps a start exception to CouldNotExecute', () async {
+    test('maps a start exception to CouldNotExecute and cleans up', () async {
       final runner = FakeProcessRunner()..startError = StateError('no nmap');
-      final repository = NmapRepository(processRunner: runner);
+      final output = FakeNmapXmlOutput(contents: '<nmaprun/>');
+      final factory = FakeNmapXmlOutputFactory()..output = output;
+      final repository = NmapRepository(
+        processRunner: runner,
+        xmlOutputFactory: factory,
+      );
 
       final result = await repository.start(StartNmapQuery(fakeCommand()));
 
       expect(result, isA<Failure<NmapSession>>());
       expect(result.errorOrNull!.code, 'nmap_start_failed');
       expect(result.errorOrNull!.message, contains('no nmap'));
+      expect(output.readCalls, 1);
+    });
+
+    test('maps a factory failure to CouldNotExecute', () async {
+      final factory = FakeNmapXmlOutputFactory()
+        ..createError = StateError('no temp dir');
+      final repository = NmapRepository(
+        processRunner: FakeProcessRunner(),
+        xmlOutputFactory: factory,
+      );
+
+      final result = await repository.start(StartNmapQuery(fakeCommand()));
+
+      expect(result, isA<Failure<NmapSession>>());
+      expect(result.errorOrNull!.code, 'nmap_start_failed');
+      expect(result.errorOrNull!.message, contains('no temp dir'));
+    });
+
+    test('report reading failures become a null report', () async {
+      final handle = FakeProcessHandle();
+      final runner = FakeProcessRunner()..startHandle = handle;
+      final output = FakeNmapXmlOutput()..readError = StateError('read failed');
+      final repository = NmapRepository(
+        processRunner: runner,
+        xmlOutputFactory: FakeNmapXmlOutputFactory()..output = output,
+      );
+
+      final result = await repository.start(StartNmapQuery(fakeCommand()));
+      await handle.finish(0);
+
+      expect(await result.valueOrNull!.reportXml, isNull);
     });
   });
 }

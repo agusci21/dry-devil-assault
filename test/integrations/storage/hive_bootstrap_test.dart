@@ -13,4 +13,25 @@ void main() {
 
     expect(() => HiveBootstrap.init(dir.path), returnsNormally);
   });
+
+  test('initForApp uses the resolver directory', () async {
+    final dir = Directory.systemTemp.createTempSync('dry_devil_hive_app');
+    addTearDown(() {
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+
+    await expectLater(
+      HiveBootstrap.initForApp(directoryResolver: () async => dir),
+      completes,
+    );
+  });
+
+  test('initForApp falls back to the system temp directory', () async {
+    await expectLater(
+      HiveBootstrap.initForApp(
+        directoryResolver: () async => throw StateError('no plugin'),
+      ),
+      completes,
+    );
+  });
 }

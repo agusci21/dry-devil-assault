@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -10,6 +12,7 @@ import 'package:dry_devil/modules/nmap/entities/nmap_scan_config.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_session.dart';
 import 'package:dry_devil/modules/nmap/services/command_builder/nmap_command_builder.dart';
 import 'package:dry_devil/modules/nmap/services/nmap/input_output/start_nmap_scan/start_nmap_scan_output.dart';
+import 'package:dry_devil/modules/nmap/services/report_parser/nmap_report_parser.dart';
 
 import '../../../test_helpers.dart';
 import '../nmap_test_helpers.dart';
@@ -30,6 +33,8 @@ Future<NmapCubit> _cubit({FakeNmapService? service}) async {
   final cubit = NmapCubit(
     service: service ?? FakeNmapService(),
     builder: const NmapCommandBuilder(),
+    reportParser: const NmapReportParser(),
+    historyService: FakeNmapHistoryService(),
   );
   await cubit.initialize();
   cubit.updateConfig(const NmapScanConfig(targets: '127.0.0.1'));
@@ -197,6 +202,7 @@ void main() {
       stderrLines: const Stream<String>.empty(),
       exitCode: Future.value(0),
       stop: handle.kill,
+      reportXml: Future<String?>.value(),
     );
     final service = FakeNmapService()
       ..startOutput = StartNmapScanSuccess(session);
@@ -210,4 +216,153 @@ void main() {
 
     expect(find.text('Salida recortada para ahorrar memoria.'), findsOneWidget);
   });
+
+  testWidgets('shows the dedicated results screen and inspects hosts', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(480, 320));
+    final (cubit, handle) = await _finishedWithReport();
+    addTearDown(cubit.close);
+    await tester.pumpWidget(_wrap(cubit));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('2 hosts'), findsOneWidget);
+    expect(find.text('10.0.0.1'), findsOneWidget);
+    expect(find.text('10.0.0.2'), findsOneWidget);
+    expect(find.text('router.local'), findsOneWidget);
+
+    await tester.tap(find.text('10.0.0.1'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Resumen'), findsOneWidget);
+    expect(find.text('Puertos (1)'), findsOneWidget);
+    expect(find.textContaining('OpenSSH 9.6'), findsOneWidget);
+    expect(find.text('Scripts NSE'), findsOneWidget);
+    expect(find.text('smb-os-discovery'), findsOneWidget);
+    expect(find.text('Ruta'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('2 hosts'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+    expect(find.text('0 líneas'), findsOneWidget);
+    expect(find.text('Resultados (2)'), findsOneWidget);
+
+    await tester.tap(find.text('Resultados (2)'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('2 hosts'), findsOneWidget);
+
+    await handle.finish(0);
+    await tester.pump();
+  });
+
+  testWidgets('shows the failed outcome on the results screen', (tester) async {
+    setViewport(tester, const Size(480, 320));
+    final (cubit, handle) = await _finishedWithReport(exitCode: 1);
+    addTearDown(cubit.close);
+    await tester.pumpWidget(_wrap(cubit));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Falló'), findsOneWidget);
+    expect(find.textContaining('2 hosts'), findsOneWidget);
+    await handle.finish(1);
+  });
+
+  testWidgets('shows report loading while the XML is read', (tester) async {
+    setViewport(tester, const Size(480, 320));
+    final completer = Completer<String?>();
+    final (cubit, handle) = await _finishedWithReport(
+      reportXml: completer.future,
+    );
+    addTearDown(cubit.close);
+    await tester.pumpWidget(_wrap(cubit));
+    await tester.pump();
+
+    expect(find.text('Procesando descubrimientos…'), findsOneWidget);
+    expect(find.textContaining('2 hosts'), findsNothing);
+    expect(find.text('Resultados (2)'), findsNothing);
+
+    completer.complete(_reportXml);
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('2 hosts'), findsOneWidget);
+    await handle.finish(0);
+  });
+
+  testWidgets('shows a report error above the console', (tester) async {
+    setViewport(tester, const Size(480, 320));
+    final (cubit, handle) = await _finishedWithReport(xml: '<nmaprun><host>');
+    addTearDown(cubit.close);
+    await tester.pumpWidget(_wrap(cubit));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Etiqueta sin cerrar'), findsOneWidget);
+    expect(find.text('0 líneas'), findsOneWidget);
+    expect(find.textContaining('2 hosts'), findsNothing);
+    await handle.finish(0);
+  });
+
+  testWidgets('keeps the console when the report has no hosts', (tester) async {
+    setViewport(tester, const Size(480, 320));
+    final (cubit, handle) = await _finishedWithReport(
+      xml: '<nmaprun><runstats><hosts up="0" down="0" total="0"/></runstats></nmaprun>',
+    );
+    addTearDown(cubit.close);
+    await tester.pumpWidget(_wrap(cubit));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Resultados (0)'), findsOneWidget);
+    expect(find.text('0 líneas'), findsOneWidget);
+
+    await tester.tap(find.text('Resultados (0)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sin hosts detectados.'), findsOneWidget);
+    await handle.finish(0);
+  });
+}
+
+const String _reportXml = '''
+<nmaprun>
+  <host>
+    <status state="up"/>
+    <address addr="10.0.0.1" addrtype="ipv4"/>
+    <hostnames><hostname name="router.local" type="PTR"/></hostnames>
+    <ports>
+      <port protocol="tcp" portid="22">
+        <state state="open" reason="syn-ack"/>
+        <service name="ssh" product="OpenSSH" version="9.6"/>
+      </port>
+    </ports>
+    <os><osmatch name="Linux 5.X" accuracy="98"/></os>
+    <hostscript><script id="smb-os-discovery" output="Linux"/></hostscript>
+    <trace><hop ttl="1" ipaddr="10.0.0.254" rtt="1.2"/></trace>
+  </host>
+  <host>
+    <status state="up"/>
+    <address addr="10.0.0.2" addrtype="ipv4"/>
+  </host>
+  <runstats>
+    <finished elapsed="2" exit="0"/>
+    <hosts up="2" down="0" total="2"/>
+  </runstats>
+</nmaprun>
+''';
+
+Future<(NmapCubit, FakeProcessHandle)> _finishedWithReport({
+  String xml = _reportXml,
+  Future<String?>? reportXml,
+  int exitCode = 0,
+}) async {
+  final handle = FakeProcessHandle();
+  final service = FakeNmapService()
+    ..startOutput = StartNmapScanSuccess(
+      fakeSession(handle, reportXml: reportXml ?? Future.value(xml)),
+    );
+  final cubit = await _cubit(service: service);
+  await cubit.start();
+  await handle.finish(exitCode);
+  return (cubit, handle);
 }

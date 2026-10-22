@@ -180,7 +180,7 @@ entrada de texto.
 ## Fuera de alcance actual
 
 - Flags libres o líneas de comando completas.
-- `-oN`, `-oX`, `-oG`, `-oA`: la salida se muestra solo en la consola.
+- `-oN`, `-oG`, `-oA`: solo se usa un `-oX` temporal para mapear el reporte.
 - `--resume`, `--interactive`, `--iflist`, `--script-help` y otras utilidades
   interactivas.
 - Guardado de resultados (pendiente de política de retención).

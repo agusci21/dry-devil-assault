@@ -11,6 +11,7 @@ import 'package:dry_devil/core/widgets/dd_scaffold.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
 import 'package:dry_devil/modules/home/components/system_info_panel/system_info_panel.dart';
+import 'package:dry_devil/modules/nmap/components/nmap_history_panel/nmap_history_panel.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_cubit.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_state.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/nmap_panel.dart';
@@ -281,6 +282,7 @@ class _AppShellState extends State<AppShell> {
           cubit: nmapCubit,
           ownsCubit: false,
         ),
+        FeatureOption.history => const NmapHistoryPanel(),
         _ => ComingSoon(featureLabel: option.label),
       };
 }

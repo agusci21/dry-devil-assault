@@ -14,6 +14,21 @@
       }
     },
     {
+      "name": "Dry Devil · Linux 480x320 (root/sudo)",
+      "type": "dart",
+      "request": "launch",
+      "program": "lib/main.dart",
+      "deviceId": "linux",
+      "cwd": "${workspaceFolder}",
+      "flutterMode": "debug",
+      "customTool": "${workspaceFolder}/scripts/flutter_as_root.sh",
+      "customToolReplacesArgs": 0,
+      "env": {
+        "DRY_DEVIL_WINDOW_WIDTH": "480",
+        "DRY_DEVIL_WINDOW_HEIGHT": "320"
+      }
+    },
+    {
       "name": "Dry Devil · Linux kiosk fullscreen",
       "type": "dart",
       "request": "launch",

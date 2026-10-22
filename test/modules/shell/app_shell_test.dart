@@ -13,7 +13,11 @@ import 'package:dry_devil/modules/shell/components/app_shell/cubit/app_shell_cub
 import 'package:dry_devil/modules/shell/components/coming_soon/coming_soon.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_cubit.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/nmap_panel.dart';
+import 'package:dry_devil/modules/nmap/components/nmap_history_panel/nmap_history_panel.dart';
+import 'package:dry_devil/modules/nmap/components/nmap_history_panel/cubit/nmap_history_cubit.dart';
+import 'package:dry_devil/modules/nmap/services/nmap_history/input_output/get_nmap_history/get_nmap_history_output.dart';
 import 'package:dry_devil/modules/nmap/services/command_builder/nmap_command_builder.dart';
+import 'package:dry_devil/modules/nmap/services/report_parser/nmap_report_parser.dart';
 import 'package:dry_devil/modules/shell/entities/feature_option.dart';
 
 import '../nmap/nmap_test_helpers.dart';
@@ -32,6 +36,14 @@ void _registerFakeIoc() {
     () => NmapCubit(
       service: FakeNmapService(),
       builder: const NmapCommandBuilder(),
+      reportParser: const NmapReportParser(),
+      historyService: FakeNmapHistoryService(),
+    ),
+  );
+  injector.registerFactory<NmapHistoryCubit>(
+    () => NmapHistoryCubit(
+      service: FakeNmapHistoryService()
+        ..historyOutput = const GetNmapHistorySuccess([]),
     ),
   );
 }
@@ -55,6 +67,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Escaneo de redes'), findsOneWidget);
+    expect(find.text('Historial'), findsOneWidget);
     expect(find.text('Vulnerabilidades'), findsOneWidget);
     expect(find.text('Captura de handshakes'), findsOneWidget);
     expect(find.text('Ajustes'), findsOneWidget);
@@ -91,6 +104,19 @@ void main() {
     final center = tester.getCenter(find.byIcon(Icons.menu));
     expect(center.dx, lessThanOrEqualTo(50));
     expect(center.dy, lessThanOrEqualTo(50));
+  });
+
+  testWidgets('selecting history shows the saved scans panel', (tester) async {
+    setViewport(tester, const Size(1024, 768));
+    _registerFakeIoc();
+    await tester.pumpWidget(_shell());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Historial'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(NmapHistoryPanel), findsOneWidget);
+    expect(find.byType(SystemInfoPanel), findsNothing);
   });
 
   testWidgets('selecting a feature shows the coming-soon placeholder', (

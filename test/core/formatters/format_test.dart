@@ -62,4 +62,14 @@ void main() {
       expect(Format.ipList(const ['1.1.1.1', '2.2.2.2']), '1.1.1.1, 2.2.2.2');
     });
   });
+
+  group('Format.dateTime', () {
+    test('null renders an em dash', () {
+      expect(Format.dateTime(null), '\u2014');
+    });
+    test('formats a local date with padded parts', () {
+      final local = DateTime(2026, 1, 2, 3, 4, 5);
+      expect(Format.dateTime(local), '2026-01-02 03:04:05');
+    });
+  });
 }
