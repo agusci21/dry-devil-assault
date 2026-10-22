@@ -51,6 +51,8 @@ final class NmapState extends Equatable {
     required this.reportLoading,
     required this.view,
     required this.resultPane,
+    required this.selectedHostIndex,
+    required this.hostDetailOpen,
     required this.historySaved,
     required this.historyError,
   });
@@ -75,6 +77,8 @@ final class NmapState extends Equatable {
       reportLoading = false,
       view = NmapResultView.console,
       resultPane = NmapResultPane.list,
+      selectedHostIndex = 0,
+      hostDetailOpen = false,
       historySaved = false,
       historyError = null;
 
@@ -100,6 +104,12 @@ final class NmapState extends Equatable {
   final bool reportLoading;
   final NmapResultView view;
   final NmapResultPane resultPane;
+
+  /// Index of the host shown in the app bar and in the wide detail pane.
+  final int selectedHostIndex;
+
+  /// Whether the compact layout is showing the selected host detail.
+  final bool hostDetailOpen;
   final bool historySaved;
   final String? historyError;
 
@@ -115,6 +125,30 @@ final class NmapState extends Equatable {
 
   /// Hosts that can be inspected in the report view.
   List<NmapHost> get reportHosts => report?.visibleHosts ?? const <NmapHost>[];
+
+  /// Selected host clamped to the current report (the report can shrink after
+  /// a new scan while the state keeps the previous index).
+  NmapHost? get selectedHost {
+    final hosts = reportHosts;
+    if (hosts.isEmpty) return null;
+    final safe = selectedHostIndex < 0
+        ? 0
+        : selectedHostIndex >= hosts.length
+        ? hosts.length - 1
+        : selectedHostIndex;
+    return hosts[safe];
+  }
+
+  int get selectedHostNumber {
+    final hosts = reportHosts;
+    if (hosts.isEmpty) return 0;
+    final safe = selectedHostIndex < 0
+        ? 0
+        : selectedHostIndex >= hosts.length
+        ? hosts.length - 1
+        : selectedHostIndex;
+    return safe + 1;
+  }
 
   bool get canShowResults => phase == NmapPhase.finished && report != null;
 
@@ -138,6 +172,8 @@ final class NmapState extends Equatable {
     bool? reportLoading,
     NmapResultView? view,
     NmapResultPane? resultPane,
+    int? selectedHostIndex,
+    bool? hostDetailOpen,
     bool? historySaved,
     Object? historyError = _unset,
   }) {
@@ -173,6 +209,8 @@ final class NmapState extends Equatable {
       reportLoading: reportLoading ?? this.reportLoading,
       view: view ?? this.view,
       resultPane: resultPane ?? this.resultPane,
+      selectedHostIndex: selectedHostIndex ?? this.selectedHostIndex,
+      hostDetailOpen: hostDetailOpen ?? this.hostDetailOpen,
       historySaved: historySaved ?? this.historySaved,
       historyError: identical(historyError, _unset)
           ? this.historyError
@@ -201,6 +239,8 @@ final class NmapState extends Equatable {
     reportLoading,
     view,
     resultPane,
+    selectedHostIndex,
+    hostDetailOpen,
     historySaved,
     historyError,
   ];

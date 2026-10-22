@@ -24,12 +24,17 @@ final class NmapHistoryPanel extends StatefulWidget {
     this.ownsCubit = true,
     this.onRescanHost,
     this.onRunSuggestion,
+    this.onDetailChanged,
   });
 
   final NmapHistoryCubit? cubit;
   final bool ownsCubit;
   final ValueChanged<NmapHost>? onRescanHost;
   final ValueChanged<NmapScanConfig>? onRunSuggestion;
+
+  /// Tells the shell whether a saved scan detail is open, so the shell header
+  /// can hide and leave a single top bar.
+  final ValueChanged<bool>? onDetailChanged;
 
   @override
   State<NmapHistoryPanel> createState() => _NmapHistoryPanelState();
@@ -85,7 +90,10 @@ class _NmapHistoryPanelState extends State<NmapHistoryPanel> {
           '${_outcomeLabel(record.outcome)} · '
           '${Format.uptime(record.duration.inSeconds)} · '
           '${record.command}',
-      onBack: () => setState(() => _selected = null),
+      onBack: () {
+        setState(() => _selected = null);
+        widget.onDetailChanged?.call(false);
+      },
       saved: true,
       onRescanHost: widget.onRescanHost,
       onRunSuggestion: widget.onRunSuggestion,
@@ -137,8 +145,10 @@ class _NmapHistoryPanelState extends State<NmapHistoryPanel> {
                       for (var index = 0; index < records.length; index++) ...[
                         _HistoryTile(
                           record: records[index],
-                          onTap: () =>
-                              setState(() => _selected = records[index]),
+                          onTap: () {
+                            setState(() => _selected = records[index]);
+                            widget.onDetailChanged?.call(true);
+                          },
                         ),
                         if (index < records.length - 1)
                           const SizedBox(height: DdSpacing.sm),

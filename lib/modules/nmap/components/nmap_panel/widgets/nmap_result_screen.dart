@@ -34,6 +34,10 @@ final class NmapResultScreen extends StatefulWidget {
     this.showTopBar = true,
     this.onRescanHost,
     this.onRunSuggestion,
+    this.selectedIndex,
+    this.onSelectedIndexChanged,
+    this.detailOpen,
+    this.onDetailOpenChanged,
   });
 
   final NmapScanReport report;
@@ -54,14 +58,22 @@ final class NmapResultScreen extends StatefulWidget {
   final ValueChanged<NmapHost>? onRescanHost;
   final ValueChanged<NmapScanConfig>? onRunSuggestion;
 
+  /// Optional externally controlled selection (live scan app bar).
+  final int? selectedIndex;
+  final ValueChanged<int>? onSelectedIndexChanged;
+
+  /// Optional externally controlled compact detail flag (live scan app bar).
+  final bool? detailOpen;
+  final ValueChanged<bool>? onDetailOpenChanged;
+
   @override
   State<NmapResultScreen> createState() => _NmapResultScreenState();
 }
 
 class _NmapResultScreenState extends State<NmapResultScreen> {
   late NmapResultPane _localPane = widget.initialPane;
-  int _selectedIndex = 0;
-  bool _detailOpen = false;
+  int _localSelectedIndex = 0;
+  bool _localDetailOpen = false;
 
   NmapResultPane get _pane => widget.pane ?? _localPane;
 
@@ -70,9 +82,13 @@ class _NmapResultScreenState extends State<NmapResultScreen> {
   int get _safeIndex {
     final length = _hosts.length;
     if (length == 0) return 0;
-    if (_selectedIndex >= length) return length - 1;
-    return _selectedIndex;
+    final source = widget.selectedIndex ?? _localSelectedIndex;
+    if (source < 0) return 0;
+    if (source >= length) return length - 1;
+    return source;
   }
+
+  bool get _detailOpen => widget.detailOpen ?? _localDetailOpen;
 
   NmapHost? get _selected => _hosts.isEmpty ? null : _hosts[_safeIndex];
 
@@ -80,46 +96,58 @@ class _NmapResultScreenState extends State<NmapResultScreen> {
   void didUpdateWidget(covariant NmapResultScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.report != widget.report) {
-      _selectedIndex = _safeIndex;
+      _localSelectedIndex = _safeIndex;
     }
     if (oldWidget.pane != widget.pane) {
-      _detailOpen = false;
+      _localDetailOpen = false;
     }
   }
 
   void _select(int index) {
+    _selectIndex(index);
+    if (DdLayout.isCompact(context)) _setDetailOpen(true);
+  }
+
+  void _selectIndex(int index) {
     final length = _hosts.length;
     if (length == 0) return;
-    final safe = index >= length ? length - 1 : index;
-    setState(() {
-      _selectedIndex = safe;
-      if (DdLayout.isCompact(context)) _detailOpen = true;
-    });
+    final safe = index.clamp(0, length - 1).toInt();
+    if (widget.onSelectedIndexChanged != null) {
+      widget.onSelectedIndexChanged!(safe);
+    } else {
+      setState(() => _localSelectedIndex = safe);
+    }
   }
 
   void _previous() {
     final length = _hosts.length;
-    setState(() {
-      _selectedIndex = (_safeIndex - 1 + length) % length;
-    });
+    if (length == 0) return;
+    _select((_safeIndex - 1 + length) % length);
   }
 
   void _next() {
     final length = _hosts.length;
-    setState(() {
-      _selectedIndex = (_safeIndex + 1) % length;
-    });
+    if (length == 0) return;
+    _select((_safeIndex + 1) % length);
   }
 
-  void _closeDetail() => setState(() => _detailOpen = false);
+  void _setDetailOpen(bool open) {
+    if (widget.onDetailOpenChanged != null) {
+      widget.onDetailOpenChanged!(open);
+    } else {
+      setState(() => _localDetailOpen = open);
+    }
+  }
+
+  void _closeDetail() => _setDetailOpen(false);
 
   void _setPane(NmapResultPane pane) {
     if (widget.onPaneChanged != null) {
       widget.onPaneChanged!(pane);
     } else {
-      _localPane = pane;
+      setState(() => _localPane = pane);
     }
-    setState(() => _detailOpen = false);
+    _setDetailOpen(false);
   }
 
   @override
@@ -129,12 +157,14 @@ class _NmapResultScreenState extends State<NmapResultScreen> {
 
     if (compact && _detailOpen && _selected != null) {
       return NmapHostDetailView(
+        key: ValueKey('nmap-host-detail-${_selected!.address}'),
         host: _selected!,
         index: _safeIndex,
         total: hosts.length,
         onBack: _closeDetail,
         onPrevious: _previous,
         onNext: _next,
+        showHeader: widget.showTopBar,
         onRescanHost: widget.onRescanHost,
         onRunSuggestion: widget.onRunSuggestion,
       );
@@ -195,7 +225,7 @@ class _NmapResultScreenState extends State<NmapResultScreen> {
       NmapResultPane.topology => NmapTopologyView(
         report: widget.report,
         selectedIndex: _safeIndex,
-        onSelect: (index) => setState(() => _selectedIndex = index),
+        onSelect: _selectIndex,
         onOpen: _select,
       ),
     };
@@ -211,14 +241,16 @@ class _NmapResultScreenState extends State<NmapResultScreen> {
     final map = NmapTopologyView(
       report: widget.report,
       selectedIndex: _safeIndex,
-      onSelect: (index) => setState(() => _selectedIndex = index),
+      onSelect: _selectIndex,
       onOpen: _select,
     );
     final detail = NmapHostDetailView(
+      key: ValueKey('nmap-host-detail-${_selected!.address}'),
       host: _selected!,
       index: _safeIndex,
       total: hosts.length,
       showBackButton: false,
+      showHeader: false,
       onBack: _closeDetail,
       onPrevious: _previous,
       onNext: _next,

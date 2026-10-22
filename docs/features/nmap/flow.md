@@ -33,12 +33,24 @@ y su salida en vivo.
 5. **Ejecutar escaneo** arranca el proceso y muestra la consola en vivo. El
    usuario puede desplazarse con dedo/rueda y con los botones de scroll.
 6. Al terminar, el reporte XML de nmap se transforma en una **pantalla
-   dedicada de resultados** tipo Zenmap, a pantalla completa dentro del área
-   de contenido (sin la fila de estado ni las pestañas, para ganar altura):
+   dedicada de resultados** tipo Zenmap. **Nunca hay dos appbars**: los
+   resultados en vivo no pintan barra interna y el historial oculta la cabecera
+   del shell mientras muestra el detalle, de modo que siempre queda una sola
+   barra superior.
+   - **Appbar de resultados**: conserva el título **Escaneo de redes** y
+     reemplaza el subtítulo por `n/m · IP · hostname` con un punto de color para
+     el estado del host. A la izquierda del texto están `‹` / `›` para recorrer
+     hosts; el índice se mueve junto con la lista y el detalle.
+   - **Menú radial de acciones**: consola, lista de hosts, topología y apagado
+     se agrupan en un único botón de acciones en la esquina superior derecha.
+     Al abrirlo se despliega un abanico radial y el centro se convierte en una
+     `X` que cierra el menú. El indicador de guardado (nube verde) va como badge
+     del botón, no como un botón extra.
    - **Lista**: hosts activos con el nombre de host como título y la IP como
      subtítulo cuando nmap la conoce; icono de SO con nombre y versión; badge de
      puertos abiertos y de vulnerabilidades. Cada tarjeta es táctil y abre el
-     detalle del host.
+     detalle del host. La tarjeta seleccionada se ancla automáticamente dentro
+     del área visible (`Scrollable.ensureVisible`), sin quedar cortada.
    - **Topología**: mapa radial con los hosts alrededor del dispositivo. Los
      hosts con traceroute se colocan en anillos según sus saltos. La navegación
      usa una brújula de botones (oeste, norte, sur, este y abrir); el mapa
@@ -47,25 +59,27 @@ y su salida en vivo.
      icono/nombre/versión/probabilidad de SO, uptime, distancia, latencia),
      panel desplegable de **Vulnerabilidades** con severidad y CVEs detectados
      por NSE, puertos con servicio/versión/CPE/scripts NSE, coincidencias de
-     SO, scripts de host y ruta (traceroute). La navegación entre hosts es con
-     `‹` / `›`; el contenido se desplaza con `DdScrollArea`.
+     SO, scripts de host y ruta (traceroute). **Cada sección y cada puerto o
+     vulnerabilidad se pliegan por separado**, para que el operador oculte la
+     salida NSE que no le interesa. La navegación entre hosts es con `‹` / `›`
+     del appbar; el contenido se desplaza con `DdScrollArea` y vuelve al inicio
+     al cambiar de host.
    - **Repetir escaneo**: abre el asistente en el paso 1 con la IP del host ya
      seleccionada. Bajo el mismo panel se ofrecen comandos sugeridos (servicios
      y SO, escaneo profundo, vulnerabilidades, descubrimiento NSE y UDP) con su
      comando exacto; al tocar uno se configura el asistente y se salta a
      **Confirmar**.
    - En pantallas grandes (≥400x520 lógicos) la lista o el mapa se muestran
-     junto al detalle del host seleccionado, en dos columnas.
-   - En el escaneo en vivo, los controles **volver a consola**, **lista** y
-     **topología** se acoplan al appbar (como las flechas de pasos), dejando la
-     pantalla de resultados sin una barra interna duplicada. En el historial se
-     mantiene la barra superior propia de la pantalla de resultados.
+     junto al detalle del host seleccionado, en dos columnas, sin repetir la
+     cabecera de navegación del detalle.
    - El resultado se guarda automáticamente en Hive y queda disponible en
      **Historial**. Desde el historial también se puede repetir el escaneo de
      un host o aplicar una sugerencia.
-7. **Detener** termina el proceso. Al finalizar se muestra el código de salida,
-   la duración y los botones **Editar** (vuelve a Confirmar) y **Nuevo**
-   (reinicia el asistente).
+7. **Detener** termina el proceso con un botón **solo de icono** (`stop`) en la
+   cabecera de la consola, sin texto redundante. Esa cabecera también muestra el
+   estado, la duración y el número de líneas en la misma fila que el título de
+   la consola: no se apilan dos filas. Al finalizar, **Editar** (vuelve a
+   Confirmar) y **Nuevo** (reinicia el asistente) también son iconos.
 
 Cada paso es un `DdScrollArea` con barra visible y botones arriba/abajo. Los
 paneles internos usan `DdExpansionPanel`. Las opciones simples quedan

@@ -16,6 +16,7 @@ import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_state.da
 import 'package:dry_devil/modules/nmap/components/nmap_panel/nmap_panel.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_history_panel/nmap_history_panel.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_history_panel/cubit/nmap_history_cubit.dart';
+import 'package:dry_devil/modules/nmap/entities/nmap_host.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_scan_config.dart';
 import 'package:dry_devil/modules/nmap/services/nmap_history/input_output/get_nmap_history/get_nmap_history_output.dart';
 import 'package:dry_devil/modules/nmap/services/nmap/input_output/start_nmap_scan/start_nmap_scan_output.dart';
@@ -57,6 +58,14 @@ void _registerFakeIoc({NmapCubit? nmapCubit, NmapHistoryCubit? historyCubit}) {
   );
 }
 
+Finder _statusSemantics(String label) {
+  return find.byWidgetPredicate(
+    (widget) =>
+        widget is Semantics &&
+        widget.properties.label == 'Estado del host: $label',
+  );
+}
+
 Widget _shell({AppShellCubit? cubit}) {
   return MaterialApp(
     theme: AppTheme.dark(),
@@ -66,14 +75,14 @@ Widget _shell({AppShellCubit? cubit}) {
   );
 }
 
-Future<NmapCubit> _finishedCubit() async {
+Future<NmapCubit> _finishedCubit({NmapScanReport? report}) async {
   final handle = FakeProcessHandle();
   final service = FakeNmapService()
     ..startOutput = StartNmapScanSuccess(
       fakeSession(handle, reportXml: Future.value('<nmaprun/>')),
     );
   final parser = FakeNmapReportParser()
-    ..output = ParseNmapReportSuccess(sampleScanReport());
+    ..output = ParseNmapReportSuccess(report ?? sampleScanReport());
   final cubit = NmapCubit(
     service: service,
     builder: const NmapCommandBuilder(),
@@ -88,6 +97,23 @@ Future<NmapCubit> _finishedCubit() async {
   await Future<void>.value();
   await Future<void>.value();
   return cubit;
+}
+
+Future<(NmapCubit, FakeProcessHandle)> _runningCubit() async {
+  final handle = FakeProcessHandle();
+  final service = FakeNmapService()
+    ..startOutput = StartNmapScanSuccess(fakeSession(handle));
+  final cubit = NmapCubit(
+    service: service,
+    builder: const NmapCommandBuilder(),
+    reportParser: const NmapReportParser(),
+    historyService: FakeNmapHistoryService(),
+  );
+  await cubit.initialize();
+  cubit.updateConfig(const NmapScanConfig(targets: '10.0.0.0/24'));
+  cubit.goToStep(NmapStep.confirm);
+  await cubit.start();
+  return (cubit, handle);
 }
 
 void main() {
@@ -304,7 +330,76 @@ void main() {
     expect(find.byIcon(Icons.menu), findsOneWidget);
   });
 
-  testWidgets('docks the result controls in the app bar', (tester) async {
+  testWidgets('groups result controls in the app bar radial menu', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(480, 320));
+    final nmapCubit = await _finishedCubit();
+    final lifecycle = FakeAppLifecycle();
+    _registerFakeIoc(nmapCubit: nmapCubit);
+    await tester.pumpWidget(
+      _shell(cubit: AppShellCubit(appLifecycle: lifecycle)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Escaneo de redes'));
+    await tester.pumpAndSettle();
+
+    expect(nmapCubit.state.view, NmapResultView.results);
+    expect(find.textContaining('1/2 · 10.0.0.1'), findsOneWidget);
+    expect(find.byIcon(Icons.apps), findsOneWidget);
+    expect(find.byIcon(Icons.cloud_done_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.article_outlined), findsNothing);
+    expect(find.byIcon(Icons.view_list), findsNothing);
+    expect(find.byIcon(Icons.hub_outlined), findsNothing);
+
+    await tester.tap(find.byIcon(Icons.apps));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.close), findsOneWidget);
+    expect(find.byIcon(Icons.article_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.view_list), findsOneWidget);
+    expect(find.byIcon(Icons.hub_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.power_settings_new), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.hub_outlined));
+    await tester.pumpAndSettle();
+    expect(nmapCubit.state.resultPane, NmapResultPane.topology);
+    expect(find.text('Tú'), findsOneWidget);
+    expect(find.byIcon(Icons.apps), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.apps));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.view_list));
+    await tester.pumpAndSettle();
+    expect(nmapCubit.state.resultPane, NmapResultPane.list);
+    expect(find.text('router.local'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.apps));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.article_outlined));
+    await tester.pumpAndSettle();
+    expect(nmapCubit.state.view, NmapResultView.console);
+    expect(find.textContaining('Ejecutando'), findsNothing);
+    expect(find.text('Completado'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.apps));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.insights_outlined), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.insights_outlined));
+    await tester.pumpAndSettle();
+    expect(nmapCubit.state.view, NmapResultView.results);
+
+    await tester.tap(find.byIcon(Icons.apps));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.power_settings_new));
+    await tester.pumpAndSettle();
+    expect(lifecycle.closeCalls, 1);
+    expect(find.byIcon(Icons.apps), findsOneWidget);
+  });
+
+  testWidgets('app bar host arrows navigate and open the detail', (
+    tester,
+  ) async {
     setViewport(tester, const Size(480, 320));
     final nmapCubit = await _finishedCubit();
     _registerFakeIoc(nmapCubit: nmapCubit);
@@ -314,27 +409,105 @@ void main() {
     await tester.tap(find.text('Escaneo de redes'));
     await tester.pumpAndSettle();
 
-    expect(nmapCubit.state.view, NmapResultView.results);
-    expect(find.textContaining('2 hosts'), findsOneWidget);
-    expect(find.byIcon(Icons.article_outlined), findsOneWidget);
-    expect(find.byIcon(Icons.view_list), findsOneWidget);
-    expect(find.byIcon(Icons.hub_outlined), findsOneWidget);
-    expect(find.byIcon(Icons.cloud_done_outlined), findsOneWidget);
-
-    await tester.tap(find.byIcon(Icons.hub_outlined));
+    expect(find.byIcon(Icons.chevron_left), findsOneWidget);
+    expect(find.byIcon(Icons.chevron_right), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.chevron_right));
     await tester.pumpAndSettle();
-    expect(nmapCubit.state.resultPane, NmapResultPane.topology);
-    expect(find.text('Tú'), findsOneWidget);
+    expect(find.textContaining('2/2 · 10.0.0.2'), findsOneWidget);
 
+    await tester.tap(find.text('10.0.0.2'));
+    await tester.pumpAndSettle();
+    expect(nmapCubit.state.hostDetailOpen, isTrue);
+    expect(find.text('Resumen'), findsOneWidget);
+    expect(find.byIcon(Icons.arrow_back), findsNothing);
+    expect(find.byIcon(Icons.chevron_right), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.chevron_left));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('1/2 · 10.0.0.1'), findsOneWidget);
+    expect(nmapCubit.state.hostDetailOpen, isTrue);
+
+    await tester.tap(find.byIcon(Icons.apps));
+    await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.view_list));
     await tester.pumpAndSettle();
-    expect(nmapCubit.state.resultPane, NmapResultPane.list);
+    expect(nmapCubit.state.hostDetailOpen, isFalse);
     expect(find.text('router.local'), findsOneWidget);
+  });
 
-    await tester.tap(find.byIcon(Icons.article_outlined));
+  testWidgets('shows the compact running bar with an icon-only stop', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(480, 320));
+    final (nmapCubit, handle) = await _runningCubit();
+    _registerFakeIoc(nmapCubit: nmapCubit);
+    await tester.pumpWidget(_shell());
     await tester.pumpAndSettle();
-    expect(nmapCubit.state.view, NmapResultView.console);
-    expect(find.text('Resultados (2)'), findsOneWidget);
+
+    await tester.tap(find.text('Escaneo de redes'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+
+    expect(find.textContaining('Ejecutando… · 10.0.0.0/24'), findsOneWidget);
+    expect(find.byIcon(Icons.stop), findsOneWidget);
+    expect(find.text('Detener'), findsNothing);
+    expect(find.byIcon(Icons.power_settings_new), findsOneWidget);
+    expect(find.byIcon(Icons.apps), findsNothing);
+
+    await handle.finish(0);
+    await tester.pump();
+  });
+
+  testWidgets('renders down and unknown host status dots', (tester) async {
+    setViewport(tester, const Size(480, 320));
+    final nmapCubit = await _finishedCubit(
+      report: const NmapScanReport(
+        hosts: [
+          NmapHost(address: '10.0.0.8', status: NmapHostStatus.down),
+          NmapHost(address: '10.0.0.9', status: NmapHostStatus.unknown),
+        ],
+      ),
+    );
+    _registerFakeIoc(nmapCubit: nmapCubit);
+    await tester.pumpWidget(_shell());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Escaneo de redes'));
+    await tester.pumpAndSettle();
+
+    expect(_statusSemantics('Caído'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.chevron_right));
+    await tester.pumpAndSettle();
+    expect(_statusSemantics('Desconocido'), findsOneWidget);
+  });
+
+  testWidgets('hides the shell header inside the history detail', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(480, 320));
+    final nmapCubit = await _finishedCubit();
+    final historyCubit = NmapHistoryCubit(
+      service: FakeNmapHistoryService()
+        ..historyOutput = GetNmapHistorySuccess([sampleScanRecord()]),
+    );
+    _registerFakeIoc(nmapCubit: nmapCubit, historyCubit: historyCubit);
+    await tester.pumpWidget(_shell());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Historial'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.menu), findsOneWidget);
+
+    await tester.tap(find.text('10.0.0.0/24'));
+    await tester.pumpAndSettle();
+    expect(find.text('Historial'), findsNothing);
+    expect(find.byIcon(Icons.menu), findsNothing);
+    expect(find.byIcon(Icons.arrow_back), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.menu), findsOneWidget);
+    expect(find.text('Historial'), findsOneWidget);
   });
 
   testWidgets('rescans a host from the history detail', (tester) async {

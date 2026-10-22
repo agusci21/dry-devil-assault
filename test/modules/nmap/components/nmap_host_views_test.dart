@@ -229,12 +229,36 @@ void main() {
       expect(find.text('Puertos (3)'), findsOneWidget);
       expect(find.textContaining('990 closed/tcp'), findsOneWidget);
       expect(find.textContaining('5 filtered'), findsOneWidget);
+      expect(find.text('22/tcp · open'), findsOneWidget);
+      expect(find.textContaining('OpenSSH 9.6 (Ubuntu)'), findsOneWidget);
+      expect(find.text('cpe:/a:openbsd:openssh:9.6'), findsNothing);
+
+      await tester.ensureVisible(find.text('22/tcp · open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('22/tcp · open'));
+      await tester.pumpAndSettle();
+      expect(find.text('cpe:/a:openbsd:openssh:9.6'), findsOneWidget);
+      expect(find.text('ssh-hostkey'), findsOneWidget);
+
       expect(find.text('Sistema operativo'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Sistema operativo'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sistema operativo'));
+      await tester.pumpAndSettle();
       expect(find.text('general purpose · Linux · 5.X'), findsWidgets);
       expect(find.text('cpe:/o:linux:linux_kernel:5'), findsOneWidget);
-      expect(find.text('Scripts NSE'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Scripts NSE (1)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Scripts NSE (1)'));
+      await tester.pumpAndSettle();
       expect(find.text('smb-os-discovery'), findsOneWidget);
-      expect(find.text('Ruta'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Ruta (2 saltos)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ruta (2 saltos)'));
+      await tester.pumpAndSettle();
       expect(find.textContaining('gw.local'), findsOneWidget);
       expect(find.textContaining('1.2 ms'), findsOneWidget);
     });
@@ -323,13 +347,23 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Vulnerabilidades (5)'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('CVE-2017-0143'), findsWidgets);
-      expect(find.textContaining('CVE-2014-0160'), findsWidgets);
-      expect(find.text('Crítica'), findsOneWidget);
-      expect(find.text('Alta'), findsOneWidget);
-      expect(find.text('Media'), findsOneWidget);
-      expect(find.text('Baja'), findsOneWidget);
-      expect(find.text('Sin clasificar'), findsOneWidget);
+      expect(find.textContaining('Crítica'), findsWidgets);
+      expect(find.textContaining('Alta'), findsWidgets);
+      expect(find.textContaining('Media'), findsWidgets);
+      expect(find.textContaining('Baja'), findsWidgets);
+      expect(find.textContaining('Sin clasificar'), findsWidgets);
+      expect(find.text('CVE-2017-0143'), findsNothing);
+
+      await tester.ensureVisible(find.text('smb-vuln-ms17-010'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('smb-vuln-ms17-010'));
+      await tester.pumpAndSettle();
+      expect(find.text('CVE-2017-0143'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('CVEs detectados'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('CVEs detectados'));
+      await tester.pumpAndSettle();
       expect(find.textContaining('…'), findsWidgets);
 
       await tester.ensureVisible(find.text('Repetir escaneo'));
@@ -419,8 +453,44 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('… y 1 puertos más.'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Ruta (31 saltos)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ruta (31 saltos)'));
+      await tester.pumpAndSettle();
       expect(find.text('… y 1 saltos más.'), findsOneWidget);
       expect(find.text('Sin clasificar'), findsNothing);
+    });
+
+    testWidgets('omits its own header when the app bar owns navigation', (
+      tester,
+    ) async {
+      setViewport(tester, const Size(480, 320));
+      const host = NmapHost(
+        address: '10.0.0.1',
+        status: NmapHostStatus.up,
+        hostnames: ['router.local'],
+      );
+
+      await tester.pumpWidget(
+        _wrap(
+          NmapHostDetailView(
+            host: host,
+            index: 0,
+            total: 2,
+            showHeader: false,
+            onBack: () {},
+            onPrevious: () {},
+            onNext: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byIcon(Icons.arrow_back), findsNothing);
+      expect(find.byIcon(Icons.chevron_left), findsNothing);
+      expect(find.text('1/2'), findsNothing);
+      expect(find.text('Resumen'), findsOneWidget);
     });
 
     testWidgets('keeps the back and host navigation buttons tappable', (
@@ -440,7 +510,7 @@ void main() {
           NmapHostDetailView(
             host: host,
             index: 0,
-            total: 1,
+            total: 2,
             onBack: () => back++,
             onPrevious: () => previous++,
             onNext: () => next++,

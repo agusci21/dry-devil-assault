@@ -64,8 +64,9 @@ void main() {
 
     expect(find.text('Ejecutando…'), findsOneWidget);
     expect(find.text('Esperando salida de nmap…'), findsOneWidget);
-    expect(find.text('Detener'), findsOneWidget);
-    expect(find.text('Editar'), findsNothing);
+    expect(find.byIcon(Icons.stop), findsOneWidget);
+    expect(find.text('Detener'), findsNothing);
+    expect(find.byIcon(Icons.edit_outlined), findsNothing);
 
     await handle.finish(0);
     await tester.pump();
@@ -91,8 +92,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Completado'), findsOneWidget);
-    expect(find.text('Editar'), findsOneWidget);
-    expect(find.text('Nuevo'), findsOneWidget);
+    expect(find.byIcon(Icons.edit_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.add), findsOneWidget);
+    expect(find.byIcon(Icons.stop), findsNothing);
   });
 
   testWidgets('shows a failed exit code', (tester) async {
@@ -132,17 +134,17 @@ void main() {
     await tester.pumpWidget(_wrap(cubit));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Detener'));
+    await tester.tap(find.byIcon(Icons.stop));
     await tester.pumpAndSettle();
 
     expect(find.text('Detenido'), findsOneWidget);
     expect(handle.killCalls, 1);
-    expect(find.text('Editar'), findsOneWidget);
+    expect(find.byIcon(Icons.edit_outlined), findsOneWidget);
     await handle.finish(0);
     await tester.pump();
   });
 
-  testWidgets('edit and new scan buttons drive the cubit', (tester) async {
+  testWidgets('the edit icon drives the cubit', (tester) async {
     setViewport(tester, const Size(480, 320));
     final (cubit, handle) = await _running();
     addTearDown(cubit.close);
@@ -152,13 +154,25 @@ void main() {
     await tester.pump();
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Editar'));
+    await tester.tap(find.byIcon(Icons.edit_outlined));
     await tester.pumpAndSettle();
     expect(cubit.state.phase, NmapPhase.configuring);
     expect(cubit.state.step, NmapStep.confirm);
     expect(find.text('Sin estado'), findsOneWidget);
+    expect(find.byIcon(Icons.add), findsNothing);
+  });
 
-    await tester.tap(find.text('Nuevo'));
+  testWidgets('the new scan icon drives the cubit', (tester) async {
+    setViewport(tester, const Size(480, 320));
+    final (cubit, handle) = await _running();
+    addTearDown(cubit.close);
+    await tester.pumpWidget(_wrap(cubit));
+    await tester.pumpAndSettle();
+    await handle.finish(0);
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.add));
     await tester.pumpAndSettle();
     expect(cubit.state.step, NmapStep.target);
     expect(cubit.state.config.targets, '192.168.54.0/24');
@@ -236,20 +250,20 @@ void main() {
     expect(find.text('Resumen'), findsOneWidget);
     expect(find.text('Puertos (1)'), findsOneWidget);
     expect(find.textContaining('OpenSSH 9.6'), findsOneWidget);
-    expect(find.text('Scripts NSE'), findsOneWidget);
-    expect(find.text('smb-os-discovery'), findsOneWidget);
-    expect(find.text('Ruta'), findsOneWidget);
+    expect(find.text('Scripts NSE (1)'), findsOneWidget);
+    expect(find.text('Ruta (1 saltos)'), findsOneWidget);
+    expect(find.byIcon(Icons.arrow_back), findsNothing);
+    expect(find.byIcon(Icons.chevron_left), findsNothing);
 
-    await tester.tap(find.byIcon(Icons.arrow_back));
+    cubit.setHostDetailOpen(false);
     await tester.pumpAndSettle();
     expect(find.text('router.local'), findsOneWidget);
 
     cubit.showConsole();
     await tester.pumpAndSettle();
     expect(find.text('0 líneas'), findsOneWidget);
-    expect(find.text('Resultados (2)'), findsOneWidget);
 
-    await tester.tap(find.text('Resultados (2)'));
+    cubit.showResults();
     await tester.pumpAndSettle();
     expect(find.text('router.local'), findsOneWidget);
 
@@ -281,7 +295,6 @@ void main() {
 
     expect(find.text('Procesando descubrimientos…'), findsOneWidget);
     expect(find.text('router.local'), findsNothing);
-    expect(find.text('Resultados (2)'), findsNothing);
 
     completer.complete(_reportXml);
     await tester.pump();
@@ -313,10 +326,10 @@ void main() {
     await tester.pumpWidget(_wrap(cubit));
     await tester.pumpAndSettle();
 
-    expect(find.text('Resultados (0)'), findsOneWidget);
     expect(find.text('0 líneas'), findsOneWidget);
+    expect(find.text('Sin hosts detectados.'), findsNothing);
 
-    await tester.tap(find.text('Resultados (0)'));
+    cubit.showResults();
     await tester.pumpAndSettle();
     expect(find.text('Sin hosts detectados.'), findsOneWidget);
     await handle.finish(0);

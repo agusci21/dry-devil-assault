@@ -11,23 +11,29 @@ final class DdIconButton extends StatelessWidget {
     this.onPressed,
     this.size = AppConstants.largeControlSize,
     this.selected = false,
+    this.danger = false,
   });
 
   final IconData icon;
   final VoidCallback? onPressed;
   final double size;
   final bool selected;
+  final bool danger;
 
   @override
   Widget build(BuildContext context) {
     final enabled = onPressed != null;
     final background = selected
         ? AppColors.primary
+        : danger
+        ? AppColors.danger
         : enabled
         ? AppColors.surfaceAlt
         : AppColors.surfaceAlt.withValues(alpha: 0.4);
     final foreground = selected
         ? AppColors.onPrimary
+        : danger
+        ? AppColors.onDanger
         : enabled
         ? AppColors.textPrimary
         : AppColors.textSecondary.withValues(alpha: 0.5);

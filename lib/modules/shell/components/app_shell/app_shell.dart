@@ -7,6 +7,7 @@ import 'package:dry_devil/application/theme/app_theme.dart';
 import 'package:dry_devil/core/constants/app_constants.dart';
 import 'package:dry_devil/core/widgets/dd_button.dart';
 import 'package:dry_devil/core/widgets/dd_icon_button.dart';
+import 'package:dry_devil/core/widgets/dd_radial_menu.dart';
 import 'package:dry_devil/core/widgets/dd_scaffold.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
@@ -41,6 +42,8 @@ class _AppShellState extends State<AppShell> {
   late final AppShellCubit _cubit =
       widget.cubit ?? IoCManager.get<AppShellCubit>();
   NmapCubit? _nmapCubit;
+  bool _actionsOpen = false;
+  bool _historyDetailOpen = false;
 
   @override
   void dispose() {
@@ -65,6 +68,59 @@ class _AppShellState extends State<AppShell> {
     _cubit.select(FeatureOption.networkScan);
   }
 
+  void _closeActions() {
+    setState(() => _actionsOpen = false);
+  }
+
+  void _toggleActions() {
+    setState(() => _actionsOpen = !_actionsOpen);
+  }
+
+  void _toggleFeaturePanel() {
+    _cubit.togglePanel();
+  }
+
+  List<DdRadialAction> _radialActions(NmapCubit cubit, NmapState state) {
+    return [
+      if (state.view == NmapResultView.results)
+        DdRadialAction(
+          icon: Icons.article_outlined,
+          label: 'Ver consola',
+          onPressed: cubit.showConsole,
+        )
+      else if (state.canShowResults)
+        DdRadialAction(
+          icon: Icons.insights_outlined,
+          label: 'Ver resultados',
+          onPressed: cubit.showResults,
+        ),
+      if (state.canShowResults) ...[
+        DdRadialAction(
+          icon: Icons.view_list,
+          label: 'Lista de hosts',
+          selected:
+              state.view == NmapResultView.results &&
+              state.resultPane == NmapResultPane.list,
+          onPressed: () => cubit.showResultPane(NmapResultPane.list),
+        ),
+        DdRadialAction(
+          icon: Icons.hub_outlined,
+          label: 'Topología',
+          selected:
+              state.view == NmapResultView.results &&
+              state.resultPane == NmapResultPane.topology,
+          onPressed: () => cubit.showResultPane(NmapResultPane.topology),
+        ),
+      ],
+      DdRadialAction(
+        icon: Icons.power_settings_new,
+        label: 'Apagar',
+        danger: true,
+        onPressed: _cubit.closeApp,
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     return DdScaffold(
@@ -76,6 +132,8 @@ class _AppShellState extends State<AppShell> {
           if (state.selected != FeatureOption.networkScan) {
             _disposeNmapCubit();
           }
+          _actionsOpen = false;
+          _historyDetailOpen = false;
         },
         builder: (context, state) {
           final compact = DdLayout.isCompact(context);
@@ -83,6 +141,22 @@ class _AppShellState extends State<AppShell> {
             fit: StackFit.expand,
             children: [
               _buildContent(state, compact),
+              if (_actionsOpen && _nmapCubit != null)
+                Positioned.fill(
+                  child: BlocBuilder<NmapCubit, NmapState>(
+                    bloc: _nmapCubit,
+                    buildWhen: (previous, current) =>
+                        previous.phase != current.phase ||
+                        previous.view != current.view ||
+                        previous.resultPane != current.resultPane ||
+                        previous.report != current.report ||
+                        previous.historySaved != current.historySaved,
+                    builder: (context, nmapState) => DdRadialMenu(
+                      actions: _radialActions(_nmapCubit!, nmapState),
+                      onClose: _closeActions,
+                    ),
+                  ),
+                ),
               if (state.panelExpanded) ...[
                 Positioned.fill(child: _buildScrim()),
                 Positioned(
@@ -167,11 +241,13 @@ class _AppShellState extends State<AppShell> {
     final nmapCubit = state.selected == FeatureOption.networkScan
         ? (_nmapCubit ??= IoCManager.get<NmapCubit>())
         : null;
+    final hideHeader =
+        state.selected == FeatureOption.history && _historyDetailOpen;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (nmapCubit != null)
+        if (!hideHeader && nmapCubit != null)
           BlocBuilder<NmapCubit, NmapState>(
             bloc: nmapCubit,
             buildWhen: (previous, current) {
@@ -185,6 +261,10 @@ class _AppShellState extends State<AppShell> {
               final reportChanged = previous.report != current.report;
               final savedChanged =
                   previous.historySaved != current.historySaved;
+              final hostChanged =
+                  previous.selectedHostIndex != current.selectedHostIndex;
+              final detailChanged =
+                  previous.hostDetailOpen != current.hostDetailOpen;
               return stepChanged ||
                   phaseChanged ||
                   nextChanged ||
@@ -192,7 +272,9 @@ class _AppShellState extends State<AppShell> {
                   viewChanged ||
                   paneChanged ||
                   reportChanged ||
-                  savedChanged;
+                  savedChanged ||
+                  hostChanged ||
+                  detailChanged;
             },
             builder: (context, nmapState) => _buildHeader(
               state,
@@ -201,9 +283,10 @@ class _AppShellState extends State<AppShell> {
               nmapState: nmapState,
             ),
           )
-        else
+        else if (!hideHeader)
           _buildHeader(state, compact),
-        SizedBox(height: compact ? DdSpacing.xs : DdSpacing.sm),
+        if (!hideHeader)
+          SizedBox(height: compact ? DdSpacing.xs : DdSpacing.sm),
         Expanded(
           child: Padding(
             padding: EdgeInsets.fromLTRB(padding, 0, padding, padding),
@@ -224,20 +307,13 @@ class _AppShellState extends State<AppShell> {
     final gap = compact ? DdSpacing.sm : DdSpacing.md;
     final controlSize = compact ? 40.0 : 48.0;
     final configuring = nmapState?.phase == NmapPhase.configuring;
+    final finished = nmapState?.phase == NmapPhase.finished;
     final results =
-        nmapState?.phase == NmapPhase.finished &&
+        finished &&
         nmapState?.view == NmapResultView.results &&
         nmapState?.report != null;
-    final subtitle = results
-        ? _resultSubtitle(nmapState!)
-        : switch (nmapState?.phase) {
-            NmapPhase.configuring =>
-              'Paso ${nmapState!.step.index + 1}/${NmapStep.values.length} · '
-                  '${nmapState.step.label}',
-            NmapPhase.running => 'Ejecutando…',
-            NmapPhase.finished => 'Finalizado',
-            null => null,
-          };
+    final host = results ? nmapState!.selectedHost : null;
+    final hostCount = results ? nmapState!.reportHosts.length : 0;
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
@@ -251,16 +327,44 @@ class _AppShellState extends State<AppShell> {
           DdIconButton(
             icon: Icons.menu,
             size: controlSize,
-            onPressed: _cubit.togglePanel,
+            onPressed: _toggleFeaturePanel,
           ),
           SizedBox(width: gap),
           if (nmapCubit != null && configuring) ...[
-            DdIconButton(
-              icon: Icons.chevron_left,
-              size: controlSize,
-              onPressed: nmapState!.hasPrevious ? nmapCubit.previousStep : null,
+            Semantics(
+              button: true,
+              label: 'Paso anterior',
+              child: DdIconButton(
+                icon: Icons.chevron_left,
+                size: controlSize,
+                onPressed: nmapState!.hasPrevious
+                    ? nmapCubit.previousStep
+                    : null,
+              ),
             ),
             const SizedBox(width: DdSpacing.xs),
+          ],
+          if (nmapCubit != null && results && hostCount > 1) ...[
+            Semantics(
+              button: true,
+              label: 'Host anterior',
+              child: DdIconButton(
+                icon: Icons.chevron_left,
+                size: controlSize,
+                onPressed: nmapCubit.previousHost,
+              ),
+            ),
+            const SizedBox(width: DdSpacing.xs),
+            Semantics(
+              button: true,
+              label: 'Host siguiente',
+              child: DdIconButton(
+                icon: Icons.chevron_right,
+                size: controlSize,
+                onPressed: nmapCubit.nextHost,
+              ),
+            ),
+            SizedBox(width: gap),
           ],
           Expanded(
             child: Column(
@@ -273,9 +377,11 @@ class _AppShellState extends State<AppShell> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                if (subtitle != null)
+                if (host != null)
+                  _hostSubtitle(nmapState!, host)
+                else if (_subtitle(nmapState) != null)
                   DdText(
-                    subtitle,
+                    _subtitle(nmapState)!,
                     variant: DdTextVariant.caption,
                     color: AppColors.textSecondary,
                     maxLines: 1,
@@ -284,52 +390,129 @@ class _AppShellState extends State<AppShell> {
               ],
             ),
           ),
-          if (nmapCubit != null && results) ...[
+          if (nmapCubit != null && configuring) ...[
             const SizedBox(width: DdSpacing.xs),
-            DdIconButton(
-              icon: Icons.article_outlined,
-              size: controlSize,
-              onPressed: nmapCubit.showConsole,
-            ),
-            const SizedBox(width: DdSpacing.xs),
-            DdIconButton(
-              icon: Icons.view_list,
-              size: controlSize,
-              selected: nmapState!.resultPane == NmapResultPane.list,
-              onPressed: () => nmapCubit.setResultPane(NmapResultPane.list),
-            ),
-            const SizedBox(width: DdSpacing.xs),
-            DdIconButton(
-              icon: Icons.hub_outlined,
-              size: controlSize,
-              selected: nmapState.resultPane == NmapResultPane.topology,
-              onPressed: () => nmapCubit.setResultPane(NmapResultPane.topology),
-            ),
-            if (nmapState.historySaved) ...[
-              const SizedBox(width: DdSpacing.xs),
-              const Icon(
-                Icons.cloud_done_outlined,
-                color: AppColors.success,
-                size: 20,
+            Semantics(
+              button: true,
+              label: 'Paso siguiente',
+              child: DdIconButton(
+                icon: Icons.chevron_right,
+                size: controlSize,
+                onPressed: nmapState!.canGoNext ? nmapCubit.nextStep : null,
               ),
-            ],
-          ] else if (nmapCubit != null && configuring) ...[
-            const SizedBox(width: DdSpacing.xs),
-            DdIconButton(
-              icon: Icons.chevron_right,
-              size: controlSize,
-              onPressed: nmapState!.canGoNext ? nmapCubit.nextStep : null,
             ),
           ],
           SizedBox(width: gap),
-          DdIconButton(
-            icon: Icons.power_settings_new,
-            size: controlSize,
-            onPressed: _cubit.closeApp,
-          ),
+          if (nmapCubit != null && finished && nmapState!.canShowResults)
+            _actionsButton(nmapState, controlSize)
+          else
+            Semantics(
+              button: true,
+              label: 'Apagar',
+              child: DdIconButton(
+                icon: Icons.power_settings_new,
+                size: controlSize,
+                onPressed: _cubit.closeApp,
+              ),
+            ),
         ],
       ),
     );
+  }
+
+  Widget _hostSubtitle(NmapState state, NmapHost host) {
+    final hostname = host.hostnames.isEmpty ? null : host.hostnames.first;
+    final details = <String>[
+      '${state.selectedHostNumber}/${state.reportHosts.length}',
+      host.address,
+      ?hostname,
+    ].join(' · ');
+    return Row(
+      children: [
+        Semantics(
+          label: 'Estado del host: ${_hostStatusLabel(host.status)}',
+          child: Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: _hostStatusColor(host.status),
+              shape: BoxShape.circle,
+            ),
+          ),
+        ),
+        const SizedBox(width: DdSpacing.xs),
+        Expanded(
+          child: DdText(
+            details,
+            variant: DdTextVariant.caption,
+            color: AppColors.textSecondary,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _actionsButton(NmapState nmapState, double size) {
+    return Semantics(
+      button: true,
+      label: _actionsOpen ? 'Cerrar acciones' : 'Abrir acciones del escaneo',
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned.fill(
+              child: DdIconButton(
+                icon: Icons.apps,
+                size: size,
+                selected: _actionsOpen,
+                onPressed: _toggleActions,
+              ),
+            ),
+            if (nmapState.historySaved)
+              const Positioned(
+                top: 1,
+                right: 1,
+                child: Icon(
+                  Icons.cloud_done_outlined,
+                  color: AppColors.success,
+                  size: 13,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String? _subtitle(NmapState? state) {
+    return switch (state?.phase) {
+      NmapPhase.configuring =>
+        'Paso ${state!.step.index + 1}/${NmapStep.values.length} · '
+            '${state.step.label}',
+      NmapPhase.running => 'Ejecutando… · ${state!.config.targets}',
+      NmapPhase.finished => _resultSubtitle(state!),
+      null => null,
+    };
+  }
+
+  Color _hostStatusColor(NmapHostStatus status) {
+    return switch (status) {
+      NmapHostStatus.up => AppColors.success,
+      NmapHostStatus.down => AppColors.danger,
+      NmapHostStatus.unknown => AppColors.textSecondary,
+    };
+  }
+
+  String _hostStatusLabel(NmapHostStatus status) {
+    return switch (status) {
+      NmapHostStatus.up => 'Activo',
+      NmapHostStatus.down => 'Caído',
+      NmapHostStatus.unknown => 'Desconocido',
+    };
   }
 
   String _resultSubtitle(NmapState state) {
@@ -351,6 +534,11 @@ class _AppShellState extends State<AppShell> {
         FeatureOption.history => NmapHistoryPanel(
           onRescanHost: _rescanHost,
           onRunSuggestion: _runSuggestion,
+          onDetailChanged: (open) {
+            if (_historyDetailOpen != open) {
+              setState(() => _historyDetailOpen = open);
+            }
+          },
         ),
         _ => ComingSoon(featureLabel: option.label),
       };

@@ -136,6 +136,8 @@ final class NmapCubit extends Cubit<NmapState> {
             reportLoading: false,
             view: NmapResultView.console,
             resultPane: NmapResultPane.list,
+            selectedHostIndex: 0,
+            hostDetailOpen: false,
             historySaved: false,
             historyError: null,
           ),
@@ -218,6 +220,8 @@ final class NmapCubit extends Cubit<NmapState> {
         reportError: null,
         reportLoading: false,
         view: NmapResultView.console,
+        selectedHostIndex: 0,
+        hostDetailOpen: false,
         historySaved: false,
         historyError: null,
       ),
@@ -262,25 +266,82 @@ final class NmapCubit extends Cubit<NmapState> {
     emit(_rebuild(base));
   }
 
-  /// Changes the active discoveries pane (list or topology).
+  /// Changes the active discoveries pane (list or topology) and closes the
+  /// compact host detail so the selected pane is fully visible.
   void setResultPane(NmapResultPane pane) {
-    if (state.phase != NmapPhase.finished ||
-        state.view != NmapResultView.results) {
-      return;
-    }
-    emit(state.copyWith(resultPane: pane));
+    showResultPane(pane);
+  }
+
+  /// Opens the discoveries view on [pane], even from the console.
+  void showResultPane(NmapResultPane pane) {
+    if (!state.canShowResults) return;
+    emit(
+      state.copyWith(
+        view: NmapResultView.results,
+        resultPane: pane,
+        hostDetailOpen: false,
+      ),
+    );
   }
 
   /// Shows the raw nmap console.
   void showConsole() {
     if (state.phase != NmapPhase.finished) return;
-    emit(state.copyWith(view: NmapResultView.console));
+    emit(state.copyWith(view: NmapResultView.console, hostDetailOpen: false));
   }
 
   /// Shows the full-screen discoveries result.
   void showResults() {
     if (!state.canShowResults) return;
-    emit(state.copyWith(view: NmapResultView.results));
+    emit(state.copyWith(view: NmapResultView.results, hostDetailOpen: false));
+  }
+
+  /// Selects a host in the results view. On compact screens the UI also opens
+  /// the detail by calling [setHostDetailOpen].
+  void selectHost(int index, {bool? openDetail}) {
+    final hosts = state.reportHosts;
+    if (state.phase != NmapPhase.finished ||
+        state.view != NmapResultView.results ||
+        hosts.isEmpty) {
+      return;
+    }
+    final safe = index < 0
+        ? 0
+        : index >= hosts.length
+        ? hosts.length - 1
+        : index;
+    emit(
+      state.copyWith(
+        selectedHostIndex: safe,
+        hostDetailOpen: openDetail ?? state.hostDetailOpen,
+      ),
+    );
+  }
+
+  /// Moves the app bar selection to the previous host, wrapping around.
+  void previousHost() {
+    final hosts = state.reportHosts;
+    if (hosts.isEmpty) return;
+    final current = state.selectedHostNumber - 1;
+    selectHost((current - 1 + hosts.length) % hosts.length);
+  }
+
+  /// Moves the app bar selection to the next host, wrapping around.
+  void nextHost() {
+    final hosts = state.reportHosts;
+    if (hosts.isEmpty) return;
+    final current = state.selectedHostNumber - 1;
+    selectHost((current + 1) % hosts.length);
+  }
+
+  /// Opens or closes the compact host detail.
+  void setHostDetailOpen(bool open) {
+    if (state.phase != NmapPhase.finished ||
+        state.view != NmapResultView.results ||
+        state.hostDetailOpen == open) {
+      return;
+    }
+    emit(state.copyWith(hostDetailOpen: open));
   }
 
   void _append(String text, {required bool isError}) {
@@ -372,6 +433,8 @@ final class NmapCubit extends Cubit<NmapState> {
               view: hosts.isEmpty
                   ? NmapResultView.console
                   : NmapResultView.results,
+              selectedHostIndex: 0,
+              hostDetailOpen: false,
             ),
           );
         }

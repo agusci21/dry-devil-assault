@@ -7,7 +7,10 @@ import 'package:dry_devil/modules/nmap/components/nmap_panel/widgets/nmap_os_bad
 import 'package:dry_devil/modules/nmap/entities/nmap_host.dart';
 
 /// Zenmap-style list of discovered hosts, navigated with the scroll buttons.
-final class NmapHostListView extends StatelessWidget {
+///
+/// The selected tile is anchored into view whenever the app bar changes hosts,
+/// so the operator always sees the complete card instead of a cut fragment.
+final class NmapHostListView extends StatefulWidget {
   const NmapHostListView({
     super.key,
     required this.report,
@@ -22,12 +25,52 @@ final class NmapHostListView extends StatelessWidget {
   final int? selectedIndex;
 
   @override
+  State<NmapHostListView> createState() => _NmapHostListViewState();
+}
+
+class _NmapHostListViewState extends State<NmapHostListView> {
+  final GlobalKey _selectedKey = GlobalKey();
+  int? _lastSelected;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastSelected = widget.selectedIndex;
+    _scheduleAnchor();
+  }
+
+  @override
+  void didUpdateWidget(covariant NmapHostListView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedIndex != widget.selectedIndex ||
+        oldWidget.report != widget.report) {
+      _lastSelected = widget.selectedIndex;
+      _scheduleAnchor();
+    }
+  }
+
+  void _scheduleAnchor() {
+    if (_lastSelected == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final context = _selectedKey.currentContext;
+      if (context == null) return;
+      Scrollable.ensureVisible(
+        context,
+        alignment: 0.08,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final hosts = report.visibleHosts;
+    final hosts = widget.report.visibleHosts;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (showSummary) ...[
+        if (widget.showSummary) ...[
           Row(
             children: [
               Expanded(
@@ -39,7 +82,7 @@ final class NmapHostListView extends StatelessWidget {
                 ),
               ),
               DdText(
-                '${report.openPortCount} puertos abiertos',
+                '${widget.report.openPortCount} puertos abiertos',
                 variant: DdTextVariant.caption,
                 color: AppColors.textSecondary,
               ),
@@ -55,9 +98,10 @@ final class NmapHostListView extends StatelessWidget {
               children: [
                 for (var index = 0; index < hosts.length; index++) ...[
                   _HostTile(
+                    key: widget.selectedIndex == index ? _selectedKey : null,
                     host: hosts[index],
-                    selected: selectedIndex == index,
-                    onTap: () => onSelected(index),
+                    selected: widget.selectedIndex == index,
+                    onTap: () => widget.onSelected(index),
                   ),
                   if (index < hosts.length - 1)
                     const SizedBox(height: DdSpacing.sm),
@@ -73,6 +117,7 @@ final class NmapHostListView extends StatelessWidget {
 
 class _HostTile extends StatelessWidget {
   const _HostTile({
+    super.key,
     required this.host,
     required this.selected,
     required this.onTap,

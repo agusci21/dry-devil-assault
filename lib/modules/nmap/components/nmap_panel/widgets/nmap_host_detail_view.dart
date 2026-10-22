@@ -7,7 +7,6 @@ import 'package:dry_devil/core/widgets/dd_divider.dart';
 import 'package:dry_devil/core/widgets/dd_expansion_panel.dart';
 import 'package:dry_devil/core/widgets/dd_icon_button.dart';
 import 'package:dry_devil/core/widgets/dd_info_row.dart';
-import 'package:dry_devil/core/widgets/dd_panel.dart';
 import 'package:dry_devil/core/widgets/dd_scroll_area.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/widgets/nmap_os_badge.dart';
@@ -26,6 +25,7 @@ final class NmapHostDetailView extends StatelessWidget {
     required this.onPrevious,
     required this.onNext,
     this.showBackButton = true,
+    this.showHeader = true,
     this.onRescanHost,
     this.onRunSuggestion,
   });
@@ -37,6 +37,10 @@ final class NmapHostDetailView extends StatelessWidget {
   final VoidCallback onPrevious;
   final VoidCallback onNext;
   final bool showBackButton;
+
+  /// When false the app bar owns the host navigation, so this view only
+  /// renders the content (no duplicated top bar).
+  final bool showHeader;
 
   /// Opens the wizard on step 1 with this host's IP prefilled.
   final ValueChanged<NmapHost>? onRescanHost;
@@ -55,64 +59,73 @@ final class NmapHostDetailView extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            if (showBackButton) ...[
-              DdIconButton(icon: Icons.arrow_back, size: 40, onPressed: onBack),
-              const SizedBox(width: DdSpacing.sm),
-            ],
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  DdText(
-                    host.displayName,
-                    variant: DdTextVariant.body,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  if (host.hostnames.isNotEmpty)
+        if (showHeader) ...[
+          Row(
+            children: [
+              if (showBackButton) ...[
+                DdIconButton(
+                  icon: Icons.arrow_back,
+                  size: 40,
+                  onPressed: onBack,
+                ),
+                const SizedBox(width: DdSpacing.sm),
+              ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
                     DdText(
-                      host.address,
-                      variant: DdTextVariant.caption,
-                      color: AppColors.textSecondary,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    )
-                  else
-                    DdText(
-                      _statusLabel(host.status),
-                      variant: DdTextVariant.caption,
-                      color: AppColors.textSecondary,
+                      host.displayName,
+                      variant: DdTextVariant.body,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                ],
+                    if (host.hostnames.isNotEmpty)
+                      DdText(
+                        host.address,
+                        variant: DdTextVariant.caption,
+                        color: AppColors.textSecondary,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      )
+                    else
+                      DdText(
+                        _statusLabel(host.status),
+                        variant: DdTextVariant.caption,
+                        color: AppColors.textSecondary,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                  ],
+                ),
               ),
-            ),
-            DdText(
-              '${index + 1}/$total',
-              variant: DdTextVariant.caption,
-              color: AppColors.textSecondary,
-            ),
-            const SizedBox(width: DdSpacing.sm),
-            DdIconButton(
-              icon: Icons.chevron_left,
-              size: 40,
-              onPressed: onPrevious,
-            ),
-            const SizedBox(width: DdSpacing.xs),
-            DdIconButton(
-              icon: Icons.chevron_right,
-              size: 40,
-              onPressed: onNext,
-            ),
-          ],
-        ),
-        const SizedBox(height: DdSpacing.sm),
+              DdText(
+                '${index + 1}/$total',
+                variant: DdTextVariant.caption,
+                color: AppColors.textSecondary,
+              ),
+              if (total > 1) ...[
+                const SizedBox(width: DdSpacing.sm),
+                DdIconButton(
+                  icon: Icons.chevron_left,
+                  size: 40,
+                  onPressed: onPrevious,
+                ),
+                const SizedBox(width: DdSpacing.xs),
+                DdIconButton(
+                  icon: Icons.chevron_right,
+                  size: 40,
+                  onPressed: onNext,
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: DdSpacing.sm),
+        ],
         Expanded(
           child: DdScrollArea(
+            key: ValueKey('nmap-host-detail-scroll-${host.address}'),
             buttonSize: 40,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -233,7 +246,7 @@ final class NmapHostDetailView extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           for (var index = 0; index < vulnerabilities.length; index++) ...[
-            if (index > 0) const DdDivider(),
+            if (index > 0) const SizedBox(height: DdSpacing.xs),
             _VulnerabilityEntry(vulnerability: vulnerabilities[index]),
           ],
         ],
@@ -288,8 +301,14 @@ final class NmapHostDetailView extends StatelessWidget {
   }
 
   Widget _ports(List<NmapPort> ports) {
-    return DdPanel(
+    final open = ports.where((port) => port.isOpen).length;
+    return DdExpansionPanel(
       title: 'Puertos (${host.ports.length})',
+      subtitle: ports.isEmpty
+          ? 'Sin puertos reportados'
+          : '$open abiertos · toca un puerto para ver scripts y CPE',
+      icon: Icons.lan_outlined,
+      initiallyExpanded: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -302,7 +321,7 @@ final class NmapHostDetailView extends StatelessWidget {
             )
           else
             for (var index = 0; index < ports.length; index++) ...[
-              if (index > 0) const DdDivider(),
+              if (index > 0) const SizedBox(height: DdSpacing.xs),
               _PortEntry(port: ports[index]),
             ],
           if (host.ports.length > _maxRenderedPorts)
@@ -335,8 +354,10 @@ final class NmapHostDetailView extends StatelessWidget {
   }
 
   Widget _operatingSystems() {
-    return DdPanel(
+    return DdExpansionPanel(
       title: 'Sistema operativo',
+      subtitle: '${host.osMatches.length} coincidencias',
+      icon: Icons.memory,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -374,8 +395,10 @@ final class NmapHostDetailView extends StatelessWidget {
   }
 
   Widget _scripts() {
-    return DdPanel(
-      title: 'Scripts NSE',
+    return DdExpansionPanel(
+      title: 'Scripts NSE (${host.scripts.length})',
+      subtitle: 'Salida de los scripts a nivel de host',
+      icon: Icons.code,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -390,8 +413,10 @@ final class NmapHostDetailView extends StatelessWidget {
   }
 
   Widget _traceroute(List<NmapHop> hops) {
-    return DdPanel(
-      title: 'Ruta',
+    return DdExpansionPanel(
+      title: 'Ruta (${host.trace.length} saltos)',
+      subtitle: 'Trazado de la ruta hasta el host',
+      icon: Icons.route_outlined,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -438,40 +463,28 @@ class _PortEntry extends StatelessWidget {
       'filtered' => AppColors.warning,
       _ => AppColors.textSecondary,
     };
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: DdSpacing.xs),
+    final details = <String>[
+      if (port.reason != null) port.reason!,
+      if (port.cpes.isNotEmpty) '${port.cpes.length} CPE',
+      if (port.scripts.isNotEmpty) '${port.scripts.length} scripts',
+    ];
+    return DdExpansionPanel(
+      title: '${port.label} · ${port.state}',
+      subtitle: details.isEmpty
+          ? port.serviceLabel
+          : '${port.serviceLabel} · ${details.join(' · ')}',
+      icon: port.isOpen ? Icons.lock_open_outlined : Icons.lock_outline,
+      titleColor: stateColor,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            children: [
-              DdText(
-                port.label,
-                variant: DdTextVariant.mono,
-                color: AppColors.primary,
-              ),
-              const SizedBox(width: DdSpacing.sm),
-              DdText(
-                port.state,
-                variant: DdTextVariant.label,
-                color: stateColor,
-              ),
-              if (port.reason != null) ...[
-                const SizedBox(width: DdSpacing.sm),
-                Expanded(
-                  child: DdText(
-                    port.reason!,
-                    variant: DdTextVariant.caption,
-                    color: AppColors.textSecondary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ],
-          ),
-          DdText(port.serviceLabel, variant: DdTextVariant.caption),
+          if (port.reason != null)
+            DdText(
+              'Motivo: ${port.reason!}',
+              variant: DdTextVariant.caption,
+              color: AppColors.textSecondary,
+            ),
           for (final cpe in port.cpes)
             DdText(
               cpe,
@@ -522,42 +535,22 @@ class _VulnerabilityEntry extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = _severityColor(vulnerability.severity);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: DdSpacing.xs),
+    final subtitle = <String>[
+      vulnerability.severity.label,
+      vulnerability.scriptId,
+      vulnerability.sourceLabel,
+      if (vulnerability.cves.isNotEmpty) '${vulnerability.cves.length} CVE',
+    ].join(' · ');
+    return DdExpansionPanel(
+      title: vulnerability.title,
+      subtitle: subtitle,
+      icon: Icons.warning_amber,
+      titleColor: color,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            children: [
-              Icon(Icons.warning_amber, color: color, size: 18),
-              const SizedBox(width: DdSpacing.xs),
-              Expanded(
-                child: DdText(
-                  vulnerability.title,
-                  variant: DdTextVariant.label,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              const SizedBox(width: DdSpacing.xs),
-              DdText(
-                vulnerability.severity.label,
-                variant: DdTextVariant.caption,
-                color: color,
-              ),
-            ],
-          ),
-          const SizedBox(height: 2),
-          DdText(
-            '${vulnerability.scriptId} · ${vulnerability.sourceLabel}',
-            variant: DdTextVariant.caption,
-            color: AppColors.textSecondary,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          if (vulnerability.cves.isNotEmpty) ...[
-            const SizedBox(height: 2),
+          if (vulnerability.cves.isNotEmpty)
             Wrap(
               spacing: DdSpacing.xs,
               runSpacing: 2,
@@ -576,7 +569,6 @@ class _VulnerabilityEntry extends StatelessWidget {
                   ),
               ],
             ),
-          ],
           if (vulnerability.details.isNotEmpty) ...[
             const SizedBox(height: 2),
             DdText(

@@ -15,11 +15,19 @@ Al crear o modificar cualquier widget, componente, pantalla o estilo.
 - **Usa SIEMPRE los widgets `Dd*`** de `lib/core/widgets/`:
   `DdText`, `DdButton`, `DdIconButton`, `DdPanel`, `DdInfoRow`,
   `DdStatusIndicator`, `DdDivider`, `DdProgress`, `DdAlert`, `DdDpad`,
-  `DdScaffold`. No uses `Text`/`ElevatedButton`/`ListView` crudos.
+  `DdRadialMenu`, `DdScaffold`. No uses `Text`/`ElevatedButton`/`ListView`
+  crudos.
 - **Scroll con controles**: se permite scroll táctil y con rueda, pero todo
   contenido que no cabe debe usar `DdScrollArea` (barra visible + botones
   arriba/abajo). No uses `SingleChildScrollView` directo en la UI.
   La navegación de listas también puede hacerse con `DdDpad` o botones.
+- **Una sola appbar**: no apiles una segunda barra de navegación. Los controles
+  de una pantalla se acoplan a la cabecera existente y, si están relacionados,
+  se agrupan en un `DdRadialMenu` (consola, vista, topología, apagado, …).
+- **Listas ancladas**: la selección debe quedar siempre completa en pantalla
+  (`Scrollable.ensureVisible`); los cambios de detalle reinician el scroll.
+- **Contenido granular**: usa `DdExpansionPanel` por sección e incluso por
+  elemento (puerto, vulnerabilidad, script) para plegar salidas NSE largas.
 - **Botones grandes**: `AppConstants.minTouchTarget` (48 lpx) como mínimo;
   `AppConstants.largeControlSize` (56) para acciones principales.
 - **Kiosk**: la raíz es `DdScaffold` (fullscreen). No añadas AppBar ni menús de

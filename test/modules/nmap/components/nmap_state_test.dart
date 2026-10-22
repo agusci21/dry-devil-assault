@@ -58,6 +58,9 @@ void main() {
       reportError: 'report error',
       reportLoading: true,
       view: NmapResultView.results,
+      resultPane: NmapResultPane.topology,
+      selectedHostIndex: 1,
+      hostDetailOpen: true,
       historySaved: true,
       historyError: 'history error',
     );
@@ -80,7 +83,12 @@ void main() {
     expect(state.reportError, 'report error');
     expect(state.reportLoading, isTrue);
     expect(state.view, NmapResultView.results);
+    expect(state.resultPane, NmapResultPane.topology);
     expect(state.reportHosts, _report.hosts);
+    expect(state.selectedHostIndex, 1);
+    expect(state.selectedHost?.address, '10.0.0.2');
+    expect(state.selectedHostNumber, 2);
+    expect(state.hostDetailOpen, isTrue);
     expect(state.canShowResults, isTrue);
     expect(state.historySaved, isTrue);
     expect(state.historyError, 'history error');
@@ -115,6 +123,26 @@ void main() {
     expect(cleared.historySaved, isFalse);
     expect(cleared.historyError, isNull);
     expect(cleared, isNot(state));
+  });
+
+  test('clamps the selected host and handles empty reports', () {
+    final high = const NmapState.initial().copyWith(
+      report: _report,
+      selectedHostIndex: 9,
+    );
+    expect(high.selectedHost?.address, '10.0.0.2');
+    expect(high.selectedHostNumber, 2);
+
+    final negative = const NmapState.initial().copyWith(
+      report: _report,
+      selectedHostIndex: -2,
+    );
+    expect(negative.selectedHost?.address, '10.0.0.1');
+    expect(negative.selectedHostNumber, 1);
+
+    const empty = NmapState.initial();
+    expect(empty.selectedHost, isNull);
+    expect(empty.selectedHostNumber, 0);
   });
 
   test('copyWith without arguments keeps every value', () {

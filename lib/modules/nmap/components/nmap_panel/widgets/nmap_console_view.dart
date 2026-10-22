@@ -12,10 +12,25 @@ final class NmapConsoleView extends StatefulWidget {
     super.key,
     required this.lines,
     required this.truncated,
+    this.statusLabel,
+    this.statusDetail,
+    this.statusColor,
+    this.statusLoading = false,
+    this.headerActions = const [],
   });
 
   final List<NmapConsoleLine> lines;
   final bool truncated;
+
+  /// Extra icon-only actions rendered in the merged status header.
+  final List<Widget> headerActions;
+
+  /// Optional run status merged into the console header, so the execution
+  /// screen does not stack a second status row above the console.
+  final String? statusLabel;
+  final String? statusDetail;
+  final Color? statusColor;
+  final bool statusLoading;
 
   @override
   State<NmapConsoleView> createState() => _NmapConsoleViewState();
@@ -84,16 +99,46 @@ class _NmapConsoleViewState extends State<NmapConsoleView> {
             padding: const EdgeInsets.all(DdSpacing.sm),
             child: Row(
               children: [
-                const Icon(Icons.terminal, color: AppColors.primary, size: 20),
+                if (widget.statusLabel == null)
+                  const Icon(Icons.terminal, color: AppColors.primary, size: 20)
+                else
+                  Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: widget.statusColor ?? AppColors.textSecondary,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
                 const SizedBox(width: DdSpacing.sm),
-                const Expanded(
-                  child: DdText(
-                    'Consola',
-                    variant: DdTextVariant.body,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      DdText(
+                        widget.statusLabel ?? 'Consola',
+                        variant: DdTextVariant.body,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (widget.statusDetail != null)
+                        DdText(
+                          widget.statusDetail!,
+                          variant: DdTextVariant.caption,
+                          color: widget.statusLoading
+                              ? AppColors.info
+                              : AppColors.textSecondary,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                    ],
                   ),
                 ),
+                for (final action in widget.headerActions) ...[
+                  action,
+                  const SizedBox(width: DdSpacing.xs),
+                ],
                 DdText(
                   '${widget.lines.length} líneas',
                   variant: DdTextVariant.caption,
@@ -109,6 +154,7 @@ class _NmapConsoleViewState extends State<NmapConsoleView> {
                     icon: _autoFollow
                         ? Icons.vertical_align_bottom
                         : Icons.pause,
+                    size: DdLayout.isCompact(context) ? 40 : 48,
                     selected: _autoFollow,
                     onPressed: _follow,
                   ),

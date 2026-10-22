@@ -17,6 +17,7 @@ final class DdExpansionPanel extends StatefulWidget {
     this.icon,
     this.initiallyExpanded = false,
     this.onExpansionChanged,
+    this.titleColor,
   });
 
   final String title;
@@ -25,6 +26,9 @@ final class DdExpansionPanel extends StatefulWidget {
   final IconData? icon;
   final bool initiallyExpanded;
   final ValueChanged<bool>? onExpansionChanged;
+
+  /// Optional semantic color for the title (port state, severity, …).
+  final Color? titleColor;
 
   @override
   State<DdExpansionPanel> createState() => _DdExpansionPanelState();
@@ -78,6 +82,7 @@ class _DdExpansionPanelState extends State<DdExpansionPanel> {
                             DdText(
                               widget.title,
                               variant: DdTextVariant.label,
+                              color: widget.titleColor,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),

@@ -618,7 +618,8 @@ void main() {
       cubit.showConsole();
       expect(cubit.state.view, NmapResultView.console);
       cubit.setResultPane(NmapResultPane.topology);
-      expect(cubit.state.resultPane, NmapResultPane.list);
+      expect(cubit.state.view, NmapResultView.results);
+      expect(cubit.state.resultPane, NmapResultPane.topology);
       cubit.showResults();
       expect(cubit.state.view, NmapResultView.results);
       cubit.setResultPane(NmapResultPane.topology);
@@ -638,6 +639,71 @@ void main() {
       expect(cubit.state.resultPane, NmapResultPane.list);
       expect(cubit.state.reportHosts, isEmpty);
       expect(cubit.state.canShowResults, isFalse);
+      await cubit.close();
+    });
+
+    test('selects hosts and toggles the compact detail', () async {
+      final handle = FakeProcessHandle();
+      final service = FakeNmapService()
+        ..startOutput = StartNmapScanSuccess(
+          fakeSession(handle, reportXml: Future.value('<nmaprun/>')),
+        );
+      final parser = FakeNmapReportParser()
+        ..output = const ParseNmapReportSuccess(_sampleReport);
+      final cubit = _cubit(service: service, reportParser: parser);
+      await _ready(cubit);
+
+      cubit.selectHost(1);
+      expect(cubit.state.selectedHostIndex, 0);
+
+      await cubit.start();
+      await handle.finish(0);
+      await _flush();
+      await _flush();
+
+      expect(cubit.state.selectedHostNumber, 1);
+      cubit.selectHost(1);
+      expect(cubit.state.selectedHost?.address, '10.0.0.2');
+      cubit.selectHost(99);
+      expect(cubit.state.selectedHost?.address, '10.0.0.2');
+      cubit.selectHost(-3);
+      expect(cubit.state.selectedHost?.address, '10.0.0.1');
+
+      cubit.nextHost();
+      expect(cubit.state.selectedHost?.address, '10.0.0.2');
+      cubit.nextHost();
+      expect(cubit.state.selectedHost?.address, '10.0.0.1');
+      cubit.previousHost();
+      expect(cubit.state.selectedHost?.address, '10.0.0.2');
+
+      expect(cubit.state.hostDetailOpen, isFalse);
+      cubit.setHostDetailOpen(true);
+      expect(cubit.state.hostDetailOpen, isTrue);
+      cubit.setHostDetailOpen(true);
+      expect(cubit.state.hostDetailOpen, isTrue);
+      cubit.setResultPane(NmapResultPane.topology);
+      expect(cubit.state.resultPane, NmapResultPane.topology);
+      expect(cubit.state.hostDetailOpen, isFalse);
+
+      cubit.showConsole();
+      expect(cubit.state.hostDetailOpen, isFalse);
+      cubit.setHostDetailOpen(true);
+      expect(cubit.state.hostDetailOpen, isFalse);
+
+      await cubit.close();
+    });
+
+    test('ignores host navigation without a report', () async {
+      final cubit = _cubit();
+      await _ready(cubit);
+
+      cubit.previousHost();
+      cubit.nextHost();
+      cubit.selectHost(0);
+      cubit.setHostDetailOpen(true);
+
+      expect(cubit.state.selectedHostIndex, 0);
+      expect(cubit.state.hostDetailOpen, isFalse);
       await cubit.close();
     });
 
