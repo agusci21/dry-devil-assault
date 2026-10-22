@@ -24,6 +24,7 @@ final class NmapExecutionView extends StatelessWidget {
       bloc: cubit,
       buildWhen: (previous, current) =>
           previous.view != current.view ||
+          previous.resultPane != current.resultPane ||
           previous.report != current.report ||
           previous.phase != current.phase ||
           previous.historySaved != current.historySaved ||
@@ -39,6 +40,11 @@ final class NmapExecutionView extends StatelessWidget {
             saved: state.historySaved,
             warning: state.historyError,
             onBack: cubit.showConsole,
+            showTopBar: false,
+            pane: state.resultPane,
+            onPaneChanged: cubit.setResultPane,
+            onRescanHost: cubit.rescanHost,
+            onRunSuggestion: cubit.applySuggestion,
           );
         }
         return _ConsolePane(cubit: cubit);

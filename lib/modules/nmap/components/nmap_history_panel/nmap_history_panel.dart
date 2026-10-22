@@ -13,14 +13,23 @@ import 'package:dry_devil/modules/nmap/components/nmap_history_panel/cubit/nmap_
 import 'package:dry_devil/modules/nmap/components/nmap_history_panel/cubit/nmap_history_state.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/widgets/nmap_result_screen.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_host.dart';
+import 'package:dry_devil/modules/nmap/entities/nmap_scan_config.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_scan_record.dart';
 
 /// Saved scans list. Selecting one opens the same result screen used live.
 final class NmapHistoryPanel extends StatefulWidget {
-  const NmapHistoryPanel({super.key, this.cubit, this.ownsCubit = true});
+  const NmapHistoryPanel({
+    super.key,
+    this.cubit,
+    this.ownsCubit = true,
+    this.onRescanHost,
+    this.onRunSuggestion,
+  });
 
   final NmapHistoryCubit? cubit;
   final bool ownsCubit;
+  final ValueChanged<NmapHost>? onRescanHost;
+  final ValueChanged<NmapScanConfig>? onRunSuggestion;
 
   @override
   State<NmapHistoryPanel> createState() => _NmapHistoryPanelState();
@@ -78,6 +87,8 @@ class _NmapHistoryPanelState extends State<NmapHistoryPanel> {
           '${record.command}',
       onBack: () => setState(() => _selected = null),
       saved: true,
+      onRescanHost: widget.onRescanHost,
+      onRunSuggestion: widget.onRunSuggestion,
     );
   }
 

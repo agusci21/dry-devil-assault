@@ -72,18 +72,18 @@ void main() {
       ),
     );
 
-    expect(config.targets, '192.168.54.123');
+    expect(config.targets, '192.168.54.0/24');
     expect(find.byType(TextField), findsNothing);
 
     await _tap(tester, find.byKey(const ValueKey<String>('nmap-octet-1-up')));
-    expect(config.targets, '193.168.54.123');
+    expect(config.targets, '193.168.54.0/24');
     await _tap(tester, find.byKey(const ValueKey<String>('nmap-octet-1-down')));
-    expect(config.targets, '192.168.54.123');
+    expect(config.targets, '192.168.54.0/24');
 
     await _tap(tester, find.byKey(const ValueKey<String>('nmap-mask-up')));
-    expect(config.targets, '192.168.54.123/0');
+    expect(config.targets, '192.168.54.0/25');
     await _tap(tester, find.byKey(const ValueKey<String>('nmap-mask-down')));
-    expect(config.targets, '192.168.54.123');
+    expect(config.targets, '192.168.54.0/24');
 
     final up4 = find.byKey(const ValueKey<String>('nmap-octet-4-up'));
     await tester.ensureVisible(up4);
@@ -93,8 +93,8 @@ void main() {
     await hold.up();
     await tester.pumpAndSettle();
     final heldTarget = NmapIpTarget.tryParse(config.targets)!;
-    expect(heldTarget.octets.last, greaterThan(123));
-    expect(heldTarget.mask, isNull);
+    expect(heldTarget.octets.last, greaterThan(0));
+    expect(heldTarget.mask, 24);
 
     await _tap(tester, find.text('Ayuda'));
     expect(find.textContaining('No hace falta teclado'), findsOneWidget);

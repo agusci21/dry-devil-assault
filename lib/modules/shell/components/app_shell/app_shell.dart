@@ -15,6 +15,7 @@ import 'package:dry_devil/modules/nmap/components/nmap_history_panel/nmap_histor
 import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_cubit.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_state.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/nmap_panel.dart';
+import 'package:dry_devil/modules/nmap/entities/nmap_host.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_scan_config.dart';
 import 'package:dry_devil/modules/shell/components/app_shell/cubit/app_shell_cubit.dart';
 import 'package:dry_devil/modules/shell/components/app_shell/cubit/app_shell_state.dart';
@@ -50,6 +51,18 @@ class _AppShellState extends State<AppShell> {
   void _disposeNmapCubit() {
     _nmapCubit?.close();
     _nmapCubit = null;
+  }
+
+  NmapCubit _scanCubit() => _nmapCubit ??= IoCManager.get<NmapCubit>();
+
+  void _rescanHost(NmapHost host) {
+    _scanCubit().rescanHost(host);
+    _cubit.select(FeatureOption.networkScan);
+  }
+
+  void _runSuggestion(NmapScanConfig config) {
+    _scanCubit().applySuggestion(config);
+    _cubit.select(FeatureOption.networkScan);
   }
 
   @override
@@ -167,10 +180,19 @@ class _AppShellState extends State<AppShell> {
               final nextChanged = previous.canGoNext != current.canGoNext;
               final previousChanged =
                   previous.hasPrevious != current.hasPrevious;
+              final viewChanged = previous.view != current.view;
+              final paneChanged = previous.resultPane != current.resultPane;
+              final reportChanged = previous.report != current.report;
+              final savedChanged =
+                  previous.historySaved != current.historySaved;
               return stepChanged ||
                   phaseChanged ||
                   nextChanged ||
-                  previousChanged;
+                  previousChanged ||
+                  viewChanged ||
+                  paneChanged ||
+                  reportChanged ||
+                  savedChanged;
             },
             builder: (context, nmapState) => _buildHeader(
               state,
@@ -202,14 +224,20 @@ class _AppShellState extends State<AppShell> {
     final gap = compact ? DdSpacing.sm : DdSpacing.md;
     final controlSize = compact ? 40.0 : 48.0;
     final configuring = nmapState?.phase == NmapPhase.configuring;
-    final subtitle = switch (nmapState?.phase) {
-      NmapPhase.configuring =>
-        'Paso ${nmapState!.step.index + 1}/${NmapStep.values.length} · '
-            '${nmapState.step.label}',
-      NmapPhase.running => 'Ejecutando…',
-      NmapPhase.finished => 'Finalizado',
-      null => null,
-    };
+    final results =
+        nmapState?.phase == NmapPhase.finished &&
+        nmapState?.view == NmapResultView.results &&
+        nmapState?.report != null;
+    final subtitle = results
+        ? _resultSubtitle(nmapState!)
+        : switch (nmapState?.phase) {
+            NmapPhase.configuring =>
+              'Paso ${nmapState!.step.index + 1}/${NmapStep.values.length} · '
+                  '${nmapState.step.label}',
+            NmapPhase.running => 'Ejecutando…',
+            NmapPhase.finished => 'Finalizado',
+            null => null,
+          };
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
@@ -256,7 +284,36 @@ class _AppShellState extends State<AppShell> {
               ],
             ),
           ),
-          if (nmapCubit != null && configuring) ...[
+          if (nmapCubit != null && results) ...[
+            const SizedBox(width: DdSpacing.xs),
+            DdIconButton(
+              icon: Icons.article_outlined,
+              size: controlSize,
+              onPressed: nmapCubit.showConsole,
+            ),
+            const SizedBox(width: DdSpacing.xs),
+            DdIconButton(
+              icon: Icons.view_list,
+              size: controlSize,
+              selected: nmapState!.resultPane == NmapResultPane.list,
+              onPressed: () => nmapCubit.setResultPane(NmapResultPane.list),
+            ),
+            const SizedBox(width: DdSpacing.xs),
+            DdIconButton(
+              icon: Icons.hub_outlined,
+              size: controlSize,
+              selected: nmapState.resultPane == NmapResultPane.topology,
+              onPressed: () => nmapCubit.setResultPane(NmapResultPane.topology),
+            ),
+            if (nmapState.historySaved) ...[
+              const SizedBox(width: DdSpacing.xs),
+              const Icon(
+                Icons.cloud_done_outlined,
+                color: AppColors.success,
+                size: 20,
+              ),
+            ],
+          ] else if (nmapCubit != null && configuring) ...[
             const SizedBox(width: DdSpacing.xs),
             DdIconButton(
               icon: Icons.chevron_right,
@@ -275,6 +332,15 @@ class _AppShellState extends State<AppShell> {
     );
   }
 
+  String _resultSubtitle(NmapState state) {
+    final report = state.report;
+    final hosts = report?.visibleHosts.length ?? 0;
+    final openPorts = report?.openPortCount ?? 0;
+    final target = state.config.targets;
+    final saved = state.historySaved ? ' · Guardado' : '';
+    return '$target · $hosts hosts · $openPorts abiertos$saved';
+  }
+
   Widget _contentFor(FeatureOption option, NmapCubit? nmapCubit) =>
       switch (option) {
         FeatureOption.home => const SystemInfoPanel(),
@@ -282,7 +348,10 @@ class _AppShellState extends State<AppShell> {
           cubit: nmapCubit,
           ownsCubit: false,
         ),
-        FeatureOption.history => const NmapHistoryPanel(),
+        FeatureOption.history => NmapHistoryPanel(
+          onRescanHost: _rescanHost,
+          onRunSuggestion: _runSuggestion,
+        ),
         _ => ComingSoon(featureLabel: option.label),
       };
 }

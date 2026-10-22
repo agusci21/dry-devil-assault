@@ -4,18 +4,21 @@ import 'package:dry_devil/application/theme/app_theme.dart';
 import 'package:dry_devil/core/widgets/dd_alert.dart';
 import 'package:dry_devil/core/widgets/dd_icon_button.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
+import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_state.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/widgets/nmap_host_detail_view.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/widgets/nmap_host_list_view.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/widgets/nmap_topology_view.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_host.dart';
+import 'package:dry_devil/modules/nmap/entities/nmap_scan_config.dart';
+
+export 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_state.dart'
+    show NmapResultPane;
 
 /// Results pane used by both the live scan and the saved history.
 ///
 /// It is a dedicated screen: a compact top bar plus a full-height host list or
 /// topology map. On wide screens the list/map and the selected host details are
 /// shown side by side.
-enum NmapResultPane { list, topology }
-
 final class NmapResultScreen extends StatefulWidget {
   const NmapResultScreen({
     super.key,
@@ -26,6 +29,11 @@ final class NmapResultScreen extends StatefulWidget {
     this.warning,
     this.saved = false,
     this.initialPane = NmapResultPane.list,
+    this.pane,
+    this.onPaneChanged,
+    this.showTopBar = true,
+    this.onRescanHost,
+    this.onRunSuggestion,
   });
 
   final NmapScanReport report;
@@ -36,14 +44,26 @@ final class NmapResultScreen extends StatefulWidget {
   final bool saved;
   final NmapResultPane initialPane;
 
+  /// Optional externally controlled pane. When provided, the screen does not
+  /// keep its own pane state.
+  final NmapResultPane? pane;
+  final ValueChanged<NmapResultPane>? onPaneChanged;
+
+  /// Live scans dock the controls in the app bar and hide the internal bar.
+  final bool showTopBar;
+  final ValueChanged<NmapHost>? onRescanHost;
+  final ValueChanged<NmapScanConfig>? onRunSuggestion;
+
   @override
   State<NmapResultScreen> createState() => _NmapResultScreenState();
 }
 
 class _NmapResultScreenState extends State<NmapResultScreen> {
-  late NmapResultPane _pane = widget.initialPane;
+  late NmapResultPane _localPane = widget.initialPane;
   int _selectedIndex = 0;
   bool _detailOpen = false;
+
+  NmapResultPane get _pane => widget.pane ?? _localPane;
 
   List<NmapHost> get _hosts => widget.report.visibleHosts;
 
@@ -61,6 +81,9 @@ class _NmapResultScreenState extends State<NmapResultScreen> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.report != widget.report) {
       _selectedIndex = _safeIndex;
+    }
+    if (oldWidget.pane != widget.pane) {
+      _detailOpen = false;
     }
   }
 
@@ -91,10 +114,12 @@ class _NmapResultScreenState extends State<NmapResultScreen> {
   void _closeDetail() => setState(() => _detailOpen = false);
 
   void _setPane(NmapResultPane pane) {
-    setState(() {
-      _pane = pane;
-      _detailOpen = false;
-    });
+    if (widget.onPaneChanged != null) {
+      widget.onPaneChanged!(pane);
+    } else {
+      _localPane = pane;
+    }
+    setState(() => _detailOpen = false);
   }
 
   @override
@@ -110,20 +135,23 @@ class _NmapResultScreenState extends State<NmapResultScreen> {
         onBack: _closeDetail,
         onPrevious: _previous,
         onNext: _next,
+        onRescanHost: widget.onRescanHost,
+        onRunSuggestion: widget.onRunSuggestion,
       );
     }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _TopBar(
-          title: widget.title,
-          subtitle: _subtitleFor(hosts.length),
-          onBack: widget.onBack,
-          pane: _pane,
-          onPaneChanged: _setPane,
-          saved: widget.saved,
-        ),
+        if (widget.showTopBar)
+          _TopBar(
+            title: widget.title,
+            subtitle: _subtitleFor(hosts.length),
+            onBack: widget.onBack,
+            pane: _pane,
+            onPaneChanged: _setPane,
+            saved: widget.saved,
+          ),
         if (widget.warning != null)
           Padding(
             padding: const EdgeInsets.only(top: DdSpacing.sm),
@@ -194,6 +222,8 @@ class _NmapResultScreenState extends State<NmapResultScreen> {
       onBack: _closeDetail,
       onPrevious: _previous,
       onNext: _next,
+      onRescanHost: widget.onRescanHost,
+      onRunSuggestion: widget.onRunSuggestion,
     );
 
     return Row(

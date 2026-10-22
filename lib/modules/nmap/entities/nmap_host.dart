@@ -160,8 +160,141 @@ final class NmapOsMatch extends Equatable {
   final int accuracy;
   final List<NmapOsClass> classes;
 
+  /// Version reported by the first class that knows it, e.g. `5.X`.
+  String? get versionLabel {
+    for (final osClass in classes) {
+      final version = osClass.osGen?.trim();
+      if (version != null && version.isNotEmpty) return version;
+    }
+    return null;
+  }
+
   @override
   List<Object?> get props => [name, accuracy, classes];
+}
+
+/// Broad OS family used to pick a representative icon in the result UI.
+enum NmapOsFamily {
+  windows,
+  linux,
+  macos,
+  android,
+  ios,
+  unix,
+  networkDevice,
+  printer,
+  embedded,
+  unknown;
+
+  /// Classifies free-form nmap OS strings (name, vendor, family, CPE…).
+  static NmapOsFamily detect(Iterable<String?> values) {
+    final text = values.whereType<String>().join(' ').toLowerCase();
+    if (text.trim().isEmpty) return NmapOsFamily.unknown;
+
+    if (text.contains('android')) return NmapOsFamily.android;
+    if (text.contains('iphone') ||
+        text.contains('ipad') ||
+        text.contains('ios ') ||
+        text.contains(' ios') ||
+        text.endsWith('ios')) {
+      return NmapOsFamily.ios;
+    }
+    if (text.contains('windows')) return NmapOsFamily.windows;
+    if (text.contains('mac os') ||
+        text.contains('macos') ||
+        text.contains('darwin') ||
+        text.contains('os x') ||
+        text.contains('apple')) {
+      return NmapOsFamily.macos;
+    }
+    if (text.contains('linux') ||
+        text.contains('ubuntu') ||
+        text.contains('debian') ||
+        text.contains('raspbian') ||
+        text.contains('centos') ||
+        text.contains('fedora') ||
+        text.contains('red hat') ||
+        text.contains('openwrt')) {
+      return NmapOsFamily.linux;
+    }
+    if (text.contains('printer') || text.contains('print server')) {
+      return NmapOsFamily.printer;
+    }
+    if (text.contains('router') ||
+        text.contains('switch') ||
+        text.contains('firewall') ||
+        text.contains('access point') ||
+        text.contains('network device')) {
+      return NmapOsFamily.networkDevice;
+    }
+    if (text.contains('embedded') ||
+        text.contains('specialized') ||
+        text.contains('voip') ||
+        text.contains('phone') ||
+        text.contains('camera') ||
+        text.contains('media device')) {
+      return NmapOsFamily.embedded;
+    }
+    if (text.contains('unix') ||
+        text.contains('bsd') ||
+        text.contains('solaris') ||
+        text.contains('aix')) {
+      return NmapOsFamily.unix;
+    }
+    return NmapOsFamily.unknown;
+  }
+}
+
+/// Severity inferred from nmap NSE output (`Risk factor`, CVSS, …).
+enum NmapVulnerabilitySeverity {
+  critical(order: 0, label: 'Crítica'),
+  high(order: 1, label: 'Alta'),
+  medium(order: 2, label: 'Media'),
+  low(order: 3, label: 'Baja'),
+  unknown(order: 4, label: 'Sin clasificar');
+
+  const NmapVulnerabilitySeverity({required this.order, required this.label});
+
+  final int order;
+  final String label;
+}
+
+/// A vulnerability-like finding from an NSE script (`vuln`, `vulners`, …).
+final class NmapVulnerability extends Equatable {
+  const NmapVulnerability({
+    required this.scriptId,
+    required this.title,
+    required this.severity,
+    this.cves = const [],
+    this.details = '',
+    this.port,
+    this.protocol,
+  });
+
+  final String scriptId;
+  final String title;
+  final NmapVulnerabilitySeverity severity;
+  final List<String> cves;
+  final String details;
+  final int? port;
+  final String? protocol;
+
+  /// Where the finding came from: the host itself or one of its ports.
+  String get sourceLabel {
+    if (port == null) return 'Host';
+    return '$port/${protocol ?? 'tcp'}';
+  }
+
+  @override
+  List<Object?> get props => [
+    scriptId,
+    title,
+    severity,
+    cves,
+    details,
+    port,
+    protocol,
+  ];
 }
 
 /// One hop of the traceroute (`--traceroute`).
@@ -230,9 +363,83 @@ final class NmapHost extends Equatable {
     return null;
   }
 
-  NmapOsMatch? get bestOs => osMatches.isEmpty ? null : osMatches.first;
+  NmapOsMatch? get bestOs {
+    if (osMatches.isEmpty) return null;
+    var best = osMatches.first;
+    for (final match in osMatches.skip(1)) {
+      if (match.accuracy > best.accuracy) best = match;
+    }
+    return best;
+  }
 
   String? get osLabel => bestOs?.name;
+
+  /// Best-effort OS family used by the UI to choose an icon.
+  NmapOsFamily get osFamily {
+    final match = bestOs;
+    if (match != null) {
+      final family = NmapOsFamily.detect([
+        match.name,
+        for (final osClass in match.classes) ...[
+          osClass.type,
+          osClass.vendor,
+          osClass.osFamily,
+          osClass.osGen,
+          ...osClass.cpes,
+        ],
+      ]);
+      if (family != NmapOsFamily.unknown) return family;
+    }
+    return NmapOsFamily.detect([
+      for (final port in ports) ...[port.osType, port.deviceType],
+    ]);
+  }
+
+  /// Version of the best OS match, or the service OS hint as a fallback.
+  String? get osVersionLabel {
+    final version = bestOs?.versionLabel;
+    if (version != null) return version;
+    for (final port in ports) {
+      final value = port.osType?.trim();
+      if (value != null && value.isNotEmpty) return value;
+    }
+    return null;
+  }
+
+  /// Confirmed or likely vulnerabilities found in host/port NSE scripts.
+  List<NmapVulnerability> get vulnerabilities {
+    final found = <NmapVulnerability>[];
+    for (final script in scripts) {
+      final vulnerability = _vulnerabilityFrom(script);
+      if (vulnerability != null) found.add(vulnerability);
+    }
+    for (final port in ports) {
+      for (final script in port.scripts) {
+        final vulnerability = _vulnerabilityFrom(
+          script,
+          port: port.port,
+          protocol: port.protocol,
+        );
+        if (vulnerability != null) found.add(vulnerability);
+      }
+    }
+    found.sort((a, b) {
+      final bySeverity = a.severity.order.compareTo(b.severity.order);
+      if (bySeverity != 0) return bySeverity;
+      return a.scriptId.compareTo(b.scriptId);
+    });
+    return found;
+  }
+
+  /// Distinct CVEs reported on this host, preserving sorted order.
+  List<String> get cves {
+    final values = <String>{};
+    for (final vulnerability in vulnerabilities) {
+      values.addAll(vulnerability.cves);
+    }
+    final list = values.toList()..sort();
+    return list;
+  }
 
   @override
   List<Object?> get props => [
@@ -315,4 +522,76 @@ final class NmapScanReport extends Equatable {
 
   @override
   List<Object?> get props => [hosts, stats, commandLine, startedAt, finishedAt];
+}
+
+final RegExp _cvePattern = RegExp(r'CVE-\d{4}-\d{4,}', caseSensitive: false);
+final RegExp _riskPattern = RegExp(
+  r'Risk factor:\s*([A-Za-z]+)',
+  caseSensitive: false,
+);
+final RegExp _titlePattern = RegExp(r'Title:\s*(.+)', caseSensitive: false);
+final RegExp _notVulnerablePattern = RegExp(
+  r'not\s+vulnerable',
+  caseSensitive: false,
+);
+final RegExp _vulnerablePattern = RegExp(
+  r'\bvulnerable\b',
+  caseSensitive: false,
+);
+final RegExp _vulnScriptPattern = RegExp(
+  r'vuln|exploit|heartbleed|poodle|shellshock|ms\d{2}-\d{3}|ccs-injection',
+  caseSensitive: false,
+);
+
+NmapVulnerability? _vulnerabilityFrom(
+  NmapScript script, {
+  int? port,
+  String? protocol,
+}) {
+  final output = script.output.trim();
+  if (output.isEmpty) return null;
+
+  final lower = output.toLowerCase();
+  final notVulnerable = _notVulnerablePattern.hasMatch(lower);
+  final positive = _vulnerablePattern.hasMatch(
+    lower.replaceAll(_notVulnerablePattern, ' '),
+  );
+  final cves = <String>{
+    for (final match in _cvePattern.allMatches(output))
+      match.group(0)!.toUpperCase(),
+  }.toList()..sort();
+  final looksLikeVulnScript = _vulnScriptPattern.hasMatch(script.id);
+  final foundEvidence =
+      looksLikeVulnScript &&
+      (lower.contains('found') ||
+          lower.contains('exploitable') ||
+          lower.contains('state: vulnerable'));
+
+  if (notVulnerable && !positive) return null;
+  if (!positive && cves.isEmpty && !foundEvidence) return null;
+
+  final risk = _riskPattern.firstMatch(output)?.group(1)?.trim().toLowerCase();
+  final severity = switch (risk) {
+    'critical' => NmapVulnerabilitySeverity.critical,
+    'high' => NmapVulnerabilitySeverity.high,
+    'medium' => NmapVulnerabilitySeverity.medium,
+    'low' => NmapVulnerabilitySeverity.low,
+    _ => NmapVulnerabilitySeverity.unknown,
+  };
+  final title = _titlePattern.firstMatch(output)?.group(1)?.trim();
+  final effectiveTitle = title == null || title.isEmpty
+      ? (script.id.toLowerCase() == 'vulners' && cves.isNotEmpty
+            ? 'CVEs detectados'
+            : script.id)
+      : title;
+
+  return NmapVulnerability(
+    scriptId: script.id,
+    title: effectiveTitle,
+    severity: severity,
+    cves: cves,
+    details: output,
+    port: port,
+    protocol: protocol,
+  );
 }

@@ -13,6 +13,9 @@ enum NmapRunOutcome { none, completed, failed, cancelled }
 /// Which pane is shown after a scan finishes.
 enum NmapResultView { console, results }
 
+/// Which discovery pane is active in the result screen.
+enum NmapResultPane { list, topology }
+
 /// One line of the live console output.
 final class NmapConsoleLine extends Equatable {
   const NmapConsoleLine(this.text, {this.isError = false});
@@ -47,6 +50,7 @@ final class NmapState extends Equatable {
     required this.reportError,
     required this.reportLoading,
     required this.view,
+    required this.resultPane,
     required this.historySaved,
     required this.historyError,
   });
@@ -70,6 +74,7 @@ final class NmapState extends Equatable {
       reportError = null,
       reportLoading = false,
       view = NmapResultView.console,
+      resultPane = NmapResultPane.list,
       historySaved = false,
       historyError = null;
 
@@ -94,6 +99,7 @@ final class NmapState extends Equatable {
   final String? reportError;
   final bool reportLoading;
   final NmapResultView view;
+  final NmapResultPane resultPane;
   final bool historySaved;
   final String? historyError;
 
@@ -131,6 +137,7 @@ final class NmapState extends Equatable {
     Object? reportError = _unset,
     bool? reportLoading,
     NmapResultView? view,
+    NmapResultPane? resultPane,
     bool? historySaved,
     Object? historyError = _unset,
   }) {
@@ -165,6 +172,7 @@ final class NmapState extends Equatable {
           : reportError as String?,
       reportLoading: reportLoading ?? this.reportLoading,
       view: view ?? this.view,
+      resultPane: resultPane ?? this.resultPane,
       historySaved: historySaved ?? this.historySaved,
       historyError: identical(historyError, _unset)
           ? this.historyError
@@ -192,6 +200,7 @@ final class NmapState extends Equatable {
     reportError,
     reportLoading,
     view,
+    resultPane,
     historySaved,
     historyError,
   ];

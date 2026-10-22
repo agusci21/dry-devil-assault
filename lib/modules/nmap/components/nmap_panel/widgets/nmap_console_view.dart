@@ -120,6 +120,7 @@ class _NmapConsoleViewState extends State<NmapConsoleView> {
           Expanded(
             child: DdScrollArea(
               controller: _controller,
+              buttonSize: 40,
               padding: const EdgeInsets.all(DdSpacing.sm),
               child: widget.lines.isEmpty
                   ? const _EmptyConsole()

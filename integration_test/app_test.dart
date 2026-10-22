@@ -42,20 +42,22 @@ void main() {
     expect(find.text('Escaneo de redes'), findsOneWidget);
     expect(find.textContaining('Paso 1/5'), findsOneWidget);
 
-    // Ajusta el último octeto con el selector estructurado.
+    // Ajusta el último octeto con el selector estructurado. El objetivo por
+    // defecto es la subred local terminada en `.0/24`.
     final octetUp = find.byKey(const ValueKey<String>('nmap-octet-4-up'));
     await tester.ensureVisible(octetUp);
     await tester.pumpAndSettle();
     await tester.tap(octetUp);
     await tester.pumpAndSettle();
-    expect(find.text('192.168.54.124'), findsWidgets);
+    expect(find.textContaining('/24'), findsWidgets);
+    expect(find.textContaining('.1/24'), findsWidgets);
 
     for (var step = 0; step < 4; step++) {
       await tester.tap(find.byIcon(Icons.chevron_right));
       await tester.pumpAndSettle();
     }
     expect(find.text('Comando a ejecutar'), findsOneWidget);
-    expect(find.text('192.168.54.124'), findsWidgets);
+    expect(find.textContaining('.1/24'), findsWidgets);
     expect(find.text('Ejecutar escaneo'), findsOneWidget);
   });
 }

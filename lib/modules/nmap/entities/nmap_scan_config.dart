@@ -427,7 +427,7 @@ final class NmapScriptArg extends Equatable {
 /// Immutable configuration of a Nmap scan.
 final class NmapScanConfig extends Equatable {
   const NmapScanConfig({
-    this.targets = '192.168.54.123',
+    this.targets = '192.168.54.0/24',
     this.excludeTargets = '',
     this.technique = NmapTechnique.defaultScan,
     this.idleZombie = '',

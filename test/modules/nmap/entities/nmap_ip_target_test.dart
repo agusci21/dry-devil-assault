@@ -45,8 +45,34 @@ void main() {
       expect(target, isNot(const NmapIpTarget(octets: [192, 168, 54, 124])));
     });
 
-    test('exposes the default target', () {
-      expect(NmapIpTarget.defaultTarget.formatted, '192.168.54.123');
+    test('exposes the default target as a /24 subnet', () {
+      expect(NmapIpTarget.defaultTarget.formatted, '192.168.54.0/24');
+    });
+
+    test('derives a /24 network from local addresses', () {
+      expect(
+        NmapIpTarget.localSubnet(['192.168.1.42'])?.formatted,
+        '192.168.1.0/24',
+      );
+      expect(
+        NmapIpTarget.localSubnet(['127.0.0.1', '10.1.2.3'])?.formatted,
+        '10.1.2.0/24',
+      );
+      expect(
+        NmapIpTarget.localSubnet(['8.8.8.8', '192.168.0.7'])?.formatted,
+        '192.168.0.0/24',
+      );
+      expect(
+        NmapIpTarget.localSubnet(['169.254.1.2', '100.64.0.9'])?.formatted,
+        '100.64.0.0/24',
+      );
+      expect(NmapIpTarget.localSubnet(['127.0.0.1', 'bad']), isNull);
+      expect(NmapIpTarget.localSubnet(const []), isNull);
+    });
+
+    test('clears the last octet with network24', () {
+      const target = NmapIpTarget(octets: [192, 168, 1, 77]);
+      expect(target.network24.formatted, '192.168.1.0/24');
     });
   });
 }

@@ -12,19 +12,24 @@ import 'package:dry_devil/modules/shell/components/app_shell/app_shell.dart';
 import 'package:dry_devil/modules/shell/components/app_shell/cubit/app_shell_cubit.dart';
 import 'package:dry_devil/modules/shell/components/coming_soon/coming_soon.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_cubit.dart';
+import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_state.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/nmap_panel.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_history_panel/nmap_history_panel.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_history_panel/cubit/nmap_history_cubit.dart';
+import 'package:dry_devil/modules/nmap/entities/nmap_scan_config.dart';
 import 'package:dry_devil/modules/nmap/services/nmap_history/input_output/get_nmap_history/get_nmap_history_output.dart';
+import 'package:dry_devil/modules/nmap/services/nmap/input_output/start_nmap_scan/start_nmap_scan_output.dart';
+import 'package:dry_devil/modules/nmap/services/report_parser/input_output/parse_nmap_report_output.dart';
 import 'package:dry_devil/modules/nmap/services/command_builder/nmap_command_builder.dart';
 import 'package:dry_devil/modules/nmap/services/report_parser/nmap_report_parser.dart';
 import 'package:dry_devil/modules/shell/entities/feature_option.dart';
 
+import '../nmap/nmap_fixtures.dart';
 import '../nmap/nmap_test_helpers.dart';
 
 import '../../test_helpers.dart';
 
-void _registerFakeIoc() {
+void _registerFakeIoc({NmapCubit? nmapCubit, NmapHistoryCubit? historyCubit}) {
   final injector = Injector();
   IoCManager.registerDependencies(injector: injector);
   injector.registerFactory<SystemInfoCubit>(
@@ -33,18 +38,22 @@ void _registerFakeIoc() {
     ),
   );
   injector.registerFactory<NmapCubit>(
-    () => NmapCubit(
-      service: FakeNmapService(),
-      builder: const NmapCommandBuilder(),
-      reportParser: const NmapReportParser(),
-      historyService: FakeNmapHistoryService(),
-    ),
+    () =>
+        nmapCubit ??
+        NmapCubit(
+          service: FakeNmapService(),
+          builder: const NmapCommandBuilder(),
+          reportParser: const NmapReportParser(),
+          historyService: FakeNmapHistoryService(),
+        ),
   );
   injector.registerFactory<NmapHistoryCubit>(
-    () => NmapHistoryCubit(
-      service: FakeNmapHistoryService()
-        ..historyOutput = const GetNmapHistorySuccess([]),
-    ),
+    () =>
+        historyCubit ??
+        NmapHistoryCubit(
+          service: FakeNmapHistoryService()
+            ..historyOutput = const GetNmapHistorySuccess([]),
+        ),
   );
 }
 
@@ -55,6 +64,30 @@ Widget _shell({AppShellCubit? cubit}) {
       cubit: cubit ?? AppShellCubit(appLifecycle: FakeAppLifecycle()),
     ),
   );
+}
+
+Future<NmapCubit> _finishedCubit() async {
+  final handle = FakeProcessHandle();
+  final service = FakeNmapService()
+    ..startOutput = StartNmapScanSuccess(
+      fakeSession(handle, reportXml: Future.value('<nmaprun/>')),
+    );
+  final parser = FakeNmapReportParser()
+    ..output = ParseNmapReportSuccess(sampleScanReport());
+  final cubit = NmapCubit(
+    service: service,
+    builder: const NmapCommandBuilder(),
+    reportParser: parser,
+    historyService: FakeNmapHistoryService(),
+  );
+  await cubit.initialize();
+  cubit.updateConfig(const NmapScanConfig(targets: '10.0.0.0/24'));
+  cubit.goToStep(NmapStep.confirm);
+  await cubit.start();
+  await handle.finish(0);
+  await Future<void>.value();
+  await Future<void>.value();
+  return cubit;
 }
 
 void main() {
@@ -269,6 +302,117 @@ void main() {
     expect(find.byType(NmapPanel), findsNothing);
     expect(find.byType(ComingSoon), findsOneWidget);
     expect(find.byIcon(Icons.menu), findsOneWidget);
+  });
+
+  testWidgets('docks the result controls in the app bar', (tester) async {
+    setViewport(tester, const Size(480, 320));
+    final nmapCubit = await _finishedCubit();
+    _registerFakeIoc(nmapCubit: nmapCubit);
+    await tester.pumpWidget(_shell());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Escaneo de redes'));
+    await tester.pumpAndSettle();
+
+    expect(nmapCubit.state.view, NmapResultView.results);
+    expect(find.textContaining('2 hosts'), findsOneWidget);
+    expect(find.byIcon(Icons.article_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.view_list), findsOneWidget);
+    expect(find.byIcon(Icons.hub_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.cloud_done_outlined), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.hub_outlined));
+    await tester.pumpAndSettle();
+    expect(nmapCubit.state.resultPane, NmapResultPane.topology);
+    expect(find.text('Tú'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.view_list));
+    await tester.pumpAndSettle();
+    expect(nmapCubit.state.resultPane, NmapResultPane.list);
+    expect(find.text('router.local'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.article_outlined));
+    await tester.pumpAndSettle();
+    expect(nmapCubit.state.view, NmapResultView.console);
+    expect(find.text('Resultados (2)'), findsOneWidget);
+  });
+
+  testWidgets('rescans a host from the history detail', (tester) async {
+    setViewport(tester, const Size(480, 320));
+    final nmapCubit = NmapCubit(
+      service: FakeNmapService(),
+      builder: const NmapCommandBuilder(),
+      reportParser: const NmapReportParser(),
+      historyService: FakeNmapHistoryService(),
+    );
+    final historyCubit = NmapHistoryCubit(
+      service: FakeNmapHistoryService()
+        ..historyOutput = GetNmapHistorySuccess([sampleScanRecord()]),
+    );
+    _registerFakeIoc(nmapCubit: nmapCubit, historyCubit: historyCubit);
+    await tester.pumpWidget(_shell());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Historial'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('10.0.0.0/24'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('router.local'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Repetir escaneo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Repetir escaneo'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Escanear este host de nuevo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Escanear este host de nuevo'));
+    await tester.pumpAndSettle();
+
+    expect(nmapCubit.state.config.targets, '10.0.0.1');
+    expect(nmapCubit.state.step, NmapStep.target);
+    expect(find.text('Objetivo del escaneo'), findsOneWidget);
+    expect(find.text('10.0.0.1'), findsWidgets);
+  });
+
+  testWidgets('applies a scan suggestion from the history detail', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(480, 320));
+    final nmapCubit = NmapCubit(
+      service: FakeNmapService(),
+      builder: const NmapCommandBuilder(),
+      reportParser: const NmapReportParser(),
+      historyService: FakeNmapHistoryService(),
+    );
+    final historyCubit = NmapHistoryCubit(
+      service: FakeNmapHistoryService()
+        ..historyOutput = GetNmapHistorySuccess([sampleScanRecord()]),
+    );
+    _registerFakeIoc(nmapCubit: nmapCubit, historyCubit: historyCubit);
+    await tester.pumpWidget(_shell());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Historial'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('10.0.0.0/24'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('router.local'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Repetir escaneo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Repetir escaneo'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Vulnerabilidades'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Vulnerabilidades'));
+    await tester.pumpAndSettle();
+
+    expect(nmapCubit.state.step, NmapStep.confirm);
+    expect(nmapCubit.state.config.targets, '10.0.0.1');
+    expect(nmapCubit.state.config.scriptCategories, {NmapScriptCategory.vuln});
+    expect(find.text('Comando a ejecutar'), findsOneWidget);
   });
 
   testWidgets('compact panel pages its features with up/down buttons', (

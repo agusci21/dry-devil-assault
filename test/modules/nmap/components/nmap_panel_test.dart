@@ -55,7 +55,7 @@ void main() {
     await _settle(tester);
 
     expect(find.text('Objetivo del escaneo'), findsOneWidget);
-    expect(find.text('192.168.54.123'), findsWidgets);
+    expect(find.text('192.168.54.0/24'), findsWidgets);
 
     cubit.nextStep();
     await _settle(tester);
@@ -72,9 +72,9 @@ void main() {
     cubit.goToStep(NmapStep.confirm);
     await _settle(tester);
     expect(find.text('Comando a ejecutar'), findsOneWidget);
-    expect(find.text('192.168.54.123'), findsOneWidget);
+    expect(find.text('192.168.54.0/24'), findsOneWidget);
 
-    await _tap(tester, find.text('192.168.54.123'));
+    await _tap(tester, find.text('192.168.54.0/24'));
     expect(find.text('Objetivo del escaneo'), findsOneWidget);
 
     cubit.goToStep(NmapStep.confirm);

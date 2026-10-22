@@ -14,8 +14,44 @@ final class NmapIpTarget extends Equatable {
   final int? mask;
 
   static const NmapIpTarget defaultTarget = NmapIpTarget(
-    octets: [192, 168, 54, 123],
+    octets: [192, 168, 54, 0],
+    mask: 24,
   );
+
+  /// Typical home/office subnet derived from a local address.
+  ///
+  /// The first usable IPv4 address is used, preferring private ranges and
+  /// ignoring loopback/link-local addresses. Returns `null` when no candidate
+  /// is available.
+  static NmapIpTarget? localSubnet(Iterable<String> addresses) {
+    NmapIpTarget? fallback;
+    for (final raw in addresses) {
+      final parsed = tryParse(raw.trim());
+      if (parsed == null || parsed.mask != null) continue;
+      if (parsed.octets[0] == 0 ||
+          parsed.octets[0] == 127 ||
+          parsed.octets[0] >= 224) {
+        continue;
+      }
+      if (parsed.octets[0] == 169 && parsed.octets[1] == 254) continue;
+      final network = parsed.network24;
+      if (_isPrivate(parsed.octets)) return network;
+      fallback ??= network;
+    }
+    return fallback;
+  }
+
+  /// Same address with the last octet cleared and a `/24` mask.
+  NmapIpTarget get network24 {
+    return NmapIpTarget(octets: [octets[0], octets[1], octets[2], 0], mask: 24);
+  }
+
+  static bool _isPrivate(List<int> octets) {
+    if (octets[0] == 10) return true;
+    if (octets[0] == 192 && octets[1] == 168) return true;
+    if (octets[0] == 172 && octets[1] >= 16 && octets[1] <= 31) return true;
+    return false;
+  }
 
   static final RegExp _pattern = RegExp(
     r'^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:/(\d{1,2}))?$',

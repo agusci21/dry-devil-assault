@@ -38,7 +38,10 @@ erDiagram
 Cada host conserva dirección primaria, estado, direcciones (IPv4/IPv6/MAC),
 hostnames, motivo, puertos, `extraports`, scripts NSE, coincidencias de SO,
 traceroute, uptime, distancia y latencia. Los puertos conservan protocolo,
-estado, servicio, producto, versión, `extrainfo`, CPE y scripts.
+estado, servicio, producto, versión, `extrainfo`, CPE y scripts. Las
+vulnerabilidades y CVEs son **derivadas** en lectura desde los scripts NSE
+(`NmapHost.vulnerabilities`), por lo que no añaden campos ni rompen documentos
+antiguos.
 
 ## Límites y retención
 

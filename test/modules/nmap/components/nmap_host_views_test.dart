@@ -4,7 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:dry_devil/application/theme/app_theme.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/widgets/nmap_host_detail_view.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/widgets/nmap_host_list_view.dart';
+import 'package:dry_devil/modules/nmap/components/nmap_panel/widgets/nmap_os_badge.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_host.dart';
+import 'package:dry_devil/modules/nmap/entities/nmap_scan_config.dart';
 
 import '../../../test_helpers.dart';
 
@@ -60,6 +62,12 @@ void main() {
             status: NmapHostStatus.up,
             hostnames: const ['router.local'],
             osMatches: const [NmapOsMatch(name: 'Linux 5.X', accuracy: 98)],
+            scripts: const [
+              NmapScript(
+                id: 'smb-vuln-ms17-010',
+                output: 'State: VULNERABLE\nRisk factor: HIGH',
+              ),
+            ],
             ports: [for (var port = 1; port <= 9; port++) _port(port)],
           ),
           const NmapHost(address: '10.0.0.2', status: NmapHostStatus.down),
@@ -83,11 +91,14 @@ void main() {
       expect(find.text('1 host'), findsOneWidget);
       expect(find.text('9 puertos abiertos'), findsOneWidget);
       expect(find.text('router.local'), findsOneWidget);
+      expect(find.text('10.0.0.1'), findsOneWidget);
+      expect(find.byIcon(Icons.terminal), findsOneWidget);
+      expect(find.byIcon(Icons.warning_amber), findsOneWidget);
       expect(find.textContaining('Linux 5.X'), findsWidgets);
       expect(find.textContaining('Activo'), findsWidgets);
       expect(find.textContaining('…'), findsWidgets);
 
-      await tester.tap(find.text('10.0.0.1'));
+      await tester.tap(find.text('router.local'));
       await tester.pump();
       expect(selected, 0);
     });
@@ -228,6 +239,121 @@ void main() {
       expect(find.textContaining('1.2 ms'), findsOneWidget);
     });
 
+    testWidgets('shows OS badge, vulnerabilities and follow-up scans', (
+      tester,
+    ) async {
+      setViewport(tester, const Size(480, 320));
+      NmapHost? rescanned;
+      NmapScanConfig? suggested;
+      final host = NmapHost(
+        address: '10.0.0.1',
+        status: NmapHostStatus.up,
+        hostnames: const ['router.local'],
+        osMatches: const [
+          NmapOsMatch(
+            name: 'Linux 5.X',
+            accuracy: 98,
+            classes: [NmapOsClass(osFamily: 'Linux', osGen: '5.X')],
+          ),
+        ],
+        scripts: [
+          const NmapScript(
+            id: 'smb-vuln-ms17-010',
+            output:
+                'State: VULNERABLE\n'
+                'Risk factor: HIGH\n'
+                'IDs: CVE:CVE-2017-0143',
+          ),
+          const NmapScript(
+            id: 'ssl-heartbleed',
+            output:
+                'State: VULNERABLE\n'
+                'Risk factor: Critical\n'
+                'Title: Heartbleed\n'
+                'IDs: CVE:CVE-2014-0160',
+          ),
+          const NmapScript(
+            id: 'http-vuln-medium',
+            output: 'State: VULNERABLE\nRisk factor: Medium',
+          ),
+          const NmapScript(
+            id: 'http-vuln-low',
+            output: 'State: VULNERABLE\nRisk factor: Low',
+          ),
+          NmapScript(
+            id: 'vulners',
+            output: [
+              for (var index = 0; index < 14; index++)
+                'CVE-2020-${1000 + index}',
+            ].join('\n'),
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        _wrap(
+          NmapHostDetailView(
+            host: host,
+            index: 0,
+            total: 1,
+            onBack: () {},
+            onPrevious: () {},
+            onNext: () {},
+            onRescanHost: (value) => rescanned = value,
+            onRunSuggestion: (value) => suggested = value,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('router.local'), findsWidgets);
+      expect(find.text('10.0.0.1'), findsWidgets);
+      expect(find.byIcon(Icons.terminal), findsOneWidget);
+      expect(find.text('Versión 5.X'), findsOneWidget);
+      expect(find.text('98% de coincidencia'), findsOneWidget);
+      expect(find.text('Vulnerabilidades (5)'), findsOneWidget);
+      expect(find.text('Crítica'), findsNothing);
+
+      // The summary is collapsible.
+      await tester.tap(find.text('Resumen'));
+      await tester.pumpAndSettle();
+      expect(find.text('Estado'), findsNothing);
+
+      await tester.ensureVisible(find.text('Vulnerabilidades (5)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Vulnerabilidades (5)'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('CVE-2017-0143'), findsWidgets);
+      expect(find.textContaining('CVE-2014-0160'), findsWidgets);
+      expect(find.text('Crítica'), findsOneWidget);
+      expect(find.text('Alta'), findsOneWidget);
+      expect(find.text('Media'), findsOneWidget);
+      expect(find.text('Baja'), findsOneWidget);
+      expect(find.text('Sin clasificar'), findsOneWidget);
+      expect(find.textContaining('…'), findsWidgets);
+
+      await tester.ensureVisible(find.text('Repetir escaneo'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Repetir escaneo'));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Escanear este host de nuevo'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Escanear este host de nuevo'));
+      await tester.pumpAndSettle();
+      expect(rescanned?.address, '10.0.0.1');
+
+      await tester.ensureVisible(find.text('Servicios y SO'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Servicios y SO'));
+      await tester.pumpAndSettle();
+      expect(suggested?.targets, '10.0.0.1');
+      expect(
+        suggested?.detectionFlags,
+        contains(NmapDetectionFlag.osDetection),
+      );
+    });
+
     testWidgets('handles missing optional host data', (tester) async {
       setViewport(tester, const Size(480, 320));
       final host = NmapHost(
@@ -253,7 +379,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Desconocido'), findsOneWidget);
+      expect(find.text('Desconocido'), findsWidgets);
       expect(find.text('AA:BB:CC:DD:EE:FF'), findsWidgets);
       expect(find.text('—'), findsOneWidget);
       expect(find.text('No detectado'), findsOneWidget);
@@ -332,5 +458,43 @@ void main() {
       expect(previous, 1);
       expect(next, 1);
     });
+  });
+
+  test('nmapOsIcon maps every OS family', () {
+    for (final family in NmapOsFamily.values) {
+      expect(nmapOsIcon(family), isA<IconData>());
+    }
+    expect(nmapOsIcon(NmapOsFamily.windows), Icons.window);
+    expect(nmapOsIcon(NmapOsFamily.macos), Icons.apple);
+    expect(nmapOsIcon(NmapOsFamily.android), Icons.android);
+    expect(nmapOsIcon(NmapOsFamily.ios), Icons.phone_iphone);
+    expect(nmapOsIcon(NmapOsFamily.networkDevice), Icons.router);
+    expect(nmapOsIcon(NmapOsFamily.printer), Icons.print);
+    expect(nmapOsIcon(NmapOsFamily.embedded), Icons.memory);
+    expect(nmapOsIcon(NmapOsFamily.unknown), Icons.devices_other);
+  });
+
+  testWidgets('hides an unknown OS badge when requested', (tester) async {
+    setViewport(tester, const Size(480, 320));
+    const host = NmapHost(address: '10.0.0.9', status: NmapHostStatus.up);
+
+    await tester.pumpWidget(
+      _wrap(const NmapOsBadge(host: host, showWhenUnknown: false)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byIcon(Icons.devices_other), findsNothing);
+    expect(find.text('SO no detectado'), findsNothing);
+  });
+
+  testWidgets('shows an unknown OS badge by default', (tester) async {
+    setViewport(tester, const Size(480, 320));
+    const host = NmapHost(address: '10.0.0.9', status: NmapHostStatus.up);
+
+    await tester.pumpWidget(_wrap(const NmapOsBadge(host: host)));
+    await tester.pumpAndSettle();
+
+    expect(find.byIcon(Icons.devices_other), findsOneWidget);
+    expect(find.text('SO no detectado'), findsOneWidget);
   });
 }

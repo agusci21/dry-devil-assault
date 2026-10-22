@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:dry_devil/application/theme/app_theme.dart';
 import 'package:dry_devil/core/widgets/dd_scroll_area.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
+import 'package:dry_devil/modules/nmap/components/nmap_panel/widgets/nmap_os_badge.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_host.dart';
 
 /// Zenmap-style list of discovered hosts, navigated with the scroll buttons.
@@ -84,16 +85,16 @@ class _HostTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final open = host.openPorts;
+    final vulnerabilities = host.vulnerabilities;
     final subtitle = <String>[
       _statusLabel(host.status),
-      if (host.osLabel != null) host.osLabel!,
       if (open.isEmpty) 'sin puertos abiertos' else '${open.length} abiertos',
     ].join(' · ');
 
     return Semantics(
       button: true,
       selected: selected,
-      label: 'Ver detalles de ${host.address}',
+      label: 'Ver detalles de ${host.displayName} (${host.address})',
       child: Material(
         color: selected ? AppColors.surfaceAlt : AppColors.surface,
         borderRadius: BorderRadius.circular(12),
@@ -126,12 +127,35 @@ class _HostTile extends StatelessWidget {
                     const SizedBox(width: DdSpacing.sm),
                     Expanded(
                       child: DdText(
-                        host.address,
+                        host.displayName,
                         variant: DdTextVariant.body,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                    if (vulnerabilities.isNotEmpty) ...[
+                      Semantics(
+                        label:
+                            '${vulnerabilities.length} vulnerabilidades detectadas',
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.warning_amber,
+                              color: AppColors.danger,
+                              size: 16,
+                            ),
+                            const SizedBox(width: 2),
+                            DdText(
+                              '${vulnerabilities.length}',
+                              variant: DdTextVariant.caption,
+                              color: AppColors.danger,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: DdSpacing.xs),
+                    ],
                     if (open.isNotEmpty)
                       DdText(
                         '${open.length} abiertos',
@@ -144,11 +168,20 @@ class _HostTile extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
                     child: DdText(
-                      host.hostnames.join(', '),
+                      host.address,
                       variant: DdTextVariant.caption,
                       color: AppColors.textSecondary,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                if (host.bestOs != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: NmapOsBadge(
+                      host: host,
+                      compact: true,
+                      showWhenUnknown: false,
                     ),
                   ),
                 Padding(

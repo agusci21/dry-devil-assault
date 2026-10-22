@@ -161,7 +161,7 @@ void main() {
     await tester.tap(find.text('Nuevo'));
     await tester.pumpAndSettle();
     expect(cubit.state.step, NmapStep.target);
-    expect(cubit.state.config.targets, '192.168.54.123');
+    expect(cubit.state.config.targets, '192.168.54.0/24');
   });
 
   testWidgets('auto-follow pauses when scrolling up and can resume', (
@@ -226,12 +226,11 @@ void main() {
     await tester.pumpWidget(_wrap(cubit));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('2 hosts'), findsOneWidget);
     expect(find.text('10.0.0.1'), findsOneWidget);
     expect(find.text('10.0.0.2'), findsOneWidget);
     expect(find.text('router.local'), findsOneWidget);
 
-    await tester.tap(find.text('10.0.0.1'));
+    await tester.tap(find.text('router.local'));
     await tester.pumpAndSettle();
 
     expect(find.text('Resumen'), findsOneWidget);
@@ -243,16 +242,16 @@ void main() {
 
     await tester.tap(find.byIcon(Icons.arrow_back));
     await tester.pumpAndSettle();
-    expect(find.textContaining('2 hosts'), findsOneWidget);
+    expect(find.text('router.local'), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.arrow_back));
+    cubit.showConsole();
     await tester.pumpAndSettle();
     expect(find.text('0 líneas'), findsOneWidget);
     expect(find.text('Resultados (2)'), findsOneWidget);
 
     await tester.tap(find.text('Resultados (2)'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('2 hosts'), findsOneWidget);
+    expect(find.text('router.local'), findsOneWidget);
 
     await handle.finish(0);
     await tester.pump();
@@ -265,8 +264,8 @@ void main() {
     await tester.pumpWidget(_wrap(cubit));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('Falló'), findsOneWidget);
-    expect(find.textContaining('2 hosts'), findsOneWidget);
+    expect(cubit.state.outcome, NmapRunOutcome.failed);
+    expect(find.text('router.local'), findsOneWidget);
     await handle.finish(1);
   });
 
@@ -281,14 +280,14 @@ void main() {
     await tester.pump();
 
     expect(find.text('Procesando descubrimientos…'), findsOneWidget);
-    expect(find.textContaining('2 hosts'), findsNothing);
+    expect(find.text('router.local'), findsNothing);
     expect(find.text('Resultados (2)'), findsNothing);
 
     completer.complete(_reportXml);
     await tester.pump();
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('2 hosts'), findsOneWidget);
+    expect(find.text('router.local'), findsOneWidget);
     await handle.finish(0);
   });
 

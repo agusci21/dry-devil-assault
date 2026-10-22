@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:dry_devil/core/errors/app_error.dart';
+import 'package:dry_devil/modules/home/services/system_info/i_system_info_service.dart';
+import 'package:dry_devil/modules/home/services/system_info/input_output/get_system_info/get_system_info_output.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_cubit.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_state.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_host.dart';
@@ -19,12 +21,14 @@ import 'package:dry_devil/modules/nmap/services/report_parser/input_output/parse
 import 'package:dry_devil/modules/nmap/services/report_parser/nmap_report_parser.dart';
 
 import '../nmap_test_helpers.dart';
+import '../../../test_helpers.dart';
 
 NmapCubit _cubit({
   FakeNmapService? service,
   FakeNmapCommandBuilder? builder,
   INmapReportParser? reportParser,
   FakeNmapHistoryService? historyService,
+  ISystemInfoService? systemInfoService,
   Duration elapsedTick = const Duration(seconds: 1),
 }) {
   return NmapCubit(
@@ -32,6 +36,7 @@ NmapCubit _cubit({
     builder: builder ?? const NmapCommandBuilder(),
     reportParser: reportParser ?? const NmapReportParser(),
     historyService: historyService ?? FakeNmapHistoryService(),
+    systemInfoService: systemInfoService,
     elapsedTick: elapsedTick,
   );
 }
@@ -388,7 +393,7 @@ void main() {
 
       expect(cubit.state.phase, NmapPhase.configuring);
       expect(cubit.state.step, NmapStep.target);
-      expect(cubit.state.config.targets, '192.168.54.123');
+      expect(cubit.state.config.targets, '192.168.54.0/24');
       expect(cubit.state.command, isNotNull);
       expect(cubit.state.validationError, isNull);
       await cubit.close();
@@ -422,6 +427,131 @@ void main() {
       expect(handle.killCalls, 1);
       expect(cubit.isClosed, isTrue);
     });
+  });
+
+  group('NmapCubit target suggestions', () {
+    test(
+      'uses the local /24 subnet when the system snapshot succeeds',
+      () async {
+        final cubit = _cubit(
+          systemInfoService: FakeSystemInfoService(
+            GetSystemInfoSuccess(buildSystemInfo()),
+          ),
+        );
+
+        await cubit.initialize();
+
+        expect(cubit.state.config.targets, '192.168.1.0/24');
+        await cubit.close();
+      },
+    );
+
+    test('keeps the default target when the snapshot fails', () async {
+      final cubit = _cubit(
+        systemInfoService: FakeSystemInfoService(
+          const GetSystemInfoFailed(GenericError()),
+        ),
+      );
+
+      await cubit.initialize();
+
+      expect(cubit.state.config.targets, '192.168.54.0/24');
+      await cubit.close();
+    });
+
+    test('keeps the default target when no address can be derived', () async {
+      final cubit = _cubit(
+        systemInfoService: FakeSystemInfoService(
+          GetSystemInfoSuccess(
+            buildSystemInfo().copyWith(ipAddresses: const []),
+          ),
+        ),
+      );
+
+      await cubit.initialize();
+
+      expect(cubit.state.config.targets, '192.168.54.0/24');
+      await cubit.close();
+    });
+
+    test(
+      'does not overwrite a target edited before the snapshot arrives',
+      () async {
+        final completer = Completer<GetSystemInfoOutput>();
+        final cubit = _cubit(
+          systemInfoService: CompleterSystemInfoService(completer),
+        );
+        final initializing = cubit.initialize();
+
+        cubit.updateConfig(const NmapScanConfig(targets: '10.0.0.0/24'));
+        completer.complete(GetSystemInfoSuccess(buildSystemInfo()));
+        await initializing;
+
+        expect(cubit.state.config.targets, '10.0.0.0/24');
+        await cubit.close();
+      },
+    );
+
+    test('newScan re-applies the local subnet', () async {
+      final cubit = _cubit(
+        systemInfoService: FakeSystemInfoService(
+          GetSystemInfoSuccess(buildSystemInfo()),
+        ),
+      );
+      await cubit.initialize();
+      cubit.updateConfig(const NmapScanConfig(targets: '10.0.0.9'));
+
+      cubit.newScan();
+      await _flush();
+
+      expect(cubit.state.config.targets, '192.168.1.0/24');
+      await cubit.close();
+    });
+
+    test('rescanHost prefills the host IP and preserves options', () async {
+      final cubit = _cubit();
+      await cubit.initialize();
+      cubit.updateConfig(
+        const NmapScanConfig(
+          targets: '10.0.0.0/24',
+          detectionFlags: {NmapDetectionFlag.serviceVersion},
+        ),
+      );
+
+      cubit.rescanHost(
+        const NmapHost(address: '10.0.0.42', status: NmapHostStatus.up),
+      );
+
+      expect(cubit.state.phase, NmapPhase.configuring);
+      expect(cubit.state.step, NmapStep.target);
+      expect(cubit.state.config.targets, '10.0.0.42');
+      expect(cubit.state.config.detectionFlags, {
+        NmapDetectionFlag.serviceVersion,
+      });
+      await cubit.close();
+    });
+
+    test(
+      'applySuggestion configures and opens the confirmation step',
+      () async {
+        final cubit = _cubit();
+        await cubit.initialize();
+
+        cubit.applySuggestion(
+          const NmapScanConfig(
+            targets: '10.0.0.42',
+            detectionFlags: {NmapDetectionFlag.osDetection},
+            scriptCategories: {NmapScriptCategory.vuln},
+          ),
+        );
+
+        expect(cubit.state.phase, NmapPhase.configuring);
+        expect(cubit.state.step, NmapStep.confirm);
+        expect(cubit.state.config.targets, '10.0.0.42');
+        expect(cubit.state.config.scriptCategories, {NmapScriptCategory.vuln});
+        await cubit.close();
+      },
+    );
   });
 
   group('NmapCubit output buffer', () {
@@ -487,8 +617,12 @@ void main() {
 
       cubit.showConsole();
       expect(cubit.state.view, NmapResultView.console);
+      cubit.setResultPane(NmapResultPane.topology);
+      expect(cubit.state.resultPane, NmapResultPane.list);
       cubit.showResults();
       expect(cubit.state.view, NmapResultView.results);
+      cubit.setResultPane(NmapResultPane.topology);
+      expect(cubit.state.resultPane, NmapResultPane.topology);
       await cubit.close();
     });
 
@@ -498,8 +632,10 @@ void main() {
 
       cubit.showConsole();
       cubit.showResults();
+      cubit.setResultPane(NmapResultPane.topology);
 
       expect(cubit.state.view, NmapResultView.console);
+      expect(cubit.state.resultPane, NmapResultPane.list);
       expect(cubit.state.reportHosts, isEmpty);
       expect(cubit.state.canShowResults, isFalse);
       await cubit.close();

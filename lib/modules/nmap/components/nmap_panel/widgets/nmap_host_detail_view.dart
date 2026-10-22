@@ -2,13 +2,18 @@ import 'package:flutter/material.dart';
 
 import 'package:dry_devil/application/theme/app_theme.dart';
 import 'package:dry_devil/core/formatters/format.dart';
+import 'package:dry_devil/core/widgets/dd_button.dart';
 import 'package:dry_devil/core/widgets/dd_divider.dart';
+import 'package:dry_devil/core/widgets/dd_expansion_panel.dart';
 import 'package:dry_devil/core/widgets/dd_icon_button.dart';
 import 'package:dry_devil/core/widgets/dd_info_row.dart';
 import 'package:dry_devil/core/widgets/dd_panel.dart';
 import 'package:dry_devil/core/widgets/dd_scroll_area.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
+import 'package:dry_devil/modules/nmap/components/nmap_panel/widgets/nmap_os_badge.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_host.dart';
+import 'package:dry_devil/modules/nmap/entities/nmap_host_suggestion.dart';
+import 'package:dry_devil/modules/nmap/entities/nmap_scan_config.dart';
 
 /// Detailed characteristics of one discovered host.
 final class NmapHostDetailView extends StatelessWidget {
@@ -21,6 +26,8 @@ final class NmapHostDetailView extends StatelessWidget {
     required this.onPrevious,
     required this.onNext,
     this.showBackButton = true,
+    this.onRescanHost,
+    this.onRunSuggestion,
   });
 
   final NmapHost host;
@@ -30,6 +37,12 @@ final class NmapHostDetailView extends StatelessWidget {
   final VoidCallback onPrevious;
   final VoidCallback onNext;
   final bool showBackButton;
+
+  /// Opens the wizard on step 1 with this host's IP prefilled.
+  final ValueChanged<NmapHost>? onRescanHost;
+
+  /// Applies a follow-up suggestion (uses [NmapHostSuggestion.configFor]).
+  final ValueChanged<NmapScanConfig>? onRunSuggestion;
 
   static const int _maxRenderedPorts = 300;
   static const int _maxRenderedHops = 30;
@@ -54,14 +67,22 @@ final class NmapHostDetailView extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   DdText(
-                    host.address,
+                    host.displayName,
                     variant: DdTextVariant.body,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                   if (host.hostnames.isNotEmpty)
                     DdText(
-                      host.displayName,
+                      host.address,
+                      variant: DdTextVariant.caption,
+                      color: AppColors.textSecondary,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    )
+                  else
+                    DdText(
+                      _statusLabel(host.status),
                       variant: DdTextVariant.caption,
                       color: AppColors.textSecondary,
                       maxLines: 1,
@@ -97,6 +118,14 @@ final class NmapHostDetailView extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _summary(),
+                if (host.vulnerabilities.isNotEmpty) ...[
+                  const SizedBox(height: DdSpacing.sm),
+                  _vulnerabilities(),
+                ],
+                if (onRescanHost != null || onRunSuggestion != null) ...[
+                  const SizedBox(height: DdSpacing.sm),
+                  _scanAgain(),
+                ],
                 const SizedBox(height: DdSpacing.sm),
                 _ports(renderedPorts),
                 if (host.osMatches.isNotEmpty) ...[
@@ -127,8 +156,11 @@ final class NmapHostDetailView extends StatelessWidget {
     final bestClass = host.bestOs?.classes.isEmpty ?? true
         ? null
         : host.bestOs!.classes.first;
-    return DdPanel(
+    return DdExpansionPanel(
       title: 'Resumen',
+      subtitle: host.hostnames.isEmpty ? null : host.address,
+      icon: Icons.info_outline,
+      initiallyExpanded: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -157,7 +189,12 @@ final class NmapHostDetailView extends StatelessWidget {
                   : '${mac.address} (${mac.vendor})',
               mono: true,
             ),
-          DdInfoRow(label: 'SO', value: host.osLabel ?? 'No detectado'),
+          if (host.bestOs == null)
+            const DdInfoRow(label: 'SO', value: 'No detectado')
+          else ...[
+            const SizedBox(height: DdSpacing.xs),
+            NmapOsBadge(host: host),
+          ],
           if (bestClass != null)
             DdInfoRow(label: 'Clase SO', value: bestClass.label),
           if (host.uptimeSeconds != null)
@@ -172,6 +209,79 @@ final class NmapHostDetailView extends StatelessWidget {
               label: 'Latencia',
               value: '${host.latencyMs!.toStringAsFixed(1)} ms',
             ),
+        ],
+      ),
+    );
+  }
+
+  String _cveSummary(List<String> cves) {
+    const limit = 3;
+    final shown = cves.take(limit).join(', ');
+    return cves.length > limit ? '$shown +${cves.length - limit}' : shown;
+  }
+
+  Widget _vulnerabilities() {
+    final vulnerabilities = host.vulnerabilities;
+    return DdExpansionPanel(
+      title: 'Vulnerabilidades (${vulnerabilities.length})',
+      subtitle: host.cves.isEmpty
+          ? 'Hallazgos de scripts NSE'
+          : _cveSummary(host.cves),
+      icon: Icons.warning_amber_outlined,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var index = 0; index < vulnerabilities.length; index++) ...[
+            if (index > 0) const DdDivider(),
+            _VulnerabilityEntry(vulnerability: vulnerabilities[index]),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _scanAgain() {
+    return DdExpansionPanel(
+      title: 'Repetir escaneo',
+      subtitle: 'Sugerencias para ${host.address}',
+      icon: Icons.replay_outlined,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (onRescanHost != null) ...[
+            DdButton(
+              label: 'Escanear este host de nuevo',
+              icon: Icons.my_location,
+              dense: true,
+              onPressed: () => onRescanHost!(host),
+            ),
+            const SizedBox(height: DdSpacing.xs),
+            const DdText(
+              'Abre el primer paso con la IP de este host ya seleccionada.',
+              variant: DdTextVariant.caption,
+              color: AppColors.textSecondary,
+            ),
+          ],
+          if (onRunSuggestion != null) ...[
+            const SizedBox(height: DdSpacing.sm),
+            const DdText(
+              'Comandos sugeridos para obtener más información:',
+              variant: DdTextVariant.label,
+            ),
+            const SizedBox(height: DdSpacing.xs),
+            for (final suggestion in NmapHostSuggestion.values) ...[
+              _SuggestionTile(
+                suggestion: suggestion,
+                target: host.address,
+                onTap: () =>
+                    onRunSuggestion!(suggestion.configFor(host.address)),
+              ),
+              if (suggestion != NmapHostSuggestion.values.last)
+                const SizedBox(height: DdSpacing.xs),
+            ],
+          ],
         ],
       ),
     );
@@ -400,6 +510,175 @@ class _ScriptEntry extends StatelessWidget {
             color: AppColors.textSecondary,
           ),
       ],
+    );
+  }
+}
+
+class _VulnerabilityEntry extends StatelessWidget {
+  const _VulnerabilityEntry({required this.vulnerability});
+
+  final NmapVulnerability vulnerability;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = _severityColor(vulnerability.severity);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: DdSpacing.xs),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.warning_amber, color: color, size: 18),
+              const SizedBox(width: DdSpacing.xs),
+              Expanded(
+                child: DdText(
+                  vulnerability.title,
+                  variant: DdTextVariant.label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: DdSpacing.xs),
+              DdText(
+                vulnerability.severity.label,
+                variant: DdTextVariant.caption,
+                color: color,
+              ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          DdText(
+            '${vulnerability.scriptId} · ${vulnerability.sourceLabel}',
+            variant: DdTextVariant.caption,
+            color: AppColors.textSecondary,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          if (vulnerability.cves.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Wrap(
+              spacing: DdSpacing.xs,
+              runSpacing: 2,
+              children: [
+                for (final cve in vulnerability.cves.take(12))
+                  DdText(
+                    cve,
+                    variant: DdTextVariant.mono,
+                    color: AppColors.danger,
+                  ),
+                if (vulnerability.cves.length > 12)
+                  DdText(
+                    '+${vulnerability.cves.length - 12} CVE más',
+                    variant: DdTextVariant.caption,
+                    color: AppColors.textSecondary,
+                  ),
+              ],
+            ),
+          ],
+          if (vulnerability.details.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            DdText(
+              _clipDetails(vulnerability.details),
+              variant: DdTextVariant.mono,
+              color: AppColors.textSecondary,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Color _severityColor(NmapVulnerabilitySeverity severity) {
+    return switch (severity) {
+      NmapVulnerabilitySeverity.critical ||
+      NmapVulnerabilitySeverity.high => AppColors.danger,
+      NmapVulnerabilitySeverity.medium => AppColors.warning,
+      NmapVulnerabilitySeverity.low => AppColors.info,
+      NmapVulnerabilitySeverity.unknown => AppColors.textSecondary,
+    };
+  }
+
+  String _clipDetails(String details) {
+    final lines = details.split('\n');
+    if (lines.length > 12) {
+      return '${lines.take(12).join('\n')}\n…';
+    }
+    return details;
+  }
+}
+
+class _SuggestionTile extends StatelessWidget {
+  const _SuggestionTile({
+    required this.suggestion,
+    required this.target,
+    required this.onTap,
+  });
+
+  final NmapHostSuggestion suggestion;
+  final String target;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: '${suggestion.label} sobre $target',
+      child: Material(
+        color: AppColors.surfaceAlt,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            padding: const EdgeInsets.all(DdSpacing.sm),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: DdText(
+                        suggestion.label,
+                        variant: DdTextVariant.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const Icon(
+                      Icons.play_arrow,
+                      color: AppColors.primary,
+                      size: 18,
+                    ),
+                  ],
+                ),
+                DdText(
+                  suggestion.description,
+                  variant: DdTextVariant.caption,
+                  color: AppColors.textSecondary,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 2),
+                DdText(
+                  suggestion.commandFor(target),
+                  variant: DdTextVariant.mono,
+                  color: AppColors.primary,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

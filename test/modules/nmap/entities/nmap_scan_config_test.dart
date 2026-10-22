@@ -6,7 +6,7 @@ void main() {
   group('NmapScanConfig', () {
     test('has sensible defaults', () {
       const config = NmapScanConfig();
-      expect(config.targets, '192.168.54.123');
+      expect(config.targets, '192.168.54.0/24');
       expect(config.technique, NmapTechnique.defaultScan);
       expect(config.portPreset, NmapPortPreset.defaultPorts);
       expect(config.timing, NmapTiming.normal);

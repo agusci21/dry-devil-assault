@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:dry_devil/modules/nmap/entities/nmap_host.dart';
+import 'package:dry_devil/modules/nmap/entities/nmap_host_suggestion.dart';
+import 'package:dry_devil/modules/nmap/entities/nmap_scan_config.dart';
 
 void main() {
   const address = NmapAddress(
@@ -181,6 +183,257 @@ void main() {
     );
     expect(host.macAddress?.address, 'AA:BB');
     expect(host.macAddress?.vendor, 'Acme');
+  });
+
+  test('NmapOsFamily classifies common nmap strings', () {
+    final cases = <String, NmapOsFamily>{
+      'Android 13': NmapOsFamily.android,
+      'iPhone OS': NmapOsFamily.ios,
+      'iPad': NmapOsFamily.ios,
+      'Windows 10': NmapOsFamily.windows,
+      'macOS Ventura': NmapOsFamily.macos,
+      'Darwin 22': NmapOsFamily.macos,
+      'OS X': NmapOsFamily.macos,
+      'Apple': NmapOsFamily.macos,
+      'Linux 5.X': NmapOsFamily.linux,
+      'Ubuntu': NmapOsFamily.linux,
+      'Debian': NmapOsFamily.linux,
+      'Raspbian': NmapOsFamily.linux,
+      'CentOS': NmapOsFamily.linux,
+      'Fedora': NmapOsFamily.linux,
+      'Red Hat': NmapOsFamily.linux,
+      'OpenWrt': NmapOsFamily.linux,
+      'Printer': NmapOsFamily.printer,
+      'Print server': NmapOsFamily.printer,
+      'Router': NmapOsFamily.networkDevice,
+      'Switch': NmapOsFamily.networkDevice,
+      'Firewall': NmapOsFamily.networkDevice,
+      'Access point': NmapOsFamily.networkDevice,
+      'Network device': NmapOsFamily.networkDevice,
+      'Embedded': NmapOsFamily.embedded,
+      'Specialized': NmapOsFamily.embedded,
+      'VoIP': NmapOsFamily.embedded,
+      'Phone': NmapOsFamily.embedded,
+      'Camera': NmapOsFamily.embedded,
+      'Media device': NmapOsFamily.embedded,
+      'Unix': NmapOsFamily.unix,
+      'FreeBSD': NmapOsFamily.unix,
+      'Solaris': NmapOsFamily.unix,
+      'AIX': NmapOsFamily.unix,
+      'Unknown': NmapOsFamily.unknown,
+    };
+    for (final entry in cases.entries) {
+      expect(NmapOsFamily.detect([entry.key]), entry.value, reason: entry.key);
+    }
+    expect(NmapOsFamily.detect(const []), NmapOsFamily.unknown);
+    expect(NmapOsFamily.detect([null, 'Linux']), NmapOsFamily.linux);
+  });
+
+  test('NmapOsMatch and NmapHost derive version and family', () {
+    const noVersion = NmapOsClass(type: 'general purpose');
+    const withVersion = NmapOsClass(
+      osFamily: 'Linux',
+      osGen: '5.X',
+      vendor: 'Linux',
+    );
+    const lowMatch = NmapOsMatch(name: 'Linux 4.X', accuracy: 40);
+    const highMatch = NmapOsMatch(
+      name: 'Linux 5.X',
+      accuracy: 95,
+      classes: [noVersion, withVersion],
+    );
+    expect(highMatch.versionLabel, '5.X');
+    expect(lowMatch.versionLabel, isNull);
+
+    const host = NmapHost(
+      address: '10.0.0.1',
+      status: NmapHostStatus.up,
+      osMatches: [lowMatch, highMatch],
+    );
+    expect(host.bestOs, highMatch);
+    expect(host.osFamily, NmapOsFamily.linux);
+    expect(host.osVersionLabel, '5.X');
+
+    const fallback = NmapHost(
+      address: '10.0.0.2',
+      status: NmapHostStatus.up,
+      ports: [
+        NmapPort(
+          port: 80,
+          protocol: 'tcp',
+          state: 'open',
+          service: 'http',
+          osType: 'Linux',
+          deviceType: 'router',
+        ),
+      ],
+    );
+    expect(fallback.osFamily, NmapOsFamily.linux);
+    expect(fallback.osVersionLabel, 'Linux');
+
+    const unknown = NmapHost(
+      address: '10.0.0.3',
+      status: NmapHostStatus.unknown,
+    );
+    expect(unknown.osFamily, NmapOsFamily.unknown);
+    expect(unknown.osVersionLabel, isNull);
+  });
+
+  test('NmapHost extracts vulnerabilities and CVEs from NSE output', () {
+    const critical = NmapScript(
+      id: 'ssl-heartbleed',
+      output:
+          'State: VULNERABLE\n'
+          'Risk factor: Critical\n'
+          'Title: Heartbleed\n'
+          'IDs: CVE:CVE-2014-0160',
+    );
+    const high = NmapScript(
+      id: 'smb-vuln-ms17-010',
+      output:
+          'State: VULNERABLE\n'
+          'Risk factor: HIGH\n'
+          'IDs: CVE:CVE-2017-0143',
+    );
+    const medium = NmapScript(
+      id: 'http-vuln-medium',
+      output: 'State: LIKELY VULNERABLE\nRisk factor: Medium',
+    );
+    const low = NmapScript(
+      id: 'http-vuln-low',
+      output: 'State: VULNERABLE\nRisk factor: Low',
+    );
+    const vulners = NmapScript(
+      id: 'vulners',
+      output: 'CVE-2021-1234\nCVE-2020-5678\nCVE-2021-1234',
+    );
+    const notVulnerable = NmapScript(
+      id: 'http-vuln-old',
+      output: 'State: NOT VULNERABLE\nIDs: CVE:CVE-1999-0001',
+    );
+    const found = NmapScript(
+      id: 'rtsp-exploit',
+      output: 'Found: service is exploitable',
+    );
+    const empty = NmapScript(id: 'vuln-empty', output: '   ');
+
+    const port = NmapPort(
+      port: 443,
+      protocol: 'tcp',
+      state: 'open',
+      service: 'https',
+      scripts: [critical, notVulnerable],
+    );
+    const host = NmapHost(
+      address: '10.0.0.1',
+      status: NmapHostStatus.up,
+      scripts: [high, medium, low, vulners, found, empty],
+      ports: [port],
+    );
+
+    final vulnerabilities = host.vulnerabilities;
+    expect(vulnerabilities.map((item) => item.scriptId), [
+      'ssl-heartbleed',
+      'smb-vuln-ms17-010',
+      'http-vuln-medium',
+      'http-vuln-low',
+      'rtsp-exploit',
+      'vulners',
+    ]);
+    expect(vulnerabilities.first.severity, NmapVulnerabilitySeverity.critical);
+    expect(vulnerabilities[0].sourceLabel, '443/tcp');
+    expect(vulnerabilities[0].cves, ['CVE-2014-0160']);
+    expect(vulnerabilities[1].sourceLabel, 'Host');
+    expect(vulnerabilities[1].cves, ['CVE-2017-0143']);
+    expect(vulnerabilities[1].severity, NmapVulnerabilitySeverity.high);
+    expect(vulnerabilities[2].severity, NmapVulnerabilitySeverity.medium);
+    expect(vulnerabilities[3].severity, NmapVulnerabilitySeverity.low);
+    expect(vulnerabilities[4].severity, NmapVulnerabilitySeverity.unknown);
+    expect(vulnerabilities[5].title, 'CVEs detectados');
+    expect(vulnerabilities[5].cves, ['CVE-2020-5678', 'CVE-2021-1234']);
+    expect(host.cves, [
+      'CVE-2014-0160',
+      'CVE-2017-0143',
+      'CVE-2020-5678',
+      'CVE-2021-1234',
+    ]);
+    expect(host.hashCode, host.hashCode);
+  });
+
+  test('NmapVulnerability exposes its source and value equality', () {
+    const vulnerability = NmapVulnerability(
+      scriptId: 'vuln',
+      title: 'Title',
+      severity: NmapVulnerabilitySeverity.high,
+      cves: ['CVE-2024-0001'],
+      details: 'details',
+      port: 22,
+      protocol: 'tcp',
+    );
+    expect(vulnerability.sourceLabel, '22/tcp');
+    expect(
+      vulnerability,
+      const NmapVulnerability(
+        scriptId: 'vuln',
+        title: 'Title',
+        severity: NmapVulnerabilitySeverity.high,
+        cves: ['CVE-2024-0001'],
+        details: 'details',
+        port: 22,
+        protocol: 'tcp',
+      ),
+    );
+    expect(vulnerability.hashCode, vulnerability.hashCode);
+    expect(
+      const NmapVulnerability(
+        scriptId: 'vuln',
+        title: 'Title',
+        severity: NmapVulnerabilitySeverity.high,
+      ).sourceLabel,
+      'Host',
+    );
+    expect(NmapVulnerabilitySeverity.values.map((item) => item.label), [
+      'Crítica',
+      'Alta',
+      'Media',
+      'Baja',
+      'Sin clasificar',
+    ]);
+  });
+  test('NmapHostSuggestion builds a focused config and command', () {
+    for (final suggestion in NmapHostSuggestion.values) {
+      final config = suggestion.configFor('10.0.0.42');
+      expect(config.targets, '10.0.0.42');
+      expect(suggestion.description, isNotEmpty);
+      expect(
+        suggestion.commandFor('10.0.0.42'),
+        'nmap ${suggestion.flags.join(' ')} 10.0.0.42',
+      );
+    }
+
+    final services = NmapHostSuggestion.services.configFor('10.0.0.42');
+    expect(services.detectionFlags, contains(NmapDetectionFlag.serviceVersion));
+    expect(services.timing, NmapTiming.aggressive);
+
+    final deep = NmapHostSuggestion.deep.configFor('10.0.0.42');
+    expect(deep.portPreset, NmapPortPreset.all);
+    expect(deep.detectionFlags, contains(NmapDetectionFlag.versionAll));
+
+    final vulnerabilities = NmapHostSuggestion.vulnerabilities.configFor(
+      '10.0.0.42',
+    );
+    expect(vulnerabilities.scriptCategories, {NmapScriptCategory.vuln});
+
+    final discovery = NmapHostSuggestion.discovery.configFor('10.0.0.42');
+    expect(discovery.scriptCategories, {
+      NmapScriptCategory.discovery,
+      NmapScriptCategory.safe,
+    });
+
+    final udp = NmapHostSuggestion.udp.configFor('10.0.0.42');
+    expect(udp.technique, NmapTechnique.tcpSynUdp);
+    expect(udp.portPreset, NmapPortPreset.topPorts);
+    expect(udp.topPorts, '100');
   });
 
   test('NmapRunStats is a value object', () {

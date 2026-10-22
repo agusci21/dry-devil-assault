@@ -12,7 +12,7 @@ un panel **Opciones avanzadas** plegado al final del paso.
 
 | Campo | Ejemplo | Notas |
 |---|---|---|
-| Objetivo IP/CIDR | `192.168.54.123`, `192.168.54.0/24` | Selector de 4 octetos + máscara. Flechas: pulsación corta = 1; mantener acelera. Máscara `sin /` = host único |
+| Objetivo IP/CIDR | `192.168.1.0/24` (subred local), `192.168.54.0/24` (fallback) | Selector de 4 octetos + máscara. Flechas: pulsación corta = 1; mantener acelera. Máscara `sin /` = host único |
 
 > En la UI táctil actual **no** hay modo texto ni exclusión de objetivos: no se
 > puede introducir un hostname, un rango con guion ni varios objetivos. El

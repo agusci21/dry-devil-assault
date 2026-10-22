@@ -35,22 +35,34 @@ y su salida en vivo.
 6. Al terminar, el reporte XML de nmap se transforma en una **pantalla
    dedicada de resultados** tipo Zenmap, a pantalla completa dentro del área
    de contenido (sin la fila de estado ni las pestañas, para ganar altura):
-   - **Lista**: hosts activos con IP, hostname, SO y puertos abiertos. Cada
-     tarjeta es táctil y abre el detalle del host.
+   - **Lista**: hosts activos con el nombre de host como título y la IP como
+     subtítulo cuando nmap la conoce; icono de SO con nombre y versión; badge de
+     puertos abiertos y de vulnerabilidades. Cada tarjeta es táctil y abre el
+     detalle del host.
    - **Topología**: mapa radial con los hosts alrededor del dispositivo. Los
      hosts con traceroute se colocan en anillos según sus saltos. La navegación
      usa una brújula de botones (oeste, norte, sur, este y abrir); el mapa
      también selecciona el host más cercano al tocarlo.
-   - **Detalle**: resumen (estado, direcciones, MAC/fabricante, SO, uptime,
-     distancia, latencia), puertos con servicio/versión/CPE/scripts NSE,
-     coincidencias de SO, scripts de host y ruta (traceroute). La navegación
-     entre hosts es con `‹` / `›`; el contenido se desplaza con `DdScrollArea`.
+   - **Detalle**: resumen colapsable (estado, direcciones, MAC/fabricante,
+     icono/nombre/versión/probabilidad de SO, uptime, distancia, latencia),
+     panel desplegable de **Vulnerabilidades** con severidad y CVEs detectados
+     por NSE, puertos con servicio/versión/CPE/scripts NSE, coincidencias de
+     SO, scripts de host y ruta (traceroute). La navegación entre hosts es con
+     `‹` / `›`; el contenido se desplaza con `DdScrollArea`.
+   - **Repetir escaneo**: abre el asistente en el paso 1 con la IP del host ya
+     seleccionada. Bajo el mismo panel se ofrecen comandos sugeridos (servicios
+     y SO, escaneo profundo, vulnerabilidades, descubrimiento NSE y UDP) con su
+     comando exacto; al tocar uno se configura el asistente y se salta a
+     **Confirmar**.
    - En pantallas grandes (≥400x520 lógicos) la lista o el mapa se muestran
      junto al detalle del host seleccionado, en dos columnas.
-   - El botón de volver regresa a la consola; la pestaña **Resultados (N)** la
-     reabre.
+   - En el escaneo en vivo, los controles **volver a consola**, **lista** y
+     **topología** se acoplan al appbar (como las flechas de pasos), dejando la
+     pantalla de resultados sin una barra interna duplicada. En el historial se
+     mantiene la barra superior propia de la pantalla de resultados.
    - El resultado se guarda automáticamente en Hive y queda disponible en
-     **Historial**.
+     **Historial**. Desde el historial también se puede repetir el escaneo de
+     un host o aplicar una sugerencia.
 7. **Detener** termina el proceso. Al finalizar se muestra el código de salida,
    la duración y los botones **Editar** (vuelve a Confirmar) y **Nuevo**
    (reinicia el asistente).
@@ -65,8 +77,10 @@ pequeñas para ganar altura útil en la LCD.
 con `DdNumberSpinner` (IP) o `DdNumberStepper` (`−`/`+` con repetición
 acelerada). El resto de opciones son botones de selección o toggles.
 
-El objetivo inicial es `192.168.54.123` sin máscara. La IP/CIDR se compone como
-`a.b.c.d` o `a.b.c.d/n` y se pasa a nmap como un único argumento.
+El objetivo inicial es la subred local del dispositivo terminada en `.0/24`
+(por ejemplo `192.168.1.0/24`), calculada desde `ISystemInfoService`. Si no se
+puede leer la IP local, se conserva el fallback `192.168.54.0/24`. La IP/CIDR se
+compone como `a.b.c.d` o `a.b.c.d/n` y se pasa a nmap como un único argumento.
 
 ## Cadena de responsabilidades
 
@@ -88,9 +102,12 @@ flowchart TD
 ```
 
 - `NmapCubit` mantiene el paso actual, la configuración, la vista previa, el
-  estado de ejecución, las líneas de consola, el tiempo transcurrido y el
-  reporte parseado. Un `Timer.periodic` de 1 s actualiza `elapsed` mientras
-  nmap trabaja (el contador ya no se queda clavado en 1 s).
+  estado de ejecución, las líneas de consola, el tiempo transcurrido, la
+  pestaña de resultados y el reporte parseado. Un `Timer.periodic` de 1 s
+  actualiza `elapsed` mientras nmap trabaja (el contador ya no se queda clavado
+  en 1 s). Al inicializar o reiniciar, propone la subred local `/24`; las
+  acciones `rescanHost` y `applySuggestion` reutilizan el asistente para lanzar
+  un seguimiento sobre un host descubierto.
 - `NmapCommandBuilder` es una función pura de validación y construcción. No
   ejecuta nada.
 - `NmapService` traduce `Result` del repositorio a `Output` tipados.
@@ -100,7 +117,9 @@ flowchart TD
   4 MB y lo borra siempre (incluido el caso de error o cancelación).
 - `NmapReportParser` convierte el XML de nmap en `NmapScanReport`: hosts,
   direcciones, hostnames, puertos, servicios, CPE, scripts, SO, traceroute y
-  estadísticas. Es tolerante con elementos desconocidos.
+  estadísticas. Es tolerante con elementos desconocidos. Las vulnerabilidades
+  (`CVE-*`, `VULNERABLE`, `Risk factor`) se derivan de los scripts host/puerto
+  en `NmapHost.vulnerabilities`, sin persistir campos adicionales.
 - `NmapResultScreen` es la pantalla dedicada reutilizada por el escaneo en vivo
   y por el historial. `NmapTopologyLayout` calcula anillos y selección
   direccional; `NmapTopologyView` pinta el mapa y la brújula.

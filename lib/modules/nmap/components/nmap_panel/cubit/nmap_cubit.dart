@@ -3,9 +3,13 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:dry_devil/core/errors/app_error.dart';
+import 'package:dry_devil/modules/home/services/system_info/i_system_info_service.dart';
+import 'package:dry_devil/modules/home/services/system_info/input_output/get_system_info/get_system_info_input.dart';
+import 'package:dry_devil/modules/home/services/system_info/input_output/get_system_info/get_system_info_output.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_state.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_scan_config.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_host.dart';
+import 'package:dry_devil/modules/nmap/entities/nmap_ip_target.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_scan_record.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_session.dart';
 import 'package:dry_devil/modules/nmap/services/command_builder/i_nmap_command_builder.dart';
@@ -30,11 +34,13 @@ final class NmapCubit extends Cubit<NmapState> {
     required INmapCommandBuilder builder,
     required INmapReportParser reportParser,
     required INmapHistoryService historyService,
+    ISystemInfoService? systemInfoService,
     this.elapsedTick = const Duration(seconds: 1),
   }) : _service = service,
        _builder = builder,
        _reportParser = reportParser,
        _historyService = historyService,
+       _systemInfoService = systemInfoService,
        super(const NmapState.initial());
 
   /// Keeps the output bounded on the 512 MB target.
@@ -44,6 +50,7 @@ final class NmapCubit extends Cubit<NmapState> {
   final INmapCommandBuilder _builder;
   final INmapReportParser _reportParser;
   final INmapHistoryService _historyService;
+  final ISystemInfoService? _systemInfoService;
 
   /// How often the elapsed counter is refreshed while nmap is running.
   final Duration elapsedTick;
@@ -55,6 +62,10 @@ final class NmapCubit extends Cubit<NmapState> {
   bool _initialized = false;
   bool _starting = false;
   bool _cancelled = false;
+
+  /// Once the operator edits the target, the local subnet suggestion must not
+  /// overwrite it when the system snapshot arrives.
+  bool _targetTouched = false;
 
   /// Checks privileges once and builds the first preview.
   Future<void> initialize() async {
@@ -69,11 +80,13 @@ final class NmapCubit extends Cubit<NmapState> {
       CheckNmapPrivilegeFailed() => false,
     };
     emit(_rebuild(state.copyWith(isRoot: isRoot, privilegeKnown: true)));
+    await _refreshLocalTarget();
   }
 
   /// Applies a new configuration and rebuilds the preview.
   void updateConfig(NmapScanConfig config) {
     if (state.phase != NmapPhase.configuring) return;
+    if (config.targets != state.config.targets) _targetTouched = true;
     emit(_rebuild(state.copyWith(config: config)));
   }
 
@@ -122,6 +135,7 @@ final class NmapCubit extends Cubit<NmapState> {
             reportError: null,
             reportLoading: false,
             view: NmapResultView.console,
+            resultPane: NmapResultPane.list,
             historySaved: false,
             historyError: null,
           ),
@@ -213,11 +227,48 @@ final class NmapCubit extends Cubit<NmapState> {
   /// Resets the wizard for a brand-new scan.
   void newScan() {
     _stopAndCleanup();
+    _targetTouched = false;
     final base = const NmapState.initial().copyWith(
       isRoot: state.isRoot,
       privilegeKnown: state.privilegeKnown,
     );
     emit(_rebuild(base));
+    unawaited(_refreshLocalTarget());
+  }
+
+  /// Opens the wizard on the target step with [host]'s IP prefilled.
+  void rescanHost(NmapHost host) {
+    _stopAndCleanup();
+    _targetTouched = true;
+    final config = state.config.copyWith(targets: host.address);
+    final base = const NmapState.initial().copyWith(
+      config: config,
+      isRoot: state.isRoot,
+      privilegeKnown: state.privilegeKnown,
+    );
+    emit(_rebuild(base));
+  }
+
+  /// Applies a suggested follow-up scan and jumps to the confirmation step.
+  void applySuggestion(NmapScanConfig config) {
+    _stopAndCleanup();
+    _targetTouched = true;
+    final base = const NmapState.initial().copyWith(
+      config: config,
+      isRoot: state.isRoot,
+      privilegeKnown: state.privilegeKnown,
+      step: NmapStep.confirm,
+    );
+    emit(_rebuild(base));
+  }
+
+  /// Changes the active discoveries pane (list or topology).
+  void setResultPane(NmapResultPane pane) {
+    if (state.phase != NmapPhase.finished ||
+        state.view != NmapResultView.results) {
+      return;
+    }
+    emit(state.copyWith(resultPane: pane));
   }
 
   /// Shows the raw nmap console.
@@ -434,6 +485,29 @@ final class NmapCubit extends Cubit<NmapState> {
     _stderrSubscription?.cancel();
     _stdoutSubscription = null;
     _stderrSubscription = null;
+  }
+
+  /// Replaces the default target with the device's own `/24` subnet.
+  ///
+  /// Failures are non-fatal: the structured default is kept so the wizard stays
+  /// usable even when the system snapshot cannot be read.
+  Future<void> _refreshLocalTarget() async {
+    final service = _systemInfoService;
+    if (service == null || _targetTouched) return;
+    final output = await service.getSystemInfo(const GetSystemInfoInput());
+    if (isClosed || _targetTouched || state.phase != NmapPhase.configuring) {
+      return;
+    }
+    if (output is! GetSystemInfoSuccess) return;
+    final target = NmapIpTarget.localSubnet(output.info.ipAddresses);
+    if (target == null) return;
+    emit(
+      _rebuild(
+        state.copyWith(
+          config: state.config.copyWith(targets: target.formatted),
+        ),
+      ),
+    );
   }
 
   NmapState _rebuild(NmapState base) {

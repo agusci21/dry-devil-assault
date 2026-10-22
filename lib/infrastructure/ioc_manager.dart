@@ -84,6 +84,7 @@ abstract final class IoCManager {
           builder: i.resolve<INmapCommandBuilder>(),
           reportParser: i.resolve<INmapReportParser>(),
           historyService: i.resolve<INmapHistoryService>(),
+          systemInfoService: i.resolve<ISystemInfoService>(),
         ),
       )
       ..registerFactory<NmapHistoryCubit>(
