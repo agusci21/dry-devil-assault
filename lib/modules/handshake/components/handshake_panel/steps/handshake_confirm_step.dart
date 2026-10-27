@@ -41,7 +41,7 @@ final class HandshakeConfirmStep extends StatelessWidget {
         ],
         DdExpansionPanel(
           title: 'Comando a ejecutar',
-          subtitle: 'hcxdumptool ${state.toolInfo?.version.label ?? ''}',
+          subtitle: state.backend?.label,
           icon: Icons.terminal,
           initiallyExpanded: true,
           child: DdText(command.display, variant: DdTextVariant.mono),

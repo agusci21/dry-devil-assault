@@ -25,7 +25,7 @@ final class HandshakeService implements IHandshakeService {
   Future<CheckHandshakeEnvironmentOutput> checkEnvironment(
     CheckHandshakeEnvironmentInput input,
   ) async {
-    final tools = await _repository.detectTools();
+    final tools = await _repository.detectEnvironment();
     if (tools.isFailure) {
       return CheckHandshakeEnvironmentFailed(tools.errorOrNull!);
     }
@@ -56,7 +56,7 @@ final class HandshakeService implements IHandshakeService {
   ) async {
     final result = await _repository.startScan(
       StartHandshakeScanQuery(
-        version: input.version,
+        backend: input.backend,
         interfaceName: input.interfaceName,
       ),
     );
@@ -72,7 +72,7 @@ final class HandshakeService implements IHandshakeService {
   ) async {
     final result = await _repository.startCapture(
       StartHandshakeCaptureQuery(
-        version: input.version,
+        backend: input.backend,
         config: input.config,
         captureId: input.captureId,
       ),
@@ -89,8 +89,11 @@ final class HandshakeService implements IHandshakeService {
   ) async {
     final result = await _repository.finishCapture(
       FinishHandshakeCaptureQuery(
+        backend: input.backend,
+        interfaceName: input.interfaceName,
         pcapngPath: input.pcapngPath,
         hashPath: input.hashPath,
+        monitorInterface: input.monitorInterface,
         targetBssid: input.targetBssid,
       ),
     );

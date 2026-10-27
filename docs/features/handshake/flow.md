@@ -1,67 +1,114 @@
-# Feature: Captura de handshakes (hcxtools)
+# Feature: Captura de handshakes (3 backends)
 
 ## Objetivo
 
-Capturar handshakes WPA/WPA2 (EAPOL y PMKID) con `hcxdumptool` desde la pantalla
-táctil de 3,5" (480x320), convertirlos a `.22000` con `hcxpcapngtool` y guardar
-los metadatos en Hive. Es una feature de **auditoría autorizada**: solo debe
-usarse en redes propias o con permiso explícito.
+Capturar handshakes WPA/WPA2 (EAPOL y PMKID) desde la pantalla táctil de 3,5"
+(480x320) con uno de **tres backends seleccionables**, convertirlos a `.22000`
+con `hcxpcapngtool` y guardar los metadatos en Hive:
+
+- **HCX 6.x**: `hcxdumptool` 6 + `hcxpcapngtool`.
+- **HCX 7.x**: `hcxdumptool` 7+ + `hcxpcapngtool`.
+- **airmon**: `airmon-ng` + `airodump-ng` + `hcxpcapngtool`.
+
+El backend se elige en el paso **Adaptador**, solo se ofrecen los instalados y
+**no se persiste**: cada sesión arranca con el primero disponible. Si no hay
+ningún backend, el entorno falla con `no_capture_backend` y la app muestra el
+aviso para instalar herramientas. Es una feature de **auditoría autorizada**:
+solo debe usarse en redes propias o con permiso explícito.
 
 El módulo está pensado para la **Pi Zero 2 W (512 MB)** y para un adaptador USB
 con monitor mode + inyección de tramas. La WiFi interna Broadcom de la Pi no
 suele servir con el driver oficial; la UI permite elegir cualquier interfaz y
 avisa si no declara monitor mode.
 
-## Versiones soportadas
+## Backends soportados
 
-La CLI de hcxdumptool cambia entre generaciones. El servicio ejecuta
-`hcxdumptool -v` y `hcxpcapngtool -v` al arrancar y elige el dialecto:
+La detección se hace al arrancar el módulo:
 
-| Versión | Descubrimiento | Estado en vivo | Modo pasivo |
+- `hcxpcapngtool -v` es obligatorio para todos los backends; si falta, el
+  entorno falla con `hcxpcapngtool_not_found`.
+- **HCX** requiere `hcxdumptool -v` y una versión reconocida (6.x o 7.x). Si
+  `hcxdumptool` falta o la versión no se reconoce, no se ofrece ningún tile
+  HCX, pero airmon puede seguir funcionando.
+- **airmon** requiere `which airmon-ng`, `which airodump-ng` y el
+  `hcxpcapngtool` anterior.
+
+| Backend | Descubrimiento | Captura | Conversión |
 |---|---|---|---|
-| 7.x (prioritaria) | `--rcascan=active --rds=3 --rdt -F` | `--rds=4` | `--m2max=0 --associationmax=0 --disable_disassociation --proberesponsetx=0` |
-| 6.x (Raspberry Pi OS bookworm) | `--do_rcascan -s 4` | `--enable_status=65` | `--disable_deauthentication --disable_ap_attacks --disable_client_attacks` |
+| HCX 6.x (Raspberry Pi OS bookworm) | `hcxdumptool -i <iface> --do_rcascan -s 4` | `hcxdumptool -i <iface> -o <tmp>.pcapng --enable_status=65` | `hcxpcapngtool -o <id>.hc22000 <tmp>.pcapng` |
+| HCX 7.x (prioritaria) | `hcxdumptool -i <iface> --rcascan=active --rds=3 --rdt -F` | `hcxdumptool -i <iface> -w <tmp>.pcapng --rds=4 --rdt` | `hcxpcapngtool -o <id>.hc22000 <tmp>.pcapng` |
+| airmon | `iw dev <iface> scan` (modo gestionado) | `airmon-ng check kill` + `airmon-ng start <iface>` + `airodump-ng` | `hcxpcapngtool -o <id>.hc22000 <tmp>-01.cap` |
 
-Los procesos se lanzan como `stdbuf -oL -eL hcxdumptool …` para que la salida
-llegue línea a línea al parser. Sin `stdbuf`, la consola se queda congelada
-hasta que el proceso termina.
+Detalles de captura:
+
+- HCX 6.x añade `--disable_deauthentication --disable_ap_attacks
+  --disable_client_attacks` en modo pasivo; HCX 7.x usa
+  `--m2max=0 --associationmax=0 --disable_disassociation --proberesponsetx=0`.
+- airmon fija el objetivo con `--bssid <aa:bb:cc:dd:ee:ff> --channel <ch>`,
+  escribe con `--write <prefix> --output-format pcap --write-interval 1`. La
+  interfaz es la `…mon` creada por `airmon-ng start`. `airodump-ng` es pasivo y
+  no tiene `--deauth`; en modo activo el repositorio lanza en paralelo
+  `aireplay-ng --deauth 5 -a <bssid> <mon>` y lo detiene al terminar.
+- Los procesos hcx y airmon se lanzan como `stdbuf -oL -eL …` para que la salida
+  llegue línea a línea al parser. Sin `stdbuf`, la consola se queda congelada
+  hasta que el proceso termina.
+- Al detener una captura se envía **SIGINT** para que `hcxdumptool`/`airodump-ng`
+  cierren el volcado; si el proceso sigue vivo 5 s después, se escala a
+  SIGKILL. Cerrar el panel espera (con timeout) a que termine la conversión
+  para no perder un handshake ya capturado.
 
 ## Flujo de usuario
 
 1. En el panel lateral se elige **Captura de handshakes**. Se monta
    `HandshakePanel` y se cierra el panel.
-2. **Adaptador**: el componente comprueba herramientas, versión y root, y lista
-   las interfaces con `iw dev` + `iw list` (marca las que soportan monitor
-   mode). El operador elige una y pulsa **Buscar redes**.
-3. **Red objetivo**: `rcascan` busca APs durante 20 s (se puede detener antes).
-   Antes de arrancar, el repositorio desconecta la interfaz de NetworkManager y
-   **detiene NetworkManager y wpa_supplicant** (`nmcli …` + `systemctl stop`,
-   best-effort) para que no la reclamen durante la búsqueda/captura. La lista
-   se actualiza en vivo mientras se detectan redes. Las que no aparecían en
+2. **Adaptador**: el componente comprueba herramientas, backends disponibles y
+   root, y lista las interfaces con `iw dev` + `iw list` (marca las que soportan
+   monitor mode). El panel **Herramientas** muestra el resumen de herramientas,
+   sus versiones y un `HandshakeOptionTile` por backend instalado; al tocar uno
+   se fija para la sesión (detiene la búsqueda y limpia APs y objetivo). El
+   operador elige interfaz y backend, y pulsa **Buscar redes**.
+3. **Red objetivo**:
+   - Con **HCX**, `rcascan` busca APs durante 20 s (se puede detener antes).
+     Antes de arrancar, el repositorio desconecta la interfaz de NetworkManager
+     y **detiene NetworkManager y wpa_supplicant** (`nmcli …` + `systemctl
+     stop`, best-effort) para que no la reclamen durante la búsqueda/captura.
+   - Con **airmon**, la búsqueda es `iw dev <iface> scan` en modo gestionado:
+     no cambia a monitor, no detiene NetworkManager y devuelve los APs ya
+     parseados al terminar.
+   La lista se actualiza con los APs detectados. Las que no aparecían en
    búsquedas anteriores se marcan como **NUEVA** y se agrupan en una card
    «Redes nuevas» (a la derecha en pantallas anchas, debajo en la LCD). El
-   operador elige una red; la captura queda fijada a su frecuencia.
+   operador elige una red; la captura queda fijada a su BSSID/canal.
 4. **Opciones**:
    - **Modo pasivo** (por defecto): no asocia, no desautentica y no responde a
-     clientes. Se puede desactivar para usar el modo activo.
+     clientes. Se puede desactivar para usar el modo activo: HCX lo hace con
+     sus propias opciones y airmon lanza `aireplay-ng --deauth 5` junto a
+     `airodump-ng`.
    - **Detener al primer handshake** (desactivado por defecto): si se activa,
      al parsear un handshake completo o un PMKID el cubit detiene el proceso y
      convierte; el resultado se marca como «Handshake detectado», no como
      cancelado.
    - **Duración máxima**: 0 = sin límite; 1–120 min. El cubit la aplica con su
-     propio temporizador, independiente de la versión de hcxdumptool.
-5. **Confirmar**: muestra el comando exacto y el resumen. **Iniciar captura**
-   arranca el proceso.
+     propio temporizador, independiente del backend.
+5. **Confirmar**: muestra el backend elegido, el comando exacto y el resumen.
+   **Iniciar captura** arranca el proceso.
 6. **Consola en vivo**: **no hay una segunda appbar**. La única cabecera es la
    del shell, que muestra `Capturando · <red> · <tiempo>`; el tiempo se
    actualiza cada segundo. El contenido empieza directamente por los cuatro
    diales (APs, clientes, EAPOL, PMKID) y la lista de eventos legibles. **Detener
    captura** está en el speed-dial, junto a Reconectar WiFi, Historial y Apagar.
 7. Al terminar (proceso, stop o límite):
-   - `hcxpcapngtool -o <id>.hc22000 <id>.pcapng` convierte el volcado.
+   - **HCX**: `hcxpcapngtool -o <id>.hc22000 <id>.pcapng` convierte el volcado
+     y el `.pcapng` temporal se borra.
+   - **airmon**: se detiene la interfaz monitor (`airmon-ng stop`, con
+     `iw dev <mon> del` como respaldo), se restaura NetworkManager,
+     `wpa_supplicant` y `avahi-daemon`, y se convierte el `.cap` generado por
+     `airodump-ng` (`<prefix>-01.cap`) con `hcxpcapngtool`. El `.cap` temporal
+     se borra; los auxiliares de `airodump-ng` (`*.csv`, `*.kismet.netxml`)
+     quedan ignorados en `tmp/` y el `.hc22000` se conserva.
    - Los hashes se filtran por el BSSID objetivo (si lo hay) y se reescribe el
      `.22000` para que no contenga redes ajenas.
-   - El pcapng temporal se **borra**; el `.22000` se conserva.
+   - Si no hubo hashes, se borra el `.22000`; si los hubo, se conserva.
    - Se guarda un documento en la caja Hive `handshake_captures`.
    - Si hubo hashes, la app navega automáticamente a la pantalla **Hashcat**
      (placeholder de la siguiente fase) con la captura, la ruta del `.22000` y
@@ -81,26 +128,39 @@ hasta que el proceso termina.
 ```mermaid
 flowchart TD
   Panel[HandshakePanel<br/>componente] -->|BlocBuilder| Cubit[HandshakeCubit]
-  Cubit -->|resolve versión| Builder[HcxCommandBuilderV6/V7]
+  Cubit -->|selectBackend| Resolver[CaptureCommandBuilderResolver]
+  Resolver -->|hcx6| B6[HcxCommandBuilderV6]
+  Resolver -->|hcx7| B7[HcxCommandBuilderV7]
+  Resolver -->|airmon| BA[AirMonCommandBuilder]
   Cubit -->|checkEnvironment / listInterfaces| Service[HandshakeService]
   Cubit -->|scanAccessPoints / startCapture / finishCapture| Service
-  Cubit -->|parse líneas| Parser[HandshakeParser]
+  Cubit -->|parseCaptureLine / parseAirmonCaptureLine| Parser[HandshakeParser]
   Cubit -->|save record| History[HandshakeHistoryService]
-  Service -->|detectTools / start / finish| Repo[HandshakeRepository]
-  Repo -->|run iw / stdbuf + hcxdumptool| Runner[IProcessRunner]
+  Service -->|detectEnvironment / start / finish| Repo[HandshakeRepository]
+  Repo -->|rama hcx: stdbuf + hcxdumptool| Runner[IProcessRunner]
+  Repo -->|rama airmon: airmon-ng + airodump-ng + iw scan| Runner
   Repo -->|hcxpcapngtool| Runner
-  Repo -->|pcapng + .22000| Files[HcxCaptureFiles]
+  Repo -->|parseIwScan| Parser
+  Repo -->|pcapng/.cap temporal + .hc22000| Files[HcxCaptureFiles]
   History -->|save/load| HistoryRepo[HandshakeHistoryRepository]
   HistoryRepo -->|HiveBox handshake_captures| Hive[(Hive)]
   Panel -->|Historial| HistoryPanel[HistoryPanel<br/>selector]
 ```
 
-- El **builder** es puro y tiene una implementación por generación.
-- El **parser** es puro: convierte rcascan, eventos v6/v7, versiones, interfaces
-  y líneas `WPA*01/02` en entidades. También filtra hashes por BSSID.
-- El **repositorio** es el único que toca procesos y archivos.
-- El **cubit** mantiene el asistente, los eventos (máx. 200), los contadores,
-  el temporizador y la persistencia; nunca ejecuta `dart:io`.
+- El **resolver** traduce el `HandshakeBackend` elegido a su builder; devuelve
+  `null` si no hay backend. Los builders son puros: `buildScan` y
+  `buildCapture`, con argumentos distintos por backend.
+- El **parser** es puro: convierte rcascan, eventos v6/v7, `parseIwScan`
+  (bloques `BSS`/`freq`/`signal`/`SSID`/`RSN`), líneas de `airodump-ng`
+  (`WPA handshake:`), versiones, interfaces y líneas `WPA*01/02` en entidades.
+  También filtra hashes por BSSID.
+- El **repositorio** es el único que toca procesos y archivos, con ramas
+  explícitas: hcx en `startScan`/`startCapture` (más `_convertCapture`) y
+  airmon (`_startAirmonScan`, `_startAirmonCapture`, `_finishAirmonCapture`).
+  La detección devuelve `HandshakeToolInfo` con `availableBackends`.
+- El **cubit** mantiene el asistente, el backend de sesión, los eventos (máx.
+  200), los contadores, el temporizador y la persistencia; nunca ejecuta
+  `dart:io`.
 
 ## Estados
 
@@ -120,18 +180,25 @@ stateDiagram-v2
 - `Finishing` muestra «Procesando hashes…» mientras corre `hcxpcapngtool`.
 - `Finished` abre el resumen; el speed-dial permite volver a los eventos,
   abrir el historial, editar o crear una captura nueva.
+- Cambiar de backend en **Adaptador** detiene cualquier búsqueda y limpia APs,
+  objetivo y errores de escaneo.
 
 ## Errores
 
 | Falla | `AppError` | UI |
 |---|---|---|
-| Falta `hcxdumptool` | `CouldNotExecute('hcxdumptool_not_found')` | `DdAlert` + reintentar entorno |
 | Falta `hcxpcapngtool` | `CouldNotExecute('hcxpcapngtool_not_found')` | `DdAlert` + reintentar entorno |
-| Versión no reconocida | `CouldNotExecute('hcx_version_unrecognized')` | `DdAlert` |
+| Ningún backend instalado | `CouldNotExecute('no_capture_backend')` | `DdAlert` + reintentar entorno |
+| `hcxdumptool` ausente o versión no reconocida | Sin error si hay airmon (el tile HCX no se muestra); si no, `no_capture_backend` | — |
 | Sin `iw` / interfaces | `CouldNotExecute('wireless_interfaces_failed')` | `DdAlert` + actualizar adaptadores |
 | Fallo al lanzar rcascan | `CouldNotExecute('hcx_scan_start_failed')` | `DdAlert` en el paso 2 |
-| Fallo al lanzar captura | `CouldNotExecute('hcx_capture_start_failed')` | evento de error + Editar/Nuevo |
-| Fallo de conversión | `CouldNotExecute('hcx_conversion_failed')` | `DdAlert`; la sesión se guarda con error |
+| Fallo al lanzar captura hcx | `CouldNotExecute('hcx_capture_start_failed')` | evento de error + Editar/Nuevo |
+| Fallo de conversión hcx | `CouldNotExecute('hcx_conversion_failed')` | `DdAlert`; la sesión se guarda con error |
+| Fallo de `iw … scan` (airmon) | `CouldNotExecute('airmon_scan_failed')` | `DdAlert` en el paso 2 |
+| Fallo de `airmon-ng start` (airmon) | `CouldNotExecute('airmon_capture_start_failed')` | evento de error + Editar/Nuevo |
+| Fallo de conversión airmon | `CouldNotExecute('airmon_conversion_failed')` | `DdAlert`; la sesión se guarda con error |
+| Fallo al preparar la salida | `CouldNotExecute('hcx_output_prepare_failed')` | `DdAlert` |
+| Fallo al comprobar el entorno | `CouldNotExecute('hcx_environment_failed')` | `DdAlert` + reintentar entorno |
 | Fallo al guardar Hive | `CouldNotExecute('handshake_history_save_failed')` | `DdAlert` + badge sin nube |
 | No se puede leer el modo | `CouldNotExecute('interface_mode_unknown')` | `DdAlert` en el asistente |
 | No se puede volver a managed | `CouldNotExecute('interface_restore_failed')` | `DdAlert` en el asistente |
@@ -140,7 +207,10 @@ stateDiagram-v2
 ## Rendimiento y límites
 
 - Máximo 200 eventos en memoria y 100 APs en la lista; el resto se descarta.
-- El pcapng vive en un directorio temporal de la app y se borra al convertir.
+- El volcado temporal vive en un directorio temporal de la app y se borra al
+  convertir: `tmp/<id>.pcapng` para HCX y `tmp/<id>-01.cap` para airmon.
+  `airodump-ng` deja además auxiliares (`*.csv`, `*.kismet.netxml`) que la app
+  ignora y no forman parte del modelo.
 - Solo se conserva el `.22000` (texto pequeño) y el documento Hive.
 - La conversión lee el `.22000` completo; es un archivo de texto acotado por la
   duración de la captura.
@@ -149,14 +219,20 @@ stateDiagram-v2
 
 ## Dependencias binarias
 
-- `hcxtools` (conversión: `hcxpcapngtool`, `hcxhashtool`, etc.) y
-  `hcxdumptool` (captura; en Debian son paquetes separados). Se recomienda 7.x
-  compilado desde upstream; 6.x funciona con el builder v6.
-- `iw` para listar interfaces y capacidades.
+- `hcxtools` (`hcxpcapngtool`): **obligatorio** para los tres backends; realiza
+  toda conversión a `.22000`.
+- `hcxdumptool` 6.x o 7.x (paquete separado de hcxtools): necesario solo para
+  los backends HCX. Se recomienda 7.x compilado desde upstream; 6.x funciona
+  con el builder v6. Si falta y airmon está instalado, la app sigue operativa.
+- `aircrack-ng` (aporta `airmon-ng` y `airodump-ng`): necesario para el backend
+  airmon. La app los localiza con `which`.
+- `iw` para listar interfaces y capacidades, para `iw dev <iface> scan` y para
+  verificar/eliminar la interfaz monitor.
 - `nmcli` (NetworkManager, best-effort) para liberar la interfaz antes de
-  rcascan/captura y reconectarla después. Si no existe, la app no falla.
+  rcascan/captura hcx y de la captura airmon, y reconectarla después. Si no
+  existe, la app no falla.
 - `systemctl` (systemd) para detener NetworkManager/wpa_supplicant mientras el
-  módulo usa el adaptador y volver a arrancarlo al reconectar. También
-  best-effort.
+  módulo usa el adaptador y volver a arrancar NetworkManager, wpa_supplicant y
+  **`avahi-daemon`** al restaurar (mDNS). También best-effort.
 - `coreutils` (`stdbuf`) para el buffering por línea.
 - `id` (coreutils) para comprobar root.

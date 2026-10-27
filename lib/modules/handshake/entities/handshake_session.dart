@@ -1,6 +1,9 @@
 import 'package:equatable/equatable.dart';
 
-/// A running hcxdumptool capture.
+import 'package:dry_devil/modules/handshake/entities/wifi_access_point.dart';
+import 'package:dry_devil/modules/handshake/entities/wireless_interface.dart';
+
+/// A running hcxdumptool/airodump-ng capture.
 final class HandshakeSession {
   const HandshakeSession({
     required this.pcapngPath,
@@ -9,6 +12,7 @@ final class HandshakeSession {
     required this.stderrLines,
     required this.exitCode,
     required this.stop,
+    this.monitorInterface,
   });
 
   final String pcapngPath;
@@ -17,21 +21,35 @@ final class HandshakeSession {
   final Stream<String> stderrLines;
   final Future<int> exitCode;
   final void Function() stop;
+
+  /// Monitor interface created by `airmon-ng`, or `null` for hcx backends.
+  final String? monitorInterface;
 }
 
-/// A running rcascan discovery process.
+/// A running discovery phase.
+///
+/// hcx backends stream `rcascan` output; the airmon backend runs
+/// `iw dev <iface> scan` to completion and returns the parsed APs.
 final class HandshakeScanSession {
   const HandshakeScanSession({
     required this.stdoutLines,
     required this.stderrLines,
     required this.exitCode,
     required this.stop,
+    this.accessPoints = const [],
+    this.mode = WirelessInterfaceMode.monitor,
   });
 
   final Stream<String> stdoutLines;
   final Stream<String> stderrLines;
   final Future<int> exitCode;
   final void Function() stop;
+
+  /// Access points parsed eagerly, before the streams are listened to.
+  final List<WifiAccessPoint> accessPoints;
+
+  /// Interface mode reported by the discovery phase.
+  final WirelessInterfaceMode mode;
 }
 
 /// Result of converting a pcapng dump to a `.22000` hash file.

@@ -1,11 +1,11 @@
-import 'package:dry_devil/modules/handshake/entities/hcx_version.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_backend.dart';
 
 final class ScanAccessPointsInput {
   const ScanAccessPointsInput({
-    required this.version,
+    required this.backend,
     required this.interfaceName,
   });
 
-  final HcxVersion version;
+  final HandshakeBackend backend;
   final String interfaceName;
 }

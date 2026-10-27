@@ -47,6 +47,9 @@ final class FakeProcessHandle implements IProcessHandle {
   Future<int> get exitCode => exitCompleter.future;
 
   @override
+  void interrupt() => kill();
+
+  @override
   void kill() => killCalls++;
 
   void emitStdout(String line) => stdoutController.add(line);

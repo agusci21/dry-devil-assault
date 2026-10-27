@@ -4,9 +4,11 @@ import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/core/result/result.dart';
 import 'package:dry_devil/integrations/hcx_output/i_hcx_capture_files.dart';
 import 'package:dry_devil/integrations/process/i_process_runner.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_backend.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_config.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_record.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_session.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_tool_info.dart';
 import 'package:dry_devil/modules/handshake/entities/hcx_command.dart';
 import 'package:dry_devil/modules/handshake/entities/hcx_version.dart';
 import 'package:dry_devil/modules/handshake/entities/wifi_access_point.dart';
@@ -35,11 +37,69 @@ import 'package:dry_devil/modules/handshake/services/handshake_history/input_out
 import 'package:dry_devil/modules/handshake/services/handshake_history/input_output/save_capture/save_capture_input.dart';
 import 'package:dry_devil/modules/handshake/services/handshake_history/input_output/save_capture/save_capture_output.dart';
 
-const HcxToolInfo defaultToolInfo = HcxToolInfo(
+const HcxToolInfo hcx6ToolInfo = HcxToolInfo(
+  version: HcxVersion.v6,
+  dumpToolVersion: 'hcxdumptool 6.2.7',
+  convertToolVersion: 'hcxpcapngtool 6.2.7',
+);
+
+const HcxToolInfo hcx7ToolInfo = HcxToolInfo(
   version: HcxVersion.v7,
   dumpToolVersion: 'hcxdumptool 7.0.1',
   convertToolVersion: 'hcxpcapngtool 7.0.1',
 );
+
+/// HCX 6.x only (no airmon-ng/airodump-ng).
+const HandshakeToolInfo hcx6OnlyToolInfo = HandshakeToolInfo(
+  hcx: hcx6ToolInfo,
+  convertToolVersion: 'hcxpcapngtool 6.2.7',
+  airmonAvailable: false,
+  airodumpAvailable: false,
+  availableBackends: [HandshakeBackend.hcx6],
+);
+
+/// HCX 7.x only (no airmon-ng/airodump-ng).
+const HandshakeToolInfo hcxOnlyToolInfo = HandshakeToolInfo(
+  hcx: hcx7ToolInfo,
+  convertToolVersion: 'hcxpcapngtool 7.0.1',
+  airmonAvailable: false,
+  airodumpAvailable: false,
+  availableBackends: [HandshakeBackend.hcx7],
+);
+
+/// airmon-ng + airodump-ng only (no hcxdumptool).
+const HandshakeToolInfo airOnlyToolInfo = HandshakeToolInfo(
+  convertToolVersion: 'hcxpcapngtool 7.0.1',
+  airmonAvailable: true,
+  airodumpAvailable: true,
+  availableBackends: [HandshakeBackend.airmon],
+);
+
+/// Both HCX 7.x and airmon installed; hcx is preferred.
+const HandshakeToolInfo defaultToolInfo = HandshakeToolInfo(
+  hcx: hcx7ToolInfo,
+  convertToolVersion: 'hcxpcapngtool 7.0.1',
+  airmonAvailable: true,
+  airodumpAvailable: true,
+  availableBackends: [HandshakeBackend.hcx7, HandshakeBackend.airmon],
+);
+
+/// No capture backend available.
+const HandshakeToolInfo noneToolInfo = HandshakeToolInfo(
+  convertToolVersion: 'hcxpcapngtool 7.0.1',
+  airmonAvailable: false,
+  airodumpAvailable: false,
+  availableBackends: [],
+);
+
+const HandshakeBackend defaultBackend = HandshakeBackend.hcx7;
+
+/// All backends, in the same order as the enum.
+const List<HandshakeBackend> allBackends = [
+  HandshakeBackend.hcx6,
+  HandshakeBackend.hcx7,
+  HandshakeBackend.airmon,
+];
 
 const WirelessInterface defaultInterface = WirelessInterface(
   name: 'wlan1',
@@ -115,8 +175,7 @@ final class FakeHandshakeService implements IHandshakeService {
     startCalls++;
     lastStartInput = input;
     if (captureCompleter != null) return captureCompleter!.future;
-    return captureOutput ??
-        const StartHandshakeCaptureFailed(GenericError());
+    return captureOutput ?? const StartHandshakeCaptureFailed(GenericError());
   }
 
   @override
@@ -140,10 +199,8 @@ final class FakeHandshakeService implements IHandshakeService {
 }
 
 final class FakeHandshakeHistoryService implements IHandshakeHistoryService {
-  SaveHandshakeCaptureOutput saveOutput =
-      const SaveHandshakeCaptureSuccess();
-  GetHandshakeHistoryOutput loadOutput =
-      const GetHandshakeHistorySuccess([]);
+  SaveHandshakeCaptureOutput saveOutput = const SaveHandshakeCaptureSuccess();
+  GetHandshakeHistoryOutput loadOutput = const GetHandshakeHistorySuccess([]);
 
   int saveCalls = 0;
   int loadCalls = 0;
@@ -166,14 +223,16 @@ final class FakeHandshakeHistoryService implements IHandshakeHistoryService {
 }
 
 final class FakeHandshakeRepository implements IHandshakeRepository {
-  Result<HcxToolInfo> toolsResult = const Success(defaultToolInfo);
+  Result<HandshakeToolInfo> environmentResult = const Success(defaultToolInfo);
   Result<bool> rootResult = const Success(true);
-  Result<List<WirelessInterface>> interfacesResult =
-      const Success([defaultInterface]);
+  Result<List<WirelessInterface>> interfacesResult = const Success([
+    defaultInterface,
+  ]);
   Result<HandshakeScanSession>? scanResult;
   Result<HandshakeSession>? captureResult;
-  Result<HandshakeConversion> conversionResult =
-      const Success(HandshakeConversion.empty());
+  Result<HandshakeConversion> conversionResult = const Success(
+    HandshakeConversion.empty(),
+  );
   Result<InterfaceRestoreResult> restoreResult = const Success(
     InterfaceRestoreResult(wasMonitor: true),
   );
@@ -192,9 +251,9 @@ final class FakeHandshakeRepository implements IHandshakeRepository {
   RestoreManagedInterfaceQuery? lastRestoreQuery;
 
   @override
-  Future<Result<HcxToolInfo>> detectTools() async {
+  Future<Result<HandshakeToolInfo>> detectEnvironment() async {
     detectCalls++;
-    return toolsResult;
+    return environmentResult;
   }
 
   @override
@@ -288,8 +347,7 @@ final class FakeHcxCaptureFiles implements IHcxCaptureFiles {
   Future<bool> exists(String path) async => files.containsKey(path);
 
   @override
-  Future<List<String>> readLines(String path) async =>
-      files[path] ?? const [];
+  Future<List<String>> readLines(String path) async => files[path] ?? const [];
 
   @override
   Future<void> writeLines(String path, List<String> lines) async {
@@ -304,22 +362,54 @@ final class FakeHcxCaptureFiles implements IHcxCaptureFiles {
   }
 }
 
+/// One `run`/`start` invocation recorded by [QueuedProcessRunner].
+final class ProcessInvocation {
+  const ProcessInvocation({
+    required this.executable,
+    required this.arguments,
+    required this.started,
+  });
+
+  final String executable;
+  final List<String> arguments;
+  final bool started;
+
+  @override
+  String toString() =>
+      '${started ? 'start' : 'run'} $executable ${arguments.join(' ')}';
+}
+
 final class QueuedProcessRunner implements IProcessRunner {
   final List<CommandResult> runResults = [];
   final List<IProcessHandle> startHandles = [];
+  final List<ProcessInvocation> invocations = [];
   Object? runError;
   Object? startError;
+  final List<Object?> startErrors = [];
   final Set<String> throwingExecutables = <String>{};
   int runCalls = 0;
   int startCalls = 0;
   String? lastExecutable;
   List<String>? lastArguments;
 
+  /// Invocations of [executable], in call order.
+  List<ProcessInvocation> called(String executable) => [
+    for (final invocation in invocations)
+      if (invocation.executable == executable) invocation,
+  ];
+
   @override
   Future<CommandResult> run(String executable, List<String> arguments) async {
     runCalls++;
     lastExecutable = executable;
     lastArguments = arguments;
+    invocations.add(
+      ProcessInvocation(
+        executable: executable,
+        arguments: List<String>.from(arguments),
+        started: false,
+      ),
+    );
     if (runError != null) throw runError!;
     if (throwingExecutables.contains(executable)) {
       throw StateError('missing $executable');
@@ -338,7 +428,18 @@ final class QueuedProcessRunner implements IProcessRunner {
     startCalls++;
     lastExecutable = executable;
     lastArguments = arguments;
+    invocations.add(
+      ProcessInvocation(
+        executable: executable,
+        arguments: List<String>.from(arguments),
+        started: true,
+      ),
+    );
     if (startError != null) throw startError!;
+    if (startErrors.isNotEmpty) {
+      final error = startErrors.removeAt(0);
+      if (error != null) throw error;
+    }
     if (startHandles.isEmpty) return FakeProcessHandle();
     return startHandles.removeAt(0);
   }
@@ -362,6 +463,9 @@ final class FakeProcessHandle implements IProcessHandle {
   Future<int> get exitCode => exitCompleter.future;
 
   @override
+  void interrupt() => kill();
+
+  @override
   void kill() => killCalls++;
 
   void emitStdout(String line) => stdoutController.add(line);
@@ -375,18 +479,24 @@ final class FakeProcessHandle implements IProcessHandle {
   }
 }
 
-HandshakeScanSession scanSessionFrom(FakeProcessHandle handle) =>
-    HandshakeScanSession(
-      stdoutLines: handle.stdoutLines,
-      stderrLines: handle.stderrLines,
-      exitCode: handle.exitCode,
-      stop: handle.kill,
-    );
+HandshakeScanSession scanSessionFrom(
+  FakeProcessHandle handle, {
+  List<WifiAccessPoint> accessPoints = const [],
+  WirelessInterfaceMode mode = WirelessInterfaceMode.monitor,
+}) => HandshakeScanSession(
+  stdoutLines: handle.stdoutLines,
+  stderrLines: handle.stderrLines,
+  exitCode: handle.exitCode,
+  stop: handle.kill,
+  accessPoints: accessPoints,
+  mode: mode,
+);
 
 HandshakeSession captureSessionFrom(
   FakeProcessHandle handle, {
   String pcapngPath = '/tmp/capture.pcapng',
   String hashPath = '/tmp/capture.hc22000',
+  String? monitorInterface,
 }) => HandshakeSession(
   pcapngPath: pcapngPath,
   hashPath: hashPath,
@@ -394,6 +504,7 @@ HandshakeSession captureSessionFrom(
   stderrLines: handle.stderrLines,
   exitCode: handle.exitCode,
   stop: handle.kill,
+  monitorInterface: monitorInterface,
 );
 
 HandshakeConfig targetedConfig({

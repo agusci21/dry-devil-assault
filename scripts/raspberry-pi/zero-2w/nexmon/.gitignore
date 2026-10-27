@@ -1,0 +1,4 @@
+# Los .deb de terceros no se versionan (driver GPL y firmware non-free).
+# Se descargan con fetch-deps.sh y se verifican por SHA256.
+/vendor/*.deb
+/vendor/*.deb.part

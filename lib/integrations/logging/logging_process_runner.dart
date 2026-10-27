@@ -101,10 +101,7 @@ final class LoggingProcessRunner implements IProcessRunner {
     }
   }
 
-  Map<String, Object?> _commandData(
-    String executable,
-    List<String> arguments,
-  ) {
+  Map<String, Object?> _commandData(String executable, List<String> arguments) {
     return <String, Object?>{
       'executable': executable,
       'args': LogRedactor.redactArguments(arguments),
@@ -179,12 +176,18 @@ final class _LoggingProcessHandle implements IProcessHandle {
   });
 
   @override
-  void kill() {
+  void interrupt() {
     _logger.warning(
       'process.stop',
-      'Deteniendo $_executable.',
+      'Interrumpiendo $_executable.',
       data: _data,
     );
+    _inner.interrupt();
+  }
+
+  @override
+  void kill() {
+    _logger.warning('process.stop', 'Deteniendo $_executable.', data: _data);
     _inner.kill();
   }
 }

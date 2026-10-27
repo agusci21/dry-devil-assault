@@ -71,8 +71,23 @@ final class _DartProcessHandle implements IProcessHandle {
       .transform(utf8.decoder)
       .transform(const LineSplitter());
 
+  bool _finished = false;
+
   @override
-  Future<int> get exitCode => _process.exitCode;
+  late final Future<int> exitCode = _process.exitCode.then((code) {
+    _finished = true;
+    return code;
+  });
+
+  @override
+  void interrupt() {
+    _process.kill(ProcessSignal.sigint);
+    // Some aircrack-ng builds keep running after SIGTERM; SIGINT normally
+    // finalizes the pcap, and this fallback guarantees the app never hangs.
+    Future<void>.delayed(const Duration(seconds: 5), () {
+      if (!_finished) _process.kill(ProcessSignal.sigkill);
+    });
+  }
 
   @override
   void kill() => _process.kill();

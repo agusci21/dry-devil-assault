@@ -151,10 +151,15 @@ dispositivo:
 sudo apt-get install -y nmap hcxtools hcxdumptool aircrack-ng iw
 ```
 
-La captura de handshakes usa además `stdbuf` (paquete `coreutils`, ya presente
-en Raspberry Pi OS) para recibir la salida de hcxdumptool línea a línea. Se
-recomienda compilar hcxdumptool/hcxpcapngtool 7.x desde upstream; la app detecta
-la versión en runtime y también soporta el 6.x de los repositorios.
+La captura de handshakes ofrece tres backends: **HCX 6.x** y **HCX 7.x**
+(`hcxdumptool` + `hcxpcapngtool`) y **airmon** (`airmon-ng` + `airodump-ng` +
+`hcxpcapngtool`). `hcxpcapngtool` (paquete `hcxtools`) es obligatorio para los
+tres; `airmon-ng` y `airodump-ng` vienen en `aircrack-ng`. La app detecta los
+backends instalados y solo muestra esos. Usa además `stdbuf` (paquete
+`coreutils`, ya presente en Raspberry Pi OS) para recibir la salida de
+`hcxdumptool`/`airodump-ng` línea a línea. Se recomienda compilar
+hcxdumptool/hcxpcapngtool 7.x desde upstream; la app detecta la versión en
+runtime y también soporta el 6.x de los repositorios.
 
 La tarjeta **Software requerido** del Home detecta Nmap, Hashcat,
 hcxdumptool, hcxpcapngtool e `iw`, muestra sus versiones y ofrece
@@ -166,11 +171,12 @@ manual de esta sección.
 
 Si usas NetworkManager, instala `nmcli` (paquete `network-manager`). La app
 detiene NetworkManager y wpa_supplicant mientras usa el adaptador
-(`systemctl stop`), los vuelve a arrancar desde **Reconectar WiFi** y usa
-`nmcli` para liberar/reconectar la interfaz. Si `nmcli` o `systemctl` no están,
-esas operaciones son best-effort y no bloquean la captura. **Mientras dure una
-búsqueda o captura la red del dispositivo puede quedar desconectada**; es
-intencionado para que hcxdumptool tenga acceso exclusivo.
+(`systemctl stop`), los vuelve a arrancar desde **Reconectar WiFi** (junto con
+`avahi-daemon` para mDNS) y usa `nmcli` para liberar/reconectar la interfaz. Si
+`nmcli` o `systemctl` no están, esas operaciones son best-effort y no bloquean
+la captura. **Mientras dure una búsqueda o captura la red del dispositivo puede
+quedar desconectada**; es intencionado para que la herramienta de captura
+(`hcxdumptool` o `airmon-ng` + `airodump-ng`) tenga acceso exclusivo.
 
 ### hcxdumptool 7.x (opcional, recomendado)
 
@@ -185,9 +191,11 @@ git clone https://github.com/ZerBea/hcxtools.git
 cd hcxtools && make && sudo make install
 ```
 
-El módulo ejecuta `hcxdumptool -v` al arrancar; si detecta 7.x usa
-`--rcascan=active`, `--rds` y `--rds=4`, y si detecta 6.x usa `--do_rcascan` y
-`--enable_status`. No hay que elegir nada en la UI.
+El módulo ejecuta `hcxdumptool -v`, `hcxpcapngtool -v` y `which airmon-ng` /
+`which airodump-ng` al arrancar. Si detecta hcxdumptool 7.x usa
+`--rcascan=active`, `--rds` y `--rds=4`; si detecta 6.x usa `--do_rcascan` y
+`--enable_status`. El backend se elige en el paso **Adaptador** y no se
+persiste; si solo está airmon, la app no necesita `hcxdumptool`.
 
 La app las invoca a través de `IProcessRunner` (`integrations/process/`), así
 que la UI no acopla su presencia; cada feature debe documentar sus dependencias

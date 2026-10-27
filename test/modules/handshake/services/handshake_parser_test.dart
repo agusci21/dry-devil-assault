@@ -155,6 +155,143 @@ Wiphy phy1
     });
   });
 
+  group('iw scan blocks', () {
+    test('parses BSS, frequency, signal, SSID and security', () {
+      final accessPoints = parser.parseIwScan('''
+BSS aa:bb:cc:dd:ee:01(on wlan0)
+	freq: 2412
+	signal: -45.4 dBm
+	SSID: MiRed
+	RSN:
+		* Version: 1
+		* Group cipher: CCMP
+BSS aa:bb:cc:dd:ee:02(on wlan0)
+	freq: 5180
+	signal: -70.6 dBm
+	SSID: MiRed 5G
+	WPA:
+		* Version: 1
+BSS aa:bb:cc:dd:ee:03(on wlan0)
+	freq: 2437
+	signal: -60 dBm
+	SSID: Abierta
+''');
+
+      expect(accessPoints, hasLength(3));
+      expect(accessPoints.map((ap) => ap.bssid), [
+        'aa:bb:cc:dd:ee:01',
+        'aa:bb:cc:dd:ee:03',
+        'aa:bb:cc:dd:ee:02',
+      ]);
+      expect(accessPoints.first.channel, 1);
+      expect(accessPoints.first.frequencyMhz, 2412);
+      expect(accessPoints.first.signalDbm, -45);
+      expect(accessPoints.first.security, 'WPA2');
+      expect(accessPoints[1].channel, 6);
+      expect(accessPoints[1].security, 'abierta');
+      expect(accessPoints.last.channel, 36);
+      expect(accessPoints.last.isFiveGhz, isTrue);
+      expect(accessPoints.last.security, 'WPA');
+    });
+
+    test('dedupes by BSSID keeping the strongest signal', () {
+      final accessPoints = parser.parseIwScan('''
+BSS aa:bb:cc:dd:ee:01(on wlan0)
+	freq: 2412
+	signal: -80 dBm
+	SSID: MiRed
+BSS aa:bb:cc:dd:ee:01(on wlan0)
+	freq: 2412
+	signal: -40 dBm
+	SSID: MiRed
+BSS aa:bb:cc:dd:ee:02(on wlan0)
+	freq: 5180
+	signal: -55 dBm
+	SSID: Otra
+BSS aa:bb:cc:dd:ee:02(on wlan0)
+	freq: 5180
+	signal: -75 dBm
+	SSID: Otra
+''');
+
+      expect(accessPoints, hasLength(2));
+      expect(accessPoints.first.bssid, 'aa:bb:cc:dd:ee:01');
+      expect(accessPoints.first.signalDbm, -40);
+      expect(accessPoints.last.signalDbm, -55);
+    });
+
+    test('ignores hidden, frequency-less, unknown-channel and orphan blocks',
+        () {
+      final accessPoints = parser.parseIwScan('''
+	freq: 2412
+	SSID: Antes de BSS
+BSS aa:bb:cc:dd:ee:01(on wlan0)
+	freq: 2412
+	signal: -45 dBm
+	SSID:
+BSS aa:bb:cc:dd:ee:02(on wlan0)
+	signal: -50 dBm
+	SSID: Sin frecuencia
+BSS aa:bb:cc:dd:ee:03(on wlan0)
+	freq: 6000
+	signal: -50 dBm
+	SSID: Fuera de banda
+BSS aa:bb:cc:dd:ee:04(on wlan0)
+	freq: 2484
+	signal: -50 dBm
+	SSID: Canal 14
+''');
+
+      expect(accessPoints, hasLength(1));
+      expect(accessPoints.single.bssid, 'aa:bb:cc:dd:ee:04');
+      expect(accessPoints.single.channel, 14);
+      expect(accessPoints.single.frequencyMhz, 2484);
+      expect(parser.parseIwScan(''), isEmpty);
+    });
+  });
+
+  group('airodump capture lines', () {
+    test('detects complete WPA handshakes', () {
+      final event = parser.parseAirmonCaptureLine(
+        'WPA handshake: AA:BB:CC:DD:EE:FF',
+        now,
+      );
+      expect(event, isNotNull);
+      expect(event!.kind, HandshakeEventKind.complete);
+      expect(event.bssid, 'aa:bb:cc:dd:ee:ff');
+      expect(event.text, contains('Handshake completo'));
+
+      final lower = parser.parseAirmonCaptureLine(
+        'wpa handshake: aa-bb-cc-dd-ee-01',
+        now,
+      );
+      expect(lower!.bssid, 'aa:bb:cc:dd:ee:01');
+    });
+
+    test('surfaces errors and warnings, ignores noise', () {
+      final error = parser.parseAirmonCaptureLine(
+        'ERROR: failed to set channel',
+        now,
+      );
+      expect(error!.kind, HandshakeEventKind.error);
+
+      final warning = parser.parseAirmonCaptureLine(
+        'WARNING: no packets received',
+        now,
+      );
+      expect(warning!.kind, HandshakeEventKind.warning);
+
+      expect(
+        parser.parseAirmonCaptureLine(
+          'BSSID              STATION            PWR   Beacons',
+          now,
+        ),
+        isNull,
+      );
+      expect(parser.parseAirmonCaptureLine('   ', now), isNull);
+    });
+  });
+
   group('capture lines', () {
     test('parses v7 complete, challenge, rogue and PMKID events', () {
       final complete = parser.parseCaptureLine(

@@ -28,6 +28,12 @@ abstract class IProcessHandle {
   Stream<String> get stderrLines;
   Future<int> get exitCode;
 
+  /// Requests graceful termination (SIGINT on Linux).
+  ///
+  /// `hcxdumptool` and `airodump-ng` flush their capture files and exit on
+  /// SIGINT; SIGTERM can leave them running until the app is restarted.
+  void interrupt();
+
   /// Requests process termination (SIGTERM on Linux).
   void kill();
 }

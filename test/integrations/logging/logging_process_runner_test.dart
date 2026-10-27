@@ -53,6 +53,9 @@ final class _FakeHandle implements IProcessHandle {
   Future<int> get exitCode => exit.future;
 
   @override
+  void interrupt() => kill();
+
+  @override
   void kill() => killCalls++;
 
   Future<void> finish(int code) async {
@@ -65,11 +68,7 @@ final class _FakeHandle implements IProcessHandle {
 void main() {
   test('logs a successful buffered command with duration', () async {
     final runner = _FakeRunner()
-      ..runResult = const CommandResult(
-        exitCode: 0,
-        stdout: 'ok',
-        stderr: '',
-      );
+      ..runResult = const CommandResult(exitCode: 0, stdout: 'ok', stderr: '');
     final logger = RecordingLogger();
     var now = DateTime.utc(2026, 1, 1);
     final logging = LoggingProcessRunner(
@@ -95,11 +94,7 @@ void main() {
 
   test('logs a failed buffered command and truncates long stderr', () async {
     final runner = _FakeRunner()
-      ..runResult = CommandResult(
-        exitCode: 2,
-        stdout: '',
-        stderr: 'e' * 5000,
-      );
+      ..runResult = CommandResult(exitCode: 2, stdout: '', stderr: 'e' * 5000);
     final logger = RecordingLogger();
     final logging = LoggingProcessRunner(inner: runner, logger: logger);
 
@@ -193,6 +188,23 @@ void main() {
     await handle.finish(0);
   });
 
+  test('logs interrupt requests and delegates interrupt', () async {
+    final handle = _FakeHandle();
+    final runner = _FakeRunner()..startHandle = handle;
+    final logger = RecordingLogger();
+    final logging = LoggingProcessRunner(inner: runner, logger: logger);
+
+    final wrapped = await logging.start('airodump-ng', const []);
+    wrapped.interrupt();
+
+    expect(handle.killCalls, 1);
+    final stop = logger.events('process.stop').single;
+    expect(stop.level.name, 'warning');
+    expect(stop.message, contains('Interrumpiendo'));
+    expect(stop.data['executable'], 'airodump-ng');
+    await handle.finish(0);
+  });
+
   test('logs and rethrows start failures', () async {
     final runner = _FakeRunner()..startError = StateError('not found');
     final logger = RecordingLogger();
@@ -203,6 +215,9 @@ void main() {
       throwsA(isA<StateError>()),
     );
 
-    expect(logger.events('process.failed').single.data['error'], contains('not found'));
+    expect(
+      logger.events('process.failed').single.data['error'],
+      contains('not found'),
+    );
   });
 }

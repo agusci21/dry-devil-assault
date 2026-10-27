@@ -24,6 +24,12 @@ abstract interface class IHandshakeParser {
 
   WifiAccessPoint? parseScanLine(String line, HcxVersion version);
 
+  /// Parses the blocks printed by `iw dev <iface> scan`.
+  List<WifiAccessPoint> parseIwScan(String output);
+
+  /// Parses one `airodump-ng` stdout line (handshake detection, warnings).
+  HandshakeEvent? parseAirmonCaptureLine(String line, DateTime timestamp);
+
   HandshakeEvent? parseCaptureLine(
     String line,
     HcxVersion version,
@@ -41,10 +47,7 @@ abstract interface class IHandshakeParser {
   ///
   /// When no target is given the input is returned untouched, so comments and
   /// formatting survive a no-target conversion.
-  List<String> filterHashLines(
-    List<String> hashLines, {
-    String? targetBssid,
-  });
+  List<String> filterHashLines(List<String> hashLines, {String? targetBssid});
 
   String normalizeBssid(String value);
 
@@ -75,6 +78,16 @@ final class HandshakeParser implements IHandshakeParser {
   );
   static final RegExp _hex12 = RegExp(r'^[0-9a-fA-F]{12}$');
   static final RegExp _hex = RegExp(r'^[0-9a-fA-F]+$');
+  static final RegExp _iwBss = RegExp(
+    r'^BSS\s+([0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5})',
+  );
+  static final RegExp _iwFreq = RegExp(r'^freq:\s*(\d+)');
+  static final RegExp _iwSignal = RegExp(r'^signal:\s*(-?\d+(?:\.\d+)?)');
+  static final RegExp _iwSsid = RegExp(r'^SSID:\s?(.*)$');
+  static final RegExp _airmonHandshake = RegExp(
+    r'WPA handshake:\s*([0-9a-fA-F]{2}(?:[:-][0-9a-fA-F]{2}){5})',
+    caseSensitive: false,
+  );
 
   @override
   HcxVersion? parseVersion(String output) {
@@ -152,9 +165,8 @@ final class HandshakeParser implements IHandshakeParser {
         type = typeMatch.group(1)!;
         continue;
       }
-      final channelMatch = RegExp(
-        r'^channel\s+(\d+)\s*\((\d+)\s*MHz\)',
-      ).firstMatch(line);
+      final channelMatch = RegExp(r'^channel\s+(\d+)\s*\((\d+)\s*MHz\)')
+          .firstMatch(line);
       if (channelMatch != null) {
         channel = int.tryParse(channelMatch.group(1)!);
         frequency = int.tryParse(channelMatch.group(2)!);
@@ -173,6 +185,106 @@ final class HandshakeParser implements IHandshakeParser {
       HcxVersion.v7 => _parseV7Scan(clean),
       HcxVersion.v6 => _parseV6Scan(clean),
     };
+  }
+
+  @override
+  List<WifiAccessPoint> parseIwScan(String output) {
+    final byBssid = <String, WifiAccessPoint>{};
+    var bssid = '';
+    int? frequency;
+    var signal = 0;
+    String? ssid;
+    var hasRsn = false;
+    var hasWpa = false;
+
+    void flush() {
+      final current = bssid;
+      final currentSsid = ssid;
+      final currentFrequency = frequency;
+      if (current.isEmpty ||
+          currentSsid == null ||
+          currentSsid.trim().isEmpty ||
+          currentFrequency == null) {
+        return;
+      }
+      final channel = _channelForFrequency(currentFrequency);
+      if (channel == null) return;
+      final accessPoint = WifiAccessPoint(
+        bssid: normalizeBssid(current),
+        ssid: currentSsid.trim(),
+        channel: channel,
+        frequencyMhz: currentFrequency,
+        signalDbm: signal,
+        security: hasRsn
+            ? 'WPA2'
+            : hasWpa
+            ? 'WPA'
+            : 'abierta',
+      );
+      final previous = byBssid[accessPoint.bssid];
+      if (previous == null || previous.signalDbm < accessPoint.signalDbm) {
+        byBssid[accessPoint.bssid] = accessPoint;
+      }
+    }
+
+    for (final raw in output.split('\n')) {
+      final line = _clean(raw).trimLeft();
+      final bssMatch = _iwBss.firstMatch(line);
+      if (bssMatch != null) {
+        flush();
+        bssid = bssMatch.group(1)!;
+        frequency = null;
+        signal = 0;
+        ssid = null;
+        hasRsn = false;
+        hasWpa = false;
+        continue;
+      }
+      if (bssid.isEmpty) continue;
+      final freqMatch = _iwFreq.firstMatch(line);
+      if (freqMatch != null) {
+        frequency = int.tryParse(freqMatch.group(1)!);
+        continue;
+      }
+      final signalMatch = _iwSignal.firstMatch(line);
+      if (signalMatch != null) {
+        signal = double.tryParse(signalMatch.group(1)!)?.round() ?? 0;
+        continue;
+      }
+      final ssidMatch = _iwSsid.firstMatch(line);
+      if (ssidMatch != null) {
+        ssid = ssidMatch.group(1);
+        continue;
+      }
+      if (line.startsWith('RSN:')) {
+        hasRsn = true;
+        continue;
+      }
+      if (line.startsWith('WPA:')) {
+        hasWpa = true;
+      }
+    }
+    flush();
+    final accessPoints = byBssid.values.toList()
+      ..sort((a, b) => b.signalDbm.compareTo(a.signalDbm));
+    return accessPoints;
+  }
+
+  @override
+  HandshakeEvent? parseAirmonCaptureLine(String line, DateTime timestamp) {
+    final clean = _clean(line).trim();
+    if (clean.isEmpty) return null;
+    final handshake = _airmonHandshake.firstMatch(clean);
+    if (handshake != null) {
+      final bssid = normalizeBssid(handshake.group(1)!);
+      return HandshakeEvent(
+        text: 'Handshake completo capturado en $bssid',
+        kind: HandshakeEventKind.complete,
+        timestamp: timestamp,
+        bssid: bssid,
+      );
+    }
+    return parseStderrLine(clean, timestamp);
   }
 
   @override
@@ -245,10 +357,7 @@ final class HandshakeParser implements IHandshakeParser {
     var eapolCount = 0;
     var pmkidCount = 0;
 
-    for (final raw in filterHashLines(
-      hashLines,
-      targetBssid: targetBssid,
-    )) {
+    for (final raw in filterHashLines(hashLines, targetBssid: targetBssid)) {
       final line = raw.trim();
       if (line.isEmpty || line.startsWith('#')) continue;
       final fields = line.split('*');
@@ -294,14 +403,11 @@ final class HandshakeParser implements IHandshakeParser {
   }
 
   @override
-  List<String> filterHashLines(
-    List<String> hashLines, {
-    String? targetBssid,
-  }) {
+  List<String> filterHashLines(List<String> hashLines, {String? targetBssid}) {
     if (targetBssid == null) return hashLines;
-    final target = normalizeBssid(
-      targetBssid,
-    ).replaceAll(':', '').toLowerCase();
+    final target = normalizeBssid(targetBssid)
+        .replaceAll(':', '')
+        .toLowerCase();
     return [
       for (final raw in hashLines)
         if (_matchesTarget(raw, target)) raw,
@@ -406,10 +512,8 @@ final class HandshakeParser implements IHandshakeParser {
         ? HandshakeEventKind.complete
         : HandshakeEventKind.eapol;
     final text = switch (kind) {
-      HandshakeEventKind.pmkid =>
-        'PMKID capturado en «$name» ($bssid)',
-      HandshakeEventKind.complete =>
-        'Handshake completo en «$name» ($bssid)',
+      HandshakeEventKind.pmkid => 'PMKID capturado en «$name» ($bssid)',
+      HandshakeEventKind.complete => 'Handshake completo en «$name» ($bssid)',
       _ => 'M1+M2 en «$name» ($bssid) — reto, pendiente de confirmar',
     };
     return HandshakeEvent(
@@ -490,6 +594,17 @@ final class HandshakeParser implements IHandshakeParser {
     if (channel == 14) return 2484;
     if (channel <= 13) return 2407 + channel * 5;
     if (channel <= 196) return 5000 + channel * 5;
+    return null;
+  }
+
+  int? _channelForFrequency(int frequency) {
+    if (frequency == 2484) return 14;
+    if (frequency >= 2412 && frequency <= 2472) {
+      return (frequency - 2407) ~/ 5;
+    }
+    if (frequency >= 5000 && frequency < 5925) {
+      return (frequency - 5000) ~/ 5;
+    }
     return null;
   }
 

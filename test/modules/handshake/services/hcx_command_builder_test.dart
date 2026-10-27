@@ -1,26 +1,36 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:dry_devil/modules/handshake/entities/handshake_backend.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_band.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_config.dart';
 import 'package:dry_devil/modules/handshake/entities/hcx_version.dart';
 import 'package:dry_devil/modules/handshake/entities/wifi_access_point.dart';
+import 'package:dry_devil/modules/handshake/services/command_builder/capture_command_builder.dart';
 import 'package:dry_devil/modules/handshake/services/command_builder/hcx_command_builder.dart';
 
 void main() {
-  const resolver = HcxCommandBuilderResolver();
+  const resolver = CaptureCommandBuilderResolver();
   const v7 = HcxCommandBuilderV7();
   const v6 = HcxCommandBuilderV6();
+  const air = AirMonCommandBuilder();
   const target = HandshakeConfig(
     interfaceName: 'wlan1',
     target: WifiAccessPointFixture.target,
   );
 
-  test('resolver selects the dialect or null', () {
-    expect(resolver.resolve(HcxVersion.v7), isA<HcxCommandBuilderV7>());
-    expect(resolver.resolve(HcxVersion.v6), isA<HcxCommandBuilderV6>());
+  test('resolver selects the backend builder or null', () {
+    expect(resolver.resolve(HandshakeBackend.hcx7), isA<HcxCommandBuilderV7>());
+    expect(resolver.resolve(HandshakeBackend.hcx6), isA<HcxCommandBuilderV6>());
+    expect(
+      resolver.resolve(HandshakeBackend.airmon),
+      isA<AirMonCommandBuilder>(),
+    );
     expect(resolver.resolve(null), isNull);
     expect(v7.version, HcxVersion.v7);
     expect(v6.version, HcxVersion.v6);
+    expect(v7.backend, HandshakeBackend.hcx7);
+    expect(v6.backend, HandshakeBackend.hcx6);
+    expect(air.backend, HandshakeBackend.airmon);
   });
 
   group('v7', () {
@@ -100,13 +110,7 @@ void main() {
       final command = v6.buildScan(
         const HandshakeConfig(interfaceName: 'wlan0'),
       );
-      expect(command.arguments, [
-        '-i',
-        'wlan0',
-        '--do_rcascan',
-        '-s',
-        '4',
-      ]);
+      expect(command.arguments, ['-i', 'wlan0', '--do_rcascan', '-s', '4']);
       expect(command.summary, contains('2,4/5 GHz'));
     });
 
@@ -157,6 +161,79 @@ void main() {
         '/tmp/a.pcapng',
       );
       expect(only5.arguments, containsAllInOrder(['-s', '3']));
+    });
+  });
+
+  group('airmon', () {
+    test('scans in managed mode with iw dev <iface> scan', () {
+      final command = air.buildScan(
+        const HandshakeConfig(interfaceName: 'wlan0'),
+      );
+      expect(command.executable, 'iw');
+      expect(command.arguments, ['dev', 'wlan0', 'scan']);
+      expect(command.summary, contains('sin cambiar el adaptador'));
+    });
+
+    test('captures with the exact airodump-ng arguments', () {
+      final command = air.buildCapture(target, '/tmp/capture-01');
+
+      expect(command.executable, 'airodump-ng');
+      expect(command.arguments, [
+        '--bssid',
+        'aa:bb:cc:dd:ee:ff',
+        '--channel',
+        '6',
+        '--write',
+        '/tmp/capture-01',
+        '--output-format',
+        'pcap',
+        '--write-interval',
+        '1',
+        'wlan1mon',
+      ]);
+      expect(command.summary, contains('Pasivo'));
+      expect(command.summary, contains('MiRed'));
+      expect(command.summary, contains('.22000'));
+    });
+
+    test('uses aireplay-ng for active captures, never airodump --deauth', () {
+      const config = HandshakeConfig(
+        interfaceName: 'wlan1',
+        target: WifiAccessPointFixture.target,
+        passive: false,
+      );
+      final command = air.buildCapture(config, '/tmp/capture-01');
+      expect(command.arguments, isNot(contains('--deauth')));
+      expect(command.summary, contains('Activo'));
+
+      final deauth = air.buildDeauth(config, 'wlan1mon')!;
+      expect(deauth.executable, 'aireplay-ng');
+      expect(deauth.arguments, [
+        '--deauth',
+        '5',
+        '-a',
+        'aa:bb:cc:dd:ee:ff',
+        'wlan1mon',
+      ]);
+      expect(deauth.summary, contains('Activo'));
+      expect(air.buildDeauth(target, 'wlan1mon'), isNull);
+      expect(
+        air.buildDeauth(
+          const HandshakeConfig(interfaceName: 'wlan1', passive: false),
+          'wlan1mon',
+        ),
+        isNull,
+      );
+    });
+
+    test('keeps an existing monitor interface and supports no target', () {
+      final command = air.buildCapture(
+        const HandshakeConfig(interfaceName: 'wlan1mon'),
+        '/tmp/capture-01',
+      );
+      expect(command.arguments, isNot(contains('--bssid')));
+      expect(command.arguments.last, 'wlan1mon');
+      expect(command.summary, contains('Sin objetivo'));
     });
   });
 }

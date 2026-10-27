@@ -1,8 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/integrations/process/i_process_runner.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_backend.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_session.dart';
 import 'package:dry_devil/modules/handshake/entities/hcx_version.dart';
+import 'package:dry_devil/modules/handshake/entities/wireless_interface.dart';
 import 'package:dry_devil/modules/handshake/repositories/handshake/handshake_repository.dart';
 import 'package:dry_devil/modules/handshake/repositories/handshake/query/handshake_queries.dart';
 import 'package:dry_devil/modules/handshake/services/parser/handshake_parser.dart';
@@ -10,117 +13,149 @@ import 'package:dry_devil/modules/handshake/services/parser/handshake_parser.dar
 import '../../../core/logging/logging_test_helpers.dart';
 import '../handshake_test_helpers.dart';
 
+const _hashLine =
+    'WPA*01*00112233445566778899aabbccddeeff*'
+    'aabbccddeeff*112233445566*4d69526564***';
+
+const _iwScanOutput = '''
+BSS aa:bb:cc:dd:ee:01(on wlan0)
+	freq: 2412
+	signal: -45 dBm
+	SSID: MiRed
+	RSN:
+		* Version: 1
+BSS aa:bb:cc:dd:ee:02(on wlan0)
+	freq: 5180
+	signal: -70 dBm
+	SSID: MiRed 5G
+	WPA:
+		* Version: 1
+''';
+
 void main() {
-  const parser = HandshakeParser();
+  group('environment detection', () {
+    test('detects hcx 6 only', () async {
+      final runner = detectionRunner(
+        dump: ok('hcxdumptool 6.2.7 (C) ZeroBeat'),
+        convert: ok('hcxpcapngtool 6.2.7'),
+        airmon: false,
+        airodump: false,
+      );
+      final result = await repositoryWith(runner).detectEnvironment();
+      final info = result.valueOrNull!;
+      expect(info.hcx?.version, HcxVersion.v6);
+      expect(info.availableBackends, [HandshakeBackend.hcx6]);
+      expect(info.airmonAvailable, isFalse);
+      expect(info.airodumpAvailable, isFalse);
+      expect(info.convertToolVersion, 'hcxpcapngtool 6.2.7');
+      expect(info.summary, 'HCX 6.x');
+      expect(runner.lastExecutable, 'which');
+    });
 
-  test('detects both tools and their version dialect', () async {
-    final runner = QueuedProcessRunner()
-      ..runResults.addAll(const [
-        CommandResult(
-          exitCode: 0,
-          stdout: 'hcxdumptool 7.0.1 (C) ZeroBeat',
-          stderr: '',
-        ),
-        CommandResult(
-          exitCode: 0,
-          stdout: 'hcxpcapngtool 7.0.1',
-          stderr: '',
-        ),
+    test('detects both backends with hcx preferred', () async {
+      final runner = detectionRunner();
+      final result = await repositoryWith(runner).detectEnvironment();
+      final info = result.valueOrNull!;
+      expect(info.hcx?.version, HcxVersion.v7);
+      expect(info.availableBackends, [
+        HandshakeBackend.hcx7,
+        HandshakeBackend.airmon,
       ]);
-    final repository = HandshakeRepository(
-      processRunner: runner,
-      captureFiles: FakeHcxCaptureFiles(),
-      parser: parser,
-    );
-    final result = await repository.detectTools();
-    expect(result.valueOrNull?.version, HcxVersion.v7);
-    expect(runner.lastExecutable, 'hcxpcapngtool');
-  });
+      expect(info.airmonAvailable, isTrue);
+      expect(info.airodumpAvailable, isTrue);
+      expect(info.summary, 'HCX 7.x · airmon-ng');
+    });
 
-  test('maps missing tools, unrecognized output and exceptions', () async {
-    final missingDump = HandshakeRepository(
-      processRunner: QueuedProcessRunner()
-        ..runResults.add(
-          const CommandResult(exitCode: 1, stdout: '', stderr: 'no'),
-        ),
-      captureFiles: FakeHcxCaptureFiles(),
-      parser: parser,
-    );
-    expect(
-      (await missingDump.detectTools()).errorOrNull?.code,
-      'hcxdumptool_not_found',
-    );
+    test('detects airmon only when hcxdumptool is missing', () async {
+      final runner = detectionRunner(dump: failed());
+      final result = await repositoryWith(runner).detectEnvironment();
+      final info = result.valueOrNull!;
+      expect(info.hcx, isNull);
+      expect(info.availableBackends, [HandshakeBackend.airmon]);
+      expect(info.summary, 'airmon-ng');
+    });
 
-    final missingConvert = HandshakeRepository(
-      processRunner: QueuedProcessRunner()
-        ..runResults.addAll(const [
-          CommandResult(exitCode: 0, stdout: 'hcxdumptool 7.0.1', stderr: ''),
-          CommandResult(exitCode: 1, stdout: '', stderr: 'no'),
-        ]),
-      captureFiles: FakeHcxCaptureFiles(),
-      parser: parser,
-    );
-    expect(
-      (await missingConvert.detectTools()).errorOrNull?.code,
-      'hcxpcapngtool_not_found',
-    );
+    test('detects airmon when the hcx version is unknown', () async {
+      final runner = detectionRunner(dump: ok('nada'));
+      final info = (await repositoryWith(
+        runner,
+      ).detectEnvironment()).valueOrNull!;
+      expect(info.hcx, isNull);
+      expect(info.availableBackends, [HandshakeBackend.airmon]);
+      expect(info.summary, 'airmon-ng');
+    });
 
-    final unknown = HandshakeRepository(
-      processRunner: QueuedProcessRunner()
-        ..runResults.addAll(const [
-          CommandResult(exitCode: 0, stdout: 'nada', stderr: ''),
-          CommandResult(exitCode: 0, stdout: 'nada', stderr: ''),
-        ]),
-      captureFiles: FakeHcxCaptureFiles(),
-      parser: parser,
-    );
-    expect(
-      (await unknown.detectTools()).errorOrNull?.code,
-      'hcx_version_unrecognized',
-    );
+    test('fails when no capture backend is installed', () async {
+      final unknown = detectionRunner(
+        dump: ok('nada'),
+        airmon: false,
+        airodump: false,
+      );
+      expect(
+        (await repositoryWith(unknown).detectEnvironment()).errorOrNull?.code,
+        'no_capture_backend',
+      );
 
-    final throwing = HandshakeRepository(
-      processRunner: QueuedProcessRunner()..runError = StateError('boom'),
-      captureFiles: FakeHcxCaptureFiles(),
-      parser: parser,
-    );
-    expect(
-      (await throwing.detectTools()).errorOrNull?.code,
-      'hcx_environment_failed',
-    );
+      final airmonOnly = detectionRunner(
+        dump: failed(stderr: 'sin hcxdumptool'),
+        airodump: false,
+      );
+      expect(
+        (await repositoryWith(
+          airmonOnly,
+        ).detectEnvironment()).errorOrNull?.code,
+        'no_capture_backend',
+      );
+    });
+
+    test('fails when hcxpcapngtool is missing even if airmon exists', () async {
+      final runner = detectionRunner(convert: failed(stderr: 'no'));
+      final result = await repositoryWith(runner).detectEnvironment();
+      expect(result.errorOrNull?.code, 'hcxpcapngtool_not_found');
+      expect((result.errorOrNull as CouldNotExecute).details, 'no');
+    });
+
+    test('reports missing hcxpcapngtool without stderr details', () async {
+      final runner = detectionRunner(convert: failed(stderr: ''));
+      final result = await repositoryWith(runner).detectEnvironment();
+      expect(result.errorOrNull?.code, 'hcxpcapngtool_not_found');
+      expect(
+        (result.errorOrNull as CouldNotExecute).details,
+        contains('No se encontró'),
+      );
+    });
+
+    test('maps unexpected parser exceptions', () async {
+      final runner = detectionRunner();
+      final repository = HandshakeRepository(
+        processRunner: runner,
+        captureFiles: FakeHcxCaptureFiles(),
+        parser: _ThrowingParser(),
+      );
+      final result = await repository.detectEnvironment();
+      expect(result.errorOrNull?.code, 'hcx_environment_failed');
+    });
   });
 
   group('privileges', () {
     test('returns true only for uid 0', () async {
-      final repository = HandshakeRepository(
-        processRunner: QueuedProcessRunner()
-          ..runResults.add(
-            const CommandResult(exitCode: 0, stdout: '0\n', stderr: ''),
-          ),
-        captureFiles: FakeHcxCaptureFiles(),
-        parser: parser,
+      final repository = repositoryWith(
+        QueuedProcessRunner()..runResults.add(ok('0\n')),
       );
       expect((await repository.isRoot()).valueOrNull, isTrue);
     });
 
     test('maps command failure and exceptions', () async {
-      final failed = HandshakeRepository(
-        processRunner: QueuedProcessRunner()
-          ..runResults.add(
-            const CommandResult(exitCode: 1, stdout: '', stderr: 'no'),
-          ),
-        captureFiles: FakeHcxCaptureFiles(),
-        parser: parser,
+      final failedRepository = repositoryWith(
+        QueuedProcessRunner()..runResults.add(failed()),
       );
       expect(
-        (await failed.isRoot()).errorOrNull?.code,
+        (await failedRepository.isRoot()).errorOrNull?.code,
         'hcx_privilege_check_failed',
       );
 
-      final throwing = HandshakeRepository(
-        processRunner: QueuedProcessRunner()..runError = StateError('boom'),
-        captureFiles: FakeHcxCaptureFiles(),
-        parser: parser,
+      final throwing = repositoryWith(
+        QueuedProcessRunner()..runError = StateError('boom'),
       );
       expect(
         (await throwing.isRoot()).errorOrNull?.code,
@@ -142,50 +177,32 @@ Wiphy phy0
 		 * monitor
 ''';
     test('merges iw dev and iw list', () async {
-      final repository = HandshakeRepository(
-        processRunner: QueuedProcessRunner()
-          ..runResults.addAll(const [
-            CommandResult(exitCode: 0, stdout: devOutput, stderr: ''),
-            CommandResult(exitCode: 0, stdout: listOutput, stderr: ''),
-          ]),
-        captureFiles: FakeHcxCaptureFiles(),
-        parser: parser,
+      final repository = repositoryWith(
+        QueuedProcessRunner()
+          ..runResults.addAll([ok(devOutput), ok(listOutput)]),
       );
       final result = await repository.listInterfaces();
       expect(result.valueOrNull!.single.monitorSupported, isTrue);
     });
 
     test('keeps interfaces when iw list fails', () async {
-      final repository = HandshakeRepository(
-        processRunner: QueuedProcessRunner()
-          ..runResults.addAll(const [
-            CommandResult(exitCode: 0, stdout: devOutput, stderr: ''),
-            CommandResult(exitCode: 1, stdout: '', stderr: 'no'),
-          ]),
-        captureFiles: FakeHcxCaptureFiles(),
-        parser: parser,
+      final repository = repositoryWith(
+        QueuedProcessRunner()..runResults.addAll([ok(devOutput), failed()]),
       );
       final result = await repository.listInterfaces();
       expect(result.valueOrNull!.single.monitorSupported, isFalse);
     });
 
     test('maps iw failure and exceptions', () async {
-      final failed = HandshakeRepository(
-        processRunner: QueuedProcessRunner()
-          ..runResults.add(
-            const CommandResult(exitCode: 1, stdout: '', stderr: 'no'),
-          ),
-        captureFiles: FakeHcxCaptureFiles(),
-        parser: parser,
+      final failedRepository = repositoryWith(
+        QueuedProcessRunner()..runResults.add(failed()),
       );
       expect(
-        (await failed.listInterfaces()).errorOrNull?.code,
+        (await failedRepository.listInterfaces()).errorOrNull?.code,
         'wireless_interfaces_failed',
       );
-      final throwing = HandshakeRepository(
-        processRunner: QueuedProcessRunner()..runError = StateError('boom'),
-        captureFiles: FakeHcxCaptureFiles(),
-        parser: parser,
+      final throwing = repositoryWith(
+        QueuedProcessRunner()..runError = StateError('boom'),
       );
       expect(
         (await throwing.listInterfaces()).errorOrNull?.code,
@@ -194,68 +211,55 @@ Wiphy phy0
     });
   });
 
-  group('scan and capture processes', () {
-    test('logs optional NetworkManager failures without blocking the scan',
-        () async {
-      final logger = RecordingLogger();
-      final runner = QueuedProcessRunner()
-        ..runResults.addAll(
-          List<CommandResult>.filled(
-            4,
-            const CommandResult(exitCode: 1, stdout: '', stderr: 'no'),
+  group('hcx scan and capture', () {
+    test(
+      'logs optional NetworkManager failures without blocking the scan',
+      () async {
+        final logger = RecordingLogger();
+        final runner = QueuedProcessRunner()
+          ..runResults.addAll(List<CommandResult>.filled(4, failed()))
+          ..startHandles.add(FakeProcessHandle());
+        final repository = repositoryWith(runner, logger: logger);
+
+        final result = await repository.startScan(
+          const StartHandshakeScanQuery(
+            backend: HandshakeBackend.hcx7,
+            interfaceName: 'wlan1',
           ),
-        )
-        ..startHandles.add(FakeProcessHandle());
-      final repository = HandshakeRepository(
-        processRunner: runner,
-        captureFiles: FakeHcxCaptureFiles(),
-        parser: parser,
-        logger: logger,
-      );
+        );
 
-      final result = await repository.startScan(
-        const StartHandshakeScanQuery(
-          version: HcxVersion.v7,
-          interfaceName: 'wlan1',
-        ),
-      );
-
-      expect(result.isSuccess, isTrue);
-      final warnings = logger.events('handshake.optional_command_failed');
-      expect(warnings, hasLength(4));
-      expect(warnings.first.level.name, 'warning');
-      expect(warnings.first.data['exitCode'], 1);
-    });
+        expect(result.isSuccess, isTrue);
+        final warnings = logger.events('handshake.optional_command_failed');
+        expect(warnings, hasLength(4));
+        expect(warnings.first.level.name, 'warning');
+        expect(warnings.first.data['exitCode'], 1);
+      },
+    );
 
     test('starts rcascan through the line-buffer wrapper', () async {
       final handle = FakeProcessHandle();
       final runner = QueuedProcessRunner()..startHandles.add(handle);
-      final repository = HandshakeRepository(
-        processRunner: runner,
-        captureFiles: FakeHcxCaptureFiles(),
-        parser: parser,
-      );
+      final repository = repositoryWith(runner);
       final result = await repository.startScan(
         const StartHandshakeScanQuery(
-          version: HcxVersion.v7,
+          backend: HandshakeBackend.hcx7,
           interfaceName: 'wlan1',
         ),
       );
       expect(result.valueOrNull, isA<HandshakeScanSession>());
+      expect(result.valueOrNull!.mode, WirelessInterfaceMode.monitor);
       expect(runner.lastExecutable, 'stdbuf');
       expect(runner.lastArguments!.take(3), ['-oL', '-eL', 'hcxdumptool']);
     });
 
     test('maps start failures for scan and capture', () async {
-      final throwing = HandshakeRepository(
-        processRunner: QueuedProcessRunner()..startError = StateError('boom'),
-        captureFiles: FakeHcxCaptureFiles(),
-        parser: parser,
+      final throwing = repositoryWith(
+        QueuedProcessRunner()..startError = StateError('boom'),
       );
       expect(
         (await throwing.startScan(
           const StartHandshakeScanQuery(
-            version: HcxVersion.v6,
+            backend: HandshakeBackend.hcx6,
             interfaceName: 'wlan1',
           ),
         )).errorOrNull?.code,
@@ -264,7 +268,7 @@ Wiphy phy0
       expect(
         (await throwing.startCapture(
           StartHandshakeCaptureQuery(
-            version: HcxVersion.v6,
+            backend: HandshakeBackend.hcx6,
             config: targetedConfig(),
             captureId: '1',
           ),
@@ -277,14 +281,10 @@ Wiphy phy0
       final handle = FakeProcessHandle();
       final runner = QueuedProcessRunner()..startHandles.add(handle);
       final files = FakeHcxCaptureFiles();
-      final repository = HandshakeRepository(
-        processRunner: runner,
-        captureFiles: files,
-        parser: parser,
-      );
+      final repository = repositoryWith(runner, files: files);
       final result = await repository.startCapture(
         StartHandshakeCaptureQuery(
-          version: HcxVersion.v7,
+          backend: HandshakeBackend.hcx7,
           config: targetedConfig(),
           captureId: 'abc',
         ),
@@ -292,38 +292,37 @@ Wiphy phy0
       final session = result.valueOrNull!;
       expect(session.pcapngPath, files.paths.pcapngPath);
       expect(session.hashPath, files.paths.hashPath);
+      expect(session.monitorInterface, isNull);
       expect(runner.lastArguments, contains('--rds=4'));
 
       final failingFiles = FakeHcxCaptureFiles();
-      final failing = HandshakeRepository(
-        processRunner: QueuedProcessRunner()..startError = StateError('boom'),
-        captureFiles: failingFiles,
-        parser: parser,
+      final failing = repositoryWith(
+        QueuedProcessRunner()..startError = StateError('boom'),
+        files: failingFiles,
       );
       final failure = await failing.startCapture(
         StartHandshakeCaptureQuery(
-          version: HcxVersion.v7,
+          backend: HandshakeBackend.hcx7,
           config: targetedConfig(),
           captureId: 'abc',
         ),
       );
       expect(failure.errorOrNull?.code, 'hcx_capture_start_failed');
-      expect(failingFiles.deleted, containsAll([
-        failingFiles.paths.pcapngPath,
-        failingFiles.paths.hashPath,
-      ]));
+      expect(
+        failingFiles.deleted,
+        containsAll([
+          failingFiles.paths.pcapngPath,
+          failingFiles.paths.hashPath,
+        ]),
+      );
     });
 
     test('maps output preparation failure', () async {
       final files = FakeHcxCaptureFiles()..prepareError = StateError('boom');
-      final repository = HandshakeRepository(
-        processRunner: QueuedProcessRunner(),
-        captureFiles: files,
-        parser: parser,
-      );
+      final repository = repositoryWith(QueuedProcessRunner(), files: files);
       final result = await repository.startCapture(
         StartHandshakeCaptureQuery(
-          version: HcxVersion.v7,
+          backend: HandshakeBackend.hcx7,
           config: targetedConfig(),
           captureId: 'abc',
         ),
@@ -332,25 +331,357 @@ Wiphy phy0
     });
   });
 
-  group('conversion', () {
+  group('airmon scan', () {
+    test(
+      'runs iw dev scan without releasing and parses the access points',
+      () async {
+        final runner = QueuedProcessRunner()..runResults.add(ok(_iwScanOutput));
+        final result = await repositoryWith(runner).startScan(
+          const StartHandshakeScanQuery(
+            backend: HandshakeBackend.airmon,
+            interfaceName: 'wlan1',
+          ),
+        );
+        final session = result.valueOrNull!;
+        expect(runner.called('iw').single.arguments, ['dev', 'wlan1', 'scan']);
+        expect(runner.called('nmcli'), isEmpty);
+        expect(runner.called('systemctl'), isEmpty);
+        expect(session.mode, WirelessInterfaceMode.managed);
+        expect(session.accessPoints, hasLength(2));
+        expect(session.accessPoints.first.bssid, 'aa:bb:cc:dd:ee:01');
+        expect(session.accessPoints.first.security, 'WPA2');
+        expect(session.accessPoints.last.channel, 36);
+        expect(await session.exitCode, 0);
+        session.stop();
+      },
+    );
+
+    test('maps iw failures and exceptions', () async {
+      final failedRepository = repositoryWith(
+        QueuedProcessRunner()..runResults.add(failed(stderr: 'bad')),
+      );
+      expect(
+        (await failedRepository.startScan(
+          const StartHandshakeScanQuery(
+            backend: HandshakeBackend.airmon,
+            interfaceName: 'wlan1',
+          ),
+        )).errorOrNull?.code,
+        'airmon_scan_failed',
+      );
+
+      final emptyStderr = repositoryWith(
+        QueuedProcessRunner()
+          ..runResults.add(failed(stdout: 'sin iw', stderr: '')),
+      );
+      expect(
+        ((await emptyStderr.startScan(
+                  const StartHandshakeScanQuery(
+                    backend: HandshakeBackend.airmon,
+                    interfaceName: 'wlan1',
+                  ),
+                )).errorOrNull
+                as CouldNotExecute)
+            .details,
+        'sin iw',
+      );
+
+      final throwing = repositoryWith(
+        QueuedProcessRunner()..runError = StateError('boom'),
+      );
+      expect(
+        (await throwing.startScan(
+          const StartHandshakeScanQuery(
+            backend: HandshakeBackend.airmon,
+            interfaceName: 'wlan1',
+          ),
+        )).errorOrNull?.code,
+        'airmon_scan_failed',
+      );
+    });
+  });
+
+  group('airmon capture', () {
+    test(
+      'creates the monitor and starts airodump-ng with the exact args',
+      () async {
+        final handle = FakeProcessHandle();
+        final runner = QueuedProcessRunner()
+          ..runResults.addAll([
+            ...List<CommandResult>.filled(4, ok()),
+            ok(),
+            ok('monitor mode vif enabled for [phy0]wlan1 on [phy0]wlan1mon'),
+            ok('Interface wlan1mon\n\ttype monitor\n'),
+          ])
+          ..startHandles.add(handle);
+        final files = FakeHcxCaptureFiles();
+        final result = await repositoryWith(runner, files: files).startCapture(
+          StartHandshakeCaptureQuery(
+            backend: HandshakeBackend.airmon,
+            config: targetedConfig(),
+            captureId: 'abc',
+          ),
+        );
+
+        final session = result.valueOrNull!;
+        expect(session.pcapngPath, '/tmp/capture-01.cap');
+        expect(session.hashPath, files.paths.hashPath);
+        expect(session.monitorInterface, 'wlan1mon');
+
+        final airmon = runner.called('airmon-ng');
+        expect(airmon, hasLength(2));
+        expect(airmon.first.arguments, ['check', 'kill']);
+        expect(airmon.last.arguments, ['start', 'wlan1']);
+
+        final started = runner.invocations.last;
+        expect(started.started, isTrue);
+        expect(started.executable, 'stdbuf');
+        expect(started.arguments, [
+          '-oL',
+          '-eL',
+          'airodump-ng',
+          '--bssid',
+          'aa:bb:cc:dd:ee:ff',
+          '--channel',
+          '6',
+          '--write',
+          '/tmp/capture',
+          '--output-format',
+          'pcap',
+          '--write-interval',
+          '1',
+          'wlan1mon',
+        ]);
+        expect(session.stdoutLines, handle.stdoutLines);
+      },
+    );
+
+    test('starts aireplay-ng beside airodump-ng in active mode', () async {
+      final airodump = FakeProcessHandle();
+      final deauth = FakeProcessHandle();
+      final runner = QueuedProcessRunner()
+        ..runResults.addAll([
+          ...List<CommandResult>.filled(4, ok()),
+          ok(),
+          ok(),
+          ok('Interface wlan1mon\n\ttype monitor\n'),
+        ])
+        ..startHandles.addAll([airodump, deauth]);
+      final result = await repositoryWith(runner).startCapture(
+        StartHandshakeCaptureQuery(
+          backend: HandshakeBackend.airmon,
+          config: targetedConfig(passive: false),
+          captureId: 'abc',
+        ),
+      );
+
+      final started = runner.invocations.where((item) => item.started).toList();
+      expect(started, hasLength(2));
+      expect(started[0].arguments, contains('airodump-ng'));
+      expect(started[0].arguments, isNot(contains('--deauth')));
+      expect(started[1].arguments, [
+        '-oL',
+        '-eL',
+        'aireplay-ng',
+        '--deauth',
+        '5',
+        '-a',
+        'aa:bb:cc:dd:ee:ff',
+        'wlan1mon',
+      ]);
+
+      result.valueOrNull!.stop();
+      expect(airodump.killCalls, 1);
+      expect(deauth.killCalls, 1);
+    });
+
+    test('fails and rolls back when aireplay-ng cannot start', () async {
+      final handle = FakeProcessHandle();
+      final files = FakeHcxCaptureFiles();
+      final runner = QueuedProcessRunner()
+        ..runResults.addAll([
+          ...List<CommandResult>.filled(4, ok()),
+          ok(),
+          ok(),
+          ok('Interface wlan1mon\n\ttype monitor\n'),
+        ])
+        ..startHandles.add(handle)
+        ..startErrors.addAll([null, StateError('no aireplay')]);
+      final result = await repositoryWith(runner, files: files).startCapture(
+        StartHandshakeCaptureQuery(
+          backend: HandshakeBackend.airmon,
+          config: targetedConfig(passive: false),
+          captureId: 'abc',
+        ),
+      );
+
+      expect(result.errorOrNull?.code, 'airmon_capture_start_failed');
+      expect(handle.killCalls, 1);
+      expect(files.deleted, contains('/tmp/capture-01.cap'));
+      expect(
+        runner.called('systemctl').map((call) => call.arguments.join(' ')),
+        contains('start avahi-daemon'),
+      );
+    });
+
+    test(
+      'falls back to <iface>mon when airmon output names another monitor',
+      () async {
+        final runner = QueuedProcessRunner()
+          ..runResults.addAll([
+            ...List<CommandResult>.filled(4, ok()),
+            ok(),
+            ok('on [phy0]monX'),
+            failed(),
+            ok('Interface wlan1mon\n\ttype monitor\n'),
+          ])
+          ..startHandles.add(FakeProcessHandle());
+        final result = await repositoryWith(runner).startCapture(
+          StartHandshakeCaptureQuery(
+            backend: HandshakeBackend.airmon,
+            config: targetedConfig(),
+            captureId: 'abc',
+          ),
+        );
+
+        expect(result.valueOrNull?.monitorInterface, 'wlan1mon');
+        expect(runner.called('iw').map((call) => call.arguments).toList(), [
+          ['dev', 'monX', 'info'],
+          ['dev', 'wlan1mon', 'info'],
+        ]);
+      },
+    );
+
+    test('uses the candidate monitor when iw cannot verify it', () async {
+      final logger = RecordingLogger();
+      final runner = QueuedProcessRunner()
+        ..runResults.addAll([
+          ...List<CommandResult>.filled(4, ok()),
+          ok(),
+          ok(),
+          failed(),
+        ])
+        ..startHandles.add(FakeProcessHandle());
+      final result = await repositoryWith(runner, logger: logger).startCapture(
+        StartHandshakeCaptureQuery(
+          backend: HandshakeBackend.airmon,
+          config: targetedConfig(),
+          captureId: 'abc',
+        ),
+      );
+
+      expect(result.valueOrNull?.monitorInterface, 'wlan1mon');
+      expect(logger.events('handshake.monitor_unverified'), hasLength(1));
+    });
+
+    test(
+      'releases the interface and restores the network on start failure',
+      () async {
+        final files = FakeHcxCaptureFiles();
+        final runner = QueuedProcessRunner()
+          ..runResults.addAll([
+            ...List<CommandResult>.filled(4, ok()),
+            ok(),
+            failed(stderr: 'no monitor'),
+          ]);
+        final result = await repositoryWith(runner, files: files).startCapture(
+          StartHandshakeCaptureQuery(
+            backend: HandshakeBackend.airmon,
+            config: targetedConfig(),
+            captureId: 'abc',
+          ),
+        );
+
+        expect(result.errorOrNull?.code, 'airmon_capture_start_failed');
+        expect((result.errorOrNull as CouldNotExecute).details, 'no monitor');
+        expect(runner.called('nmcli'), hasLength(4));
+        expect(files.deleted, contains(files.paths.hashPath));
+        expect(
+          runner.called('systemctl').map((call) => call.arguments).toList(),
+          containsAll([
+            ['stop', 'NetworkManager'],
+            ['stop', 'wpa_supplicant'],
+            ['start', 'NetworkManager'],
+            ['start', 'wpa_supplicant'],
+            ['start', 'avahi-daemon'],
+          ]),
+        );
+      },
+    );
+
+    test('uses airmon stdout when start failure has no stderr', () async {
+      final files = FakeHcxCaptureFiles();
+      final runner = QueuedProcessRunner()
+        ..runResults.addAll([
+          ...List<CommandResult>.filled(4, ok()),
+          ok(),
+          failed(stdout: 'sin stderr', stderr: ''),
+        ]);
+      final result = await repositoryWith(runner, files: files).startCapture(
+        StartHandshakeCaptureQuery(
+          backend: HandshakeBackend.airmon,
+          config: targetedConfig(),
+          captureId: 'abc',
+        ),
+      );
+
+      expect(result.errorOrNull?.code, 'airmon_capture_start_failed');
+      expect((result.errorOrNull as CouldNotExecute).details, 'sin stderr');
+    });
+
+    test('stops airmon and cleans up when the process cannot start', () async {
+      final files = FakeHcxCaptureFiles();
+      final runner = QueuedProcessRunner()
+        ..runResults.addAll([
+          ...List<CommandResult>.filled(4, ok()),
+          ok(),
+          ok('on [phy0]wlan1mon'),
+          ok('type monitor'),
+        ])
+        ..startError = StateError('boom');
+      final result = await repositoryWith(runner, files: files).startCapture(
+        StartHandshakeCaptureQuery(
+          backend: HandshakeBackend.airmon,
+          config: targetedConfig(),
+          captureId: 'abc',
+        ),
+      );
+
+      expect(result.errorOrNull?.code, 'airmon_capture_start_failed');
+      expect(runner.called('airmon-ng').last.arguments, ['stop', 'wlan1mon']);
+      expect(
+        files.deleted,
+        containsAll([
+          '/tmp/capture-01.cap',
+          files.paths.pcapngPath,
+          files.paths.hashPath,
+        ]),
+      );
+    });
+
+    test('maps output preparation failure', () async {
+      final files = FakeHcxCaptureFiles()..prepareError = StateError('boom');
+      final result = await repositoryWith(QueuedProcessRunner(), files: files)
+          .startCapture(
+            StartHandshakeCaptureQuery(
+              backend: HandshakeBackend.airmon,
+              config: targetedConfig(),
+              captureId: 'abc',
+            ),
+          );
+      expect(result.errorOrNull?.code, 'hcx_output_prepare_failed');
+    });
+  });
+
+  group('hcx conversion', () {
     test('reads hashes, filters by target and removes the pcapng', () async {
       final files = FakeHcxCaptureFiles();
-      files.files[files.paths.hashPath] = [
-        'WPA*01*00112233445566778899aabbccddeeff*'
-            'aabbccddeeff*112233445566*4d69526564***',
-        '# comment',
-      ];
-      final runner = QueuedProcessRunner()
-        ..runResults.add(
-          const CommandResult(exitCode: 0, stdout: 'ok', stderr: ''),
-        );
-      final repository = HandshakeRepository(
-        processRunner: runner,
-        captureFiles: files,
-        parser: parser,
-      );
-      final result = await repository.finishCapture(
+      files.files[files.paths.hashPath] = [_hashLine, '# comment'];
+      final runner = QueuedProcessRunner()..runResults.add(ok('ok'));
+      final result = await repositoryWith(runner, files: files).finishCapture(
         FinishHandshakeCaptureQuery(
+          backend: HandshakeBackend.hcx7,
+          interfaceName: 'wlan1',
           pcapngPath: files.paths.pcapngPath,
           hashPath: files.paths.hashPath,
           targetBssid: 'aa:bb:cc:dd:ee:ff',
@@ -364,20 +695,18 @@ Wiphy phy0
 
     test('deletes an empty hash file when nothing was captured', () async {
       final files = FakeHcxCaptureFiles();
-      final repository = HandshakeRepository(
-        processRunner: QueuedProcessRunner()
-          ..runResults.add(
-            const CommandResult(exitCode: 0, stdout: 'ok', stderr: ''),
-          ),
-        captureFiles: files,
-        parser: parser,
-      );
-      final result = await repository.finishCapture(
-        FinishHandshakeCaptureQuery(
-          pcapngPath: files.paths.pcapngPath,
-          hashPath: files.paths.hashPath,
-        ),
-      );
+      final result =
+          await repositoryWith(
+            QueuedProcessRunner()..runResults.add(ok('ok')),
+            files: files,
+          ).finishCapture(
+            FinishHandshakeCaptureQuery(
+              backend: HandshakeBackend.hcx7,
+              interfaceName: 'wlan1',
+              pcapngPath: files.paths.pcapngPath,
+              hashPath: files.paths.hashPath,
+            ),
+          );
       expect(result.valueOrNull?.hasHashes, isFalse);
       expect(
         files.deleted,
@@ -387,123 +716,206 @@ Wiphy phy0
 
     test('cleanup failures do not hide the conversion result', () async {
       final files = FakeHcxCaptureFiles()..deleteError = StateError('boom');
-      files.files[files.paths.hashPath] = [
-        'WPA*01*00112233445566778899aabbccddeeff*'
-            'aabbccddeeff*112233445566*4d69526564***',
-      ];
-      final repository = HandshakeRepository(
-        processRunner: QueuedProcessRunner()
-          ..runResults.add(
-            const CommandResult(exitCode: 0, stdout: 'ok', stderr: ''),
-          ),
-        captureFiles: files,
-        parser: parser,
-      );
-      final result = await repository.finishCapture(
-        FinishHandshakeCaptureQuery(
-          pcapngPath: files.paths.pcapngPath,
-          hashPath: files.paths.hashPath,
-        ),
-      );
+      files.files[files.paths.hashPath] = [_hashLine];
+      final result =
+          await repositoryWith(
+            QueuedProcessRunner()..runResults.add(ok('ok')),
+            files: files,
+          ).finishCapture(
+            FinishHandshakeCaptureQuery(
+              backend: HandshakeBackend.hcx7,
+              interfaceName: 'wlan1',
+              pcapngPath: files.paths.pcapngPath,
+              hashPath: files.paths.hashPath,
+            ),
+          );
       expect(result.valueOrNull?.hashCount, 1);
       expect(files.deleted, isEmpty);
     });
 
-    test('maps conversion failure and exceptions, always removing pcapng',
-        () async {
+    test(
+      'maps conversion failure and exceptions, always removing pcapng',
+      () async {
+        final files = FakeHcxCaptureFiles();
+        final failedResult =
+            await repositoryWith(
+              QueuedProcessRunner()..runResults.add(failed(stderr: 'bad')),
+              files: files,
+            ).finishCapture(
+              FinishHandshakeCaptureQuery(
+                backend: HandshakeBackend.hcx7,
+                interfaceName: 'wlan1',
+                pcapngPath: files.paths.pcapngPath,
+                hashPath: files.paths.hashPath,
+              ),
+            );
+        expect(failedResult.errorOrNull?.code, 'hcx_conversion_failed');
+        expect((failedResult.errorOrNull as CouldNotExecute?)?.details, 'bad');
+        expect(files.deleted, contains(files.paths.pcapngPath));
+
+        final stdoutFiles = FakeHcxCaptureFiles();
+        final stdoutFailure =
+            await repositoryWith(
+              QueuedProcessRunner()
+                ..runResults.add(failed(stdout: 'sin hashes', stderr: '')),
+              files: stdoutFiles,
+            ).finishCapture(
+              FinishHandshakeCaptureQuery(
+                backend: HandshakeBackend.hcx6,
+                interfaceName: 'wlan1',
+                pcapngPath: stdoutFiles.paths.pcapngPath,
+                hashPath: stdoutFiles.paths.hashPath,
+              ),
+            );
+        expect(stdoutFailure.errorOrNull?.code, 'hcx_conversion_failed');
+        expect(
+          (stdoutFailure.errorOrNull as CouldNotExecute?)?.details,
+          'sin hashes',
+        );
+
+        final throwingFiles = FakeHcxCaptureFiles();
+        final throwingResult =
+            await repositoryWith(
+              QueuedProcessRunner()..runError = StateError('boom'),
+              files: throwingFiles,
+            ).finishCapture(
+              FinishHandshakeCaptureQuery(
+                backend: HandshakeBackend.hcx7,
+                interfaceName: 'wlan1',
+                pcapngPath: throwingFiles.paths.pcapngPath,
+                hashPath: throwingFiles.paths.hashPath,
+              ),
+            );
+        expect(throwingResult.errorOrNull?.code, 'hcx_conversion_failed');
+        expect(throwingFiles.deleted, contains(throwingFiles.paths.pcapngPath));
+      },
+    );
+  });
+
+  group('airmon conversion', () {
+    test('stops airmon, restores the network and converts the cap', () async {
       final files = FakeHcxCaptureFiles();
-      final failed = HandshakeRepository(
-        processRunner: QueuedProcessRunner()
-          ..runResults.add(
-            const CommandResult(exitCode: 1, stdout: '', stderr: 'bad'),
-          ),
-        captureFiles: files,
-        parser: parser,
-      );
-      final failedResult = await failed.finishCapture(
-        FinishHandshakeCaptureQuery(
-          pcapngPath: files.paths.pcapngPath,
-          hashPath: files.paths.hashPath,
+      files.files[files.paths.hashPath] = [_hashLine];
+      final runner = QueuedProcessRunner()
+        ..runResults.addAll([
+          ok(),
+          ...List<CommandResult>.filled(5, ok()),
+          ok('ok'),
+        ]);
+      final result = await repositoryWith(runner, files: files).finishCapture(
+        const FinishHandshakeCaptureQuery(
+          backend: HandshakeBackend.airmon,
+          interfaceName: 'wlan1',
+          monitorInterface: 'wlan1mon',
+          pcapngPath: '/tmp/capture-01.cap',
+          hashPath: '/tmp/capture.hc22000',
         ),
       );
-      expect(failedResult.errorOrNull?.code, 'hcx_conversion_failed');
-      expect(files.deleted, contains(files.paths.pcapngPath));
 
-      final stdoutFiles = FakeHcxCaptureFiles();
-      final stdoutFailure = HandshakeRepository(
-        processRunner: QueuedProcessRunner()
-          ..runResults.add(
-            const CommandResult(exitCode: 1, stdout: 'sin hashes', stderr: ''),
-          ),
-        captureFiles: stdoutFiles,
-        parser: parser,
-      );
+      expect(result.valueOrNull?.hashCount, 1);
+      expect(runner.called('airmon-ng').single.arguments, ['stop', 'wlan1mon']);
+      expect(runner.called('hcxpcapngtool').single.arguments, [
+        '-o',
+        '/tmp/capture.hc22000',
+        '/tmp/capture-01.cap',
+      ]);
       expect(
-        (await stdoutFailure.finishCapture(
-          FinishHandshakeCaptureQuery(
-            pcapngPath: stdoutFiles.paths.pcapngPath,
-            hashPath: stdoutFiles.paths.hashPath,
-          ),
-        )).errorOrNull?.code,
-        'hcx_conversion_failed',
+        runner.called('systemctl').map((call) => call.arguments.join(' ')),
+        contains('start avahi-daemon'),
       );
+      expect(files.deleted, contains('/tmp/capture-01.cap'));
+      expect(files.deleted, isNot(contains('/tmp/capture.hc22000')));
+    });
 
-      final throwingFiles = FakeHcxCaptureFiles();
-      final throwing = HandshakeRepository(
-        processRunner: QueuedProcessRunner()..runError = StateError('boom'),
-        captureFiles: throwingFiles,
-        parser: parser,
-      );
-      final throwingResult = await throwing.finishCapture(
-        FinishHandshakeCaptureQuery(
-          pcapngPath: throwingFiles.paths.pcapngPath,
-          hashPath: throwingFiles.paths.hashPath,
+    test('deletes the monitor with iw when airmon stop fails', () async {
+      final files = FakeHcxCaptureFiles();
+      files.files[files.paths.hashPath] = [_hashLine];
+      final runner = QueuedProcessRunner()
+        ..runResults.addAll([
+          failed(),
+          ok(),
+          ...List<CommandResult>.filled(5, ok()),
+          ok('ok'),
+        ]);
+      final result = await repositoryWith(runner, files: files).finishCapture(
+        const FinishHandshakeCaptureQuery(
+          backend: HandshakeBackend.airmon,
+          interfaceName: 'wlan1',
+          monitorInterface: 'wlan1mon',
+          pcapngPath: '/tmp/capture-01.cap',
+          hashPath: '/tmp/capture.hc22000',
         ),
       );
-      expect(throwingResult.errorOrNull?.code, 'hcx_conversion_failed');
-      expect(
-        throwingFiles.deleted,
-        contains(throwingFiles.paths.pcapngPath),
+
+      expect(result.isSuccess, isTrue);
+      expect(runner.called('iw').single.arguments, ['dev', 'wlan1mon', 'del']);
+    });
+
+    test('skips stop and restore when the airmon state is missing', () async {
+      final files = FakeHcxCaptureFiles();
+      files.files[files.paths.hashPath] = [_hashLine];
+      final runner = QueuedProcessRunner()..runResults.add(ok('ok'));
+      final result = await repositoryWith(runner, files: files).finishCapture(
+        const FinishHandshakeCaptureQuery(
+          backend: HandshakeBackend.airmon,
+          interfaceName: '',
+          pcapngPath: '/tmp/capture-01.cap',
+          hashPath: '/tmp/capture.hc22000',
+        ),
       );
+
+      expect(result.isSuccess, isTrue);
+      expect(runner.called('airmon-ng'), isEmpty);
+      expect(runner.called('systemctl'), isEmpty);
+      expect(files.deleted, contains('/tmp/capture-01.cap'));
+    });
+
+    test('maps airmon conversion failures', () async {
+      final files = FakeHcxCaptureFiles();
+      final result =
+          await repositoryWith(
+            QueuedProcessRunner()
+              ..runResults.add(failed(stderr: 'bad convert')),
+            files: files,
+          ).finishCapture(
+            const FinishHandshakeCaptureQuery(
+              backend: HandshakeBackend.airmon,
+              interfaceName: '',
+              pcapngPath: '/tmp/capture-01.cap',
+              hashPath: '/tmp/capture.hc22000',
+            ),
+          );
+
+      expect(result.errorOrNull?.code, 'airmon_conversion_failed');
+      expect(files.deleted, contains('/tmp/capture-01.cap'));
     });
   });
 
   group('managed-mode restore', () {
     test('restores a monitor interface and reconnects it', () async {
       final runner = QueuedProcessRunner()
-        ..runResults.add(
-          const CommandResult(
-            exitCode: 0,
-            stdout: 'Interface wlan1\n\ttype monitor\n',
-            stderr: '',
-          ),
-        );
-      final repository = HandshakeRepository(
-        processRunner: runner,
-        captureFiles: FakeHcxCaptureFiles(),
-        parser: parser,
-      );
-      final result = await repository.restoreManagedInterface(
-        const RestoreManagedInterfaceQuery('wlan1'),
-      );
+        ..runResults.add(ok('Interface wlan1\n\ttype monitor\n'));
+      final result = await repositoryWith(runner)
+          .restoreManagedInterface(const RestoreManagedInterfaceQuery('wlan1'));
       expect(result.valueOrNull?.wasMonitor, isTrue);
       expect(runner.runCalls, greaterThan(2));
       expect(runner.lastExecutable, 'nmcli');
+      expect(
+        runner.called('systemctl').map((call) => call.arguments).toList(),
+        containsAll([
+          ['stop', 'NetworkManager'],
+          ['stop', 'wpa_supplicant'],
+          ['start', 'NetworkManager'],
+          ['start', 'wpa_supplicant'],
+          ['start', 'avahi-daemon'],
+        ]),
+      );
     });
 
     test('keeps an already managed interface and reconnects it', () async {
-      final runner = QueuedProcessRunner()
-        ..runResults.add(
-          const CommandResult(
-            exitCode: 0,
-            stdout: 'Interface wlan1\n\ttype managed\n',
-            stderr: '',
-          ),
-        );
-      final repository = HandshakeRepository(
-        processRunner: runner,
-        captureFiles: FakeHcxCaptureFiles(),
-        parser: parser,
+      final repository = repositoryWith(
+        QueuedProcessRunner()
+          ..runResults.add(ok('Interface wlan1\n\ttype managed\n')),
       );
       final result = await repository.restoreManagedInterface(
         const RestoreManagedInterfaceQuery('wlan1'),
@@ -512,32 +924,17 @@ Wiphy phy0
     });
 
     test('reports missing/unknown mode and failed mode changes', () async {
-      final missing = HandshakeRepository(
-        processRunner: QueuedProcessRunner()
-          ..runResults.add(
-            const CommandResult(exitCode: 1, stdout: '', stderr: 'no'),
-          ),
-        captureFiles: FakeHcxCaptureFiles(),
-        parser: parser,
+      final missing = repositoryWith(
+        QueuedProcessRunner()..runResults.add(failed(stderr: 'no')),
       );
-      expect(
-        (await missing.restoreManagedInterface(
-          const RestoreManagedInterfaceQuery('wlan1'),
-        )).errorOrNull?.code,
-        'interface_mode_unknown',
+      final missingResult = await missing.restoreManagedInterface(
+        const RestoreManagedInterfaceQuery('wlan1'),
       );
+      expect(missingResult.errorOrNull?.code, 'interface_mode_unknown');
+      expect((missingResult.errorOrNull as CouldNotExecute?)?.details, 'no');
 
-      final unknown = HandshakeRepository(
-        processRunner: QueuedProcessRunner()
-          ..runResults.add(
-            const CommandResult(
-              exitCode: 0,
-              stdout: 'type mesh',
-              stderr: '',
-            ),
-          ),
-        captureFiles: FakeHcxCaptureFiles(),
-        parser: parser,
+      final unknown = repositoryWith(
+        QueuedProcessRunner()..runResults.add(ok('type mesh')),
       );
       expect(
         (await unknown.restoreManagedInterface(
@@ -546,62 +943,102 @@ Wiphy phy0
         'interface_mode_unknown',
       );
 
-      final failed = HandshakeRepository(
-        processRunner: QueuedProcessRunner()
-          ..runResults.addAll(const [
-            CommandResult(
-              exitCode: 0,
-              stdout: 'type monitor',
-              stderr: '',
-            ),
-            CommandResult(exitCode: 0, stdout: '', stderr: ''),
-            CommandResult(exitCode: 1, stdout: '', stderr: 'busy'),
+      final failedRepository = repositoryWith(
+        QueuedProcessRunner()
+          ..runResults.addAll([
+            ok('type monitor'),
+            ok(),
+            ok(),
+            ok(),
+            ok(),
+            ok(),
+            failed(stderr: 'busy'),
           ]),
-        captureFiles: FakeHcxCaptureFiles(),
-        parser: parser,
       );
       expect(
-        (await failed.restoreManagedInterface(
+        (await failedRepository.restoreManagedInterface(
           const RestoreManagedInterfaceQuery('wlan1'),
         )).errorOrNull?.code,
         'interface_restore_failed',
       );
     });
 
-    test('ignores missing optional tools and maps unexpected exceptions',
-        () async {
-      final optionalToolsMissing = QueuedProcessRunner()
-        ..throwingExecutables.addAll(['nmcli', 'ip'])
-        ..runResults.add(
-          const CommandResult(
-            exitCode: 0,
-            stdout: 'type monitor',
-            stderr: '',
-          ),
+    test(
+      'ignores missing optional tools and maps unexpected exceptions',
+      () async {
+        final optionalToolsMissing = QueuedProcessRunner()
+          ..throwingExecutables.addAll(['nmcli', 'ip'])
+          ..runResults.add(ok('type monitor'));
+        final repository = repositoryWith(optionalToolsMissing);
+        expect(
+          (await repository.restoreManagedInterface(
+            const RestoreManagedInterfaceQuery('wlan1'),
+          )).valueOrNull?.wasMonitor,
+          isTrue,
         );
-      final repository = HandshakeRepository(
-        processRunner: optionalToolsMissing,
-        captureFiles: FakeHcxCaptureFiles(),
-        parser: parser,
-      );
-      expect(
-        (await repository.restoreManagedInterface(
-          const RestoreManagedInterfaceQuery('wlan1'),
-        )).valueOrNull?.wasMonitor,
-        isTrue,
-      );
 
-      final throwing = HandshakeRepository(
-        processRunner: QueuedProcessRunner()..runError = StateError('boom'),
-        captureFiles: FakeHcxCaptureFiles(),
-        parser: parser,
-      );
-      expect(
-        (await throwing.restoreManagedInterface(
-          const RestoreManagedInterfaceQuery('wlan1'),
-        )).errorOrNull?.code,
-        'interface_restore_failed',
-      );
-    });
+        final throwing = repositoryWith(
+          QueuedProcessRunner()..runError = StateError('boom'),
+        );
+        expect(
+          (await throwing.restoreManagedInterface(
+            const RestoreManagedInterfaceQuery('wlan1'),
+          )).errorOrNull?.code,
+          'interface_restore_failed',
+        );
+      },
+    );
   });
+}
+
+HandshakeRepository repositoryWith(
+  QueuedProcessRunner runner, {
+  FakeHcxCaptureFiles? files,
+  RecordingLogger? logger,
+  IHandshakeParser parser = const HandshakeParser(),
+}) {
+  return HandshakeRepository(
+    processRunner: runner,
+    captureFiles: files ?? FakeHcxCaptureFiles(),
+    parser: parser,
+    logger: logger,
+  );
+}
+
+CommandResult ok([String stdout = '']) =>
+    CommandResult(exitCode: 0, stdout: stdout, stderr: '');
+
+CommandResult failed({String stdout = '', String stderr = 'no'}) =>
+    CommandResult(exitCode: 1, stdout: stdout, stderr: stderr);
+
+CommandResult whichResult(bool installed) => installed
+    ? const CommandResult(exitCode: 0, stdout: '/usr/bin/tool', stderr: '')
+    : const CommandResult(exitCode: 1, stdout: '', stderr: '');
+
+QueuedProcessRunner detectionRunner({
+  CommandResult dump = const CommandResult(
+    exitCode: 0,
+    stdout: 'hcxdumptool 7.0.1 (C) ZeroBeat',
+    stderr: '',
+  ),
+  CommandResult convert = const CommandResult(
+    exitCode: 0,
+    stdout: 'hcxpcapngtool 7.0.1',
+    stderr: '',
+  ),
+  bool airmon = true,
+  bool airodump = true,
+}) {
+  return QueuedProcessRunner()
+    ..runResults.addAll([
+      dump,
+      convert,
+      whichResult(airmon),
+      whichResult(airodump),
+    ]);
+}
+
+final class _ThrowingParser implements IHandshakeParser {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw StateError('boom');
 }

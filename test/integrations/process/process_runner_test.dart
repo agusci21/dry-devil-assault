@@ -24,6 +24,9 @@ final class _FakeHandle implements IProcessHandle {
   Future<int> get exitCode => exitCompleter.future;
 
   @override
+  void interrupt() => kill();
+
+  @override
   void kill() => killCalls++;
 }
 
@@ -129,6 +132,29 @@ void main() {
 
       handle.kill();
       final code = await handle.exitCode;
+
+      expect(code, isNot(0));
+    });
+
+    test('interrupt terminates a real process with SIGINT', () async {
+      final runner = ProcessRunner();
+      final handle = await runner.start('sh', const ['-c', 'sleep 5']);
+
+      handle.interrupt();
+      final code = await handle.exitCode;
+
+      expect(code, isNot(0));
+    });
+
+    test('interrupt force-kills a process that ignores SIGINT', () async {
+      final runner = ProcessRunner();
+      final handle = await runner.start('sh', const [
+        '-c',
+        'trap "" INT TERM; sleep 10',
+      ]);
+
+      handle.interrupt();
+      final code = await handle.exitCode.timeout(const Duration(seconds: 8));
 
       expect(code, isNot(0));
     });

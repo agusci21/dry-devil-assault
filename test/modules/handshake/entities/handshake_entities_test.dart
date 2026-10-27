@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:dry_devil/modules/handshake/entities/handshake_backend.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_band.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_config.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_event.dart';
@@ -7,6 +8,7 @@ import 'package:dry_devil/modules/handshake/entities/handshake_record.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_session.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_stats.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_step.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_tool_info.dart';
 import 'package:dry_devil/modules/handshake/entities/hcx_command.dart';
 import 'package:dry_devil/modules/handshake/entities/hcx_version.dart';
 import 'package:dry_devil/modules/handshake/entities/wifi_access_point.dart';
@@ -240,19 +242,29 @@ void main() {
     expect(empty.hasHashes, isFalse);
     expect(empty, HandshakeConversion.empty());
     expect(empty, isNot(conversion));
-    expect(conversion, isNot(const HandshakeConversion(
-      hashCount: 4,
-      eapolCount: 2,
-      pmkidCount: 1,
-      essidCount: 1,
-      networks: [network],
-    )));
-    expect(network, isNot(const HandshakeNetwork(
-      bssid: 'aa:bb:cc:dd:ee:ff',
-      ssid: 'MiRed',
-      eapolCount: 2,
-      pmkidCount: 2,
-    )));
+    expect(
+      conversion,
+      isNot(
+        const HandshakeConversion(
+          hashCount: 4,
+          eapolCount: 2,
+          pmkidCount: 1,
+          essidCount: 1,
+          networks: [network],
+        ),
+      ),
+    );
+    expect(
+      network,
+      isNot(
+        const HandshakeNetwork(
+          bssid: 'aa:bb:cc:dd:ee:ff',
+          ssid: 'MiRed',
+          eapolCount: 2,
+          pmkidCount: 2,
+        ),
+      ),
+    );
   });
 
   test('outcome labels cover every value', () {
@@ -352,13 +364,7 @@ void main() {
     );
     expect(
       command,
-      isNot(
-        const HcxCommand(
-          executable: 'otro',
-          arguments: [],
-          summary: '',
-        ),
-      ),
+      isNot(const HcxCommand(executable: 'otro', arguments: [], summary: '')),
     );
     const info = HcxToolInfo(
       version: HcxVersion.v7,
@@ -374,10 +380,79 @@ void main() {
         convertToolVersion: 'c',
       ),
     );
-    expect(info, isNot(const HcxToolInfo(
-      version: HcxVersion.v6,
+    expect(
+      info,
+      isNot(
+        const HcxToolInfo(
+          version: HcxVersion.v6,
+          dumpToolVersion: 'd',
+          convertToolVersion: 'c',
+        ),
+      ),
+    );
+  });
+
+  test('HandshakeBackend and HandshakeToolInfo expose labels and equality', () {
+    expect(HandshakeBackend.hcx6.hcxVersion, HcxVersion.v6);
+    expect(HandshakeBackend.hcx7.hcxVersion, HcxVersion.v7);
+    expect(HandshakeBackend.airmon.hcxVersion, isNull);
+    expect(HandshakeBackend.airmon.isHcx, isFalse);
+    expect(HandshakeBackend.hcx7.isHcx, isTrue);
+
+    const hcx = HcxToolInfo(
+      version: HcxVersion.v7,
       dumpToolVersion: 'd',
       convertToolVersion: 'c',
-    )));
+    );
+    const both = HandshakeToolInfo(
+      hcx: hcx,
+      convertToolVersion: 'c',
+      airmonAvailable: true,
+      airodumpAvailable: true,
+      availableBackends: [HandshakeBackend.hcx7, HandshakeBackend.airmon],
+    );
+    expect(both.hasAny, isTrue);
+    expect(both.summary, 'HCX 7.x · airmon-ng');
+    expect(both.props, hasLength(5));
+    expect(
+      both,
+      const HandshakeToolInfo(
+        hcx: hcx,
+        convertToolVersion: 'c',
+        airmonAvailable: true,
+        airodumpAvailable: true,
+        availableBackends: [HandshakeBackend.hcx7, HandshakeBackend.airmon],
+      ),
+    );
+
+    const none = HandshakeToolInfo(
+      convertToolVersion: 'c',
+      airmonAvailable: false,
+      airodumpAvailable: false,
+      availableBackends: [],
+    );
+    expect(none.hasAny, isFalse);
+    expect(none.summary, 'Sin herramientas de captura');
+  });
+
+  test('sessions expose backend-specific defaults', () {
+    final scan = HandshakeScanSession(
+      stdoutLines: Stream<String>.empty(),
+      stderrLines: Stream<String>.empty(),
+      exitCode: Future<int>.value(0),
+      stop: () {},
+    );
+    expect(scan.accessPoints, isEmpty);
+    expect(scan.mode, WirelessInterfaceMode.monitor);
+
+    final capture = HandshakeSession(
+      pcapngPath: '/tmp/a.pcap',
+      hashPath: '/tmp/a.hc22000',
+      stdoutLines: Stream<String>.empty(),
+      stderrLines: Stream<String>.empty(),
+      exitCode: Future<int>.value(0),
+      stop: () {},
+    );
+    expect(capture.monitorInterface, isNull);
   });
 }

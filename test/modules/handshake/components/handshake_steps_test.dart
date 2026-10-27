@@ -6,6 +6,8 @@ import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/han
 import 'package:dry_devil/modules/handshake/components/handshake_panel/steps/handshake_adapter_step.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/steps/handshake_confirm_step.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/steps/handshake_target_step.dart';
+import 'package:dry_devil/modules/handshake/components/handshake_panel/widgets/handshake_option_tile.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_backend.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_config.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_step.dart';
 import 'package:dry_devil/modules/handshake/entities/hcx_command.dart';
@@ -35,12 +37,12 @@ Future<HandshakeCubit> _cubit(FakeHandshakeService service) async {
   return cubit;
 }
 
-Widget _wrap(Widget child) =>
-    wrap(SingleChildScrollView(child: child));
+Widget _wrap(Widget child) => wrap(SingleChildScrollView(child: child));
 
 void main() {
-  testWidgets('adapter step shows loading, empty and selectable states',
-      (tester) async {
+  testWidgets('adapter step shows loading, empty and selectable states', (
+    tester,
+  ) async {
     final service = FakeHandshakeService();
     final cubit = await _cubit(service);
 
@@ -60,6 +62,7 @@ void main() {
           state: HandshakeState.initial().copyWith(
             environmentKnown: true,
             toolInfo: defaultToolInfo,
+            backend: HandshakeBackend.hcx7,
             interfaces: const [],
           ),
           cubit: cubit,
@@ -67,6 +70,7 @@ void main() {
       ),
     );
     expect(find.textContaining('No se encontraron interfaces'), findsOneWidget);
+    await tester.ensureVisible(find.text('Actualizar adaptadores'));
     await tester.tap(find.text('Actualizar adaptadores'));
     await tester.pump();
     expect(service.interfaceCalls, 2);
@@ -92,7 +96,20 @@ void main() {
     expect(cubit.state.config.interfaceName, 'wlan0');
   });
 
-  testWidgets('target step renders all signal strengths', (tester) async {    final cubit = await _cubit(FakeHandshakeService());
+  testWidgets('adapter selects an installed capture backend', (tester) async {
+    final cubit = await _cubit(FakeHandshakeService());
+    await tester.pumpWidget(
+      _wrap(HandshakeAdapterStep(state: cubit.state, cubit: cubit)),
+    );
+    final airmonTile = find.widgetWithText(HandshakeOptionTile, 'airmon-ng');
+    await tester.ensureVisible(airmonTile);
+    await tester.tap(airmonTile);
+    await tester.pump();
+    expect(cubit.state.backend, HandshakeBackend.airmon);
+  });
+
+  testWidgets('target step renders all signal strengths', (tester) async {
+    final cubit = await _cubit(FakeHandshakeService());
     final accessPoints = [
       const WifiAccessPoint(
         bssid: 'aa:bb:cc:dd:ee:01',
@@ -168,8 +185,9 @@ void main() {
     expect(find.text('Iniciar captura'), findsOneWidget);
   });
 
-  testWidgets('target step shows new networks on wide and compact layouts',
-      (tester) async {
+  testWidgets('target step shows new networks on wide and compact layouts', (
+    tester,
+  ) async {
     final cubit = await _cubit(FakeHandshakeService());
     const first = WifiAccessPoint(
       bssid: 'aa:bb:cc:dd:ee:01',
@@ -205,8 +223,9 @@ void main() {
     expect(find.text('Redes nuevas'), findsOneWidget);
   });
 
-  testWidgets('target step shows discovered networks while scanning',
-      (tester) async {
+  testWidgets('target step shows discovered networks while scanning', (
+    tester,
+  ) async {
     final cubit = await _cubit(FakeHandshakeService());
     const discovered = WifiAccessPoint(
       bssid: 'aa:bb:cc:dd:ee:01',

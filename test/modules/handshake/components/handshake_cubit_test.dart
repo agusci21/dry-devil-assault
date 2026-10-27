@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_cubit.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_state.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_backend.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_event.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_band.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_record.dart';
@@ -29,6 +30,7 @@ HandshakeCubit buildCubit({
   FakeHandshakeHistoryService? history,
   Duration elapsedTick = const Duration(seconds: 1),
   Duration scanDuration = const Duration(seconds: 20),
+  Duration closeTimeout = const Duration(seconds: 10),
   String Function()? idGenerator,
   DateTime Function()? clock,
 }) {
@@ -38,6 +40,7 @@ HandshakeCubit buildCubit({
     parser: const HandshakeParser(),
     elapsedTick: elapsedTick,
     scanDuration: scanDuration,
+    closeTimeout: closeTimeout,
     captureIdGenerator: idGenerator,
     clock: clock,
   );
@@ -48,6 +51,7 @@ Future<HandshakeCubit> initializedCubit({
   FakeHandshakeHistoryService? history,
   Duration elapsedTick = const Duration(seconds: 1),
   Duration scanDuration = const Duration(seconds: 20),
+  Duration closeTimeout = const Duration(seconds: 10),
   String Function()? idGenerator,
   DateTime Function()? clock,
 }) async {
@@ -56,6 +60,7 @@ Future<HandshakeCubit> initializedCubit({
     history: history,
     elapsedTick: elapsedTick,
     scanDuration: scanDuration,
+    closeTimeout: closeTimeout,
     idGenerator: idGenerator,
     clock: clock,
   );
@@ -64,28 +69,41 @@ Future<HandshakeCubit> initializedCubit({
   return cubit;
 }
 
-const scanLine =
-    ' 6|08:43:02|08:43:02| -45|aabbccddeeff|MiRed';
+const scanLine = ' 6|08:43:02|08:43:02| -45|aabbccddeeff|MiRed';
 const captureLine = '14:22:01 M12   aabbccddeeff 112233445566 MiRed';
 const completeLine = '14:22:02 M123  aabbccddeeff 112233445566 MiRed';
 const pmkidLine = '14:22:03 PMKID aabbccddeeff 112233445566 MiRed';
 
 void main() {
   group('initialize', () {
-    test('selects a monitor-capable interface and exposes the version',
-        () async {
+    test(
+      'selects a monitor-capable interface and exposes the version',
+      () async {
+        final service = FakeHandshakeService()
+          ..interfacesOutput = const ListWirelessInterfacesSuccess([
+            WirelessInterface(name: 'wlan0', type: 'managed'),
+            defaultInterface,
+          ]);
+        final cubit = await initializedCubit(service: service);
+        expect(cubit.state.environmentKnown, isTrue);
+        expect(cubit.state.toolInfo?.hcx?.version, HcxVersion.v7);
+        expect(cubit.state.isRoot, isTrue);
+        expect(cubit.state.config.interfaceName, 'wlan1');
+        expect(cubit.state.interfaces, hasLength(2));
+        expect(cubit.state.interfacesLoading, isFalse);
+      },
+    );
+
+    test('reports an environment without capture backends', () async {
       final service = FakeHandshakeService()
-        ..interfacesOutput = const ListWirelessInterfacesSuccess([
-          WirelessInterface(name: 'wlan0', type: 'managed'),
-          defaultInterface,
-        ]);
+        ..environmentOutput = const CheckHandshakeEnvironmentSuccess(
+          toolInfo: noneToolInfo,
+          isRoot: true,
+        );
       final cubit = await initializedCubit(service: service);
-      expect(cubit.state.environmentKnown, isTrue);
-      expect(cubit.state.toolInfo?.version, HcxVersion.v7);
-      expect(cubit.state.isRoot, isTrue);
-      expect(cubit.state.config.interfaceName, 'wlan1');
-      expect(cubit.state.interfaces, hasLength(2));
-      expect(cubit.state.interfacesLoading, isFalse);
+      expect(cubit.state.backend, isNull);
+      expect(cubit.state.environmentError, contains('herramientas'));
+      expect(cubit.state.canGoNext, isFalse);
     });
 
     test('surfaces environment and interface failures', () async {
@@ -108,9 +126,7 @@ void main() {
         ..environmentOutput = const CheckHandshakeEnvironmentFailed(
           GenericError(),
         )
-        ..interfacesOutput = const ListWirelessInterfacesFailed(
-          GenericError(),
-        );
+        ..interfacesOutput = const ListWirelessInterfacesFailed(GenericError());
       final cubit = await initializedCubit(service: service);
       expect(cubit.state.environmentError, isNotNull);
 
@@ -132,51 +148,55 @@ void main() {
       await cubit.refreshInterfaces();
     });
 
-    test('keeps the current interface and falls back to the first one',
-        () async {
-      final service = FakeHandshakeService()
-        ..interfacesOutput = const ListWirelessInterfacesSuccess([
+    test(
+      'keeps the current interface and falls back to the first one',
+      () async {
+        final service = FakeHandshakeService()
+          ..interfacesOutput = const ListWirelessInterfacesSuccess([
+            WirelessInterface(name: 'wlan0', type: 'managed'),
+          ]);
+        final cubit = await initializedCubit(service: service);
+        expect(cubit.state.config.interfaceName, 'wlan0');
+        service.interfacesOutput = const ListWirelessInterfacesSuccess([
           WirelessInterface(name: 'wlan0', type: 'managed'),
+          WirelessInterface(name: 'wlan2', type: 'managed'),
         ]);
-      final cubit = await initializedCubit(service: service);
-      expect(cubit.state.config.interfaceName, 'wlan0');
-      service.interfacesOutput = const ListWirelessInterfacesSuccess([
-        WirelessInterface(name: 'wlan0', type: 'managed'),
-        WirelessInterface(name: 'wlan2', type: 'managed'),
-      ]);
-      await cubit.refreshInterfaces();
-      expect(cubit.state.config.interfaceName, 'wlan0');
-      service.interfacesOutput = const ListWirelessInterfacesSuccess([
-        WirelessInterface(name: 'wlan2', type: 'managed'),
-      ]);
-      await cubit.refreshInterfaces();
-      expect(cubit.state.config.interfaceName, 'wlan2');
-    });
+        await cubit.refreshInterfaces();
+        expect(cubit.state.config.interfaceName, 'wlan0');
+        service.interfacesOutput = const ListWirelessInterfacesSuccess([
+          WirelessInterface(name: 'wlan2', type: 'managed'),
+        ]);
+        await cubit.refreshInterfaces();
+        expect(cubit.state.config.interfaceName, 'wlan2');
+      },
+    );
   });
 
   group('configuration', () {
-    test('rebuilds the preview and clears the target on interface change',
-        () async {
-      final cubit = await initializedCubit();
-      cubit.selectAccessPoint(
-        const WifiAccessPoint(
-          bssid: 'aa:bb:cc:dd:ee:ff',
-          ssid: 'MiRed',
-          channel: 6,
-          frequencyMhz: 2437,
-          signalDbm: -45,
-        ),
-      );
-      expect(cubit.state.config.target, isNotNull);
-      expect(cubit.state.command, isNotNull);
-      expect(cubit.state.command!.display, contains('/tmp/dry_devil'));
+    test(
+      'rebuilds the preview and clears the target on interface change',
+      () async {
+        final cubit = await initializedCubit();
+        cubit.selectAccessPoint(
+          const WifiAccessPoint(
+            bssid: 'aa:bb:cc:dd:ee:ff',
+            ssid: 'MiRed',
+            channel: 6,
+            frequencyMhz: 2437,
+            signalDbm: -45,
+          ),
+        );
+        expect(cubit.state.config.target, isNotNull);
+        expect(cubit.state.command, isNotNull);
+        expect(cubit.state.command!.display, contains('/tmp/dry_devil'));
 
-      cubit.selectInterface('wlan9');
-      expect(cubit.state.config.interfaceName, 'wlan9');
-      expect(cubit.state.config.target, isNull);
-      expect(cubit.state.command, isNull);
-      expect(cubit.state.accessPoints, isEmpty);
-    });
+        cubit.selectInterface('wlan9');
+        expect(cubit.state.config.interfaceName, 'wlan9');
+        expect(cubit.state.config.target, isNull);
+        expect(cubit.state.command, isNull);
+        expect(cubit.state.accessPoints, isEmpty);
+      },
+    );
 
     test('applies every option through updateConfig', () async {
       final cubit = await initializedCubit();
@@ -210,6 +230,116 @@ void main() {
     });
   });
 
+  group('backend selection', () {
+    test('switches only to available backends and clears the target', () async {
+      final cubit = await initializedCubit();
+      cubit.selectAccessPoint(
+        const WifiAccessPoint(
+          bssid: 'aa:bb:cc:dd:ee:ff',
+          ssid: 'MiRed',
+          channel: 6,
+          frequencyMhz: 2437,
+          signalDbm: -45,
+        ),
+      );
+      expect(cubit.state.config.target, isNotNull);
+
+      cubit.selectBackend(HandshakeBackend.airmon);
+      expect(cubit.state.backend, HandshakeBackend.airmon);
+      expect(cubit.state.config.target, isNull);
+      expect(cubit.state.accessPoints, isEmpty);
+
+      cubit.selectBackend(HandshakeBackend.hcx6);
+      expect(cubit.state.backend, HandshakeBackend.airmon);
+      cubit.selectBackend(HandshakeBackend.airmon);
+      expect(cubit.state.backend, HandshakeBackend.airmon);
+    });
+
+    test('ignores backend changes while capturing', () async {
+      final handle = FakeProcessHandle();
+      final service = FakeHandshakeService()
+        ..captureOutput = StartHandshakeCaptureSuccess(
+          captureSessionFrom(handle),
+        );
+      final cubit = await initializedCubit(service: service);
+      cubit.selectAccessPoint(
+        const WifiAccessPoint(
+          bssid: 'aa:bb:cc:dd:ee:ff',
+          ssid: 'MiRed',
+          channel: 6,
+          frequencyMhz: 2437,
+          signalDbm: -45,
+        ),
+      );
+      cubit.goToStep(HandshakeStep.confirm);
+      await cubit.start();
+      expect(cubit.state.phase, HandshakePhase.capturing);
+      cubit.selectBackend(HandshakeBackend.airmon);
+      expect(cubit.state.backend, HandshakeBackend.hcx7);
+      handle.finish(0);
+      await pumpEventQueue();
+      await cubit.close();
+    });
+
+    test('seeds access points from an airmon scan', () async {
+      final handle = FakeProcessHandle();
+      final points = List<WifiAccessPoint>.generate(
+        101,
+        (index) => WifiAccessPoint(
+          bssid: '00:00:00:00:00:${index.toRadixString(16).padLeft(2, '0')}',
+          ssid: 'Red$index',
+          channel: 6,
+          frequencyMhz: 2437,
+          signalDbm: -40 - index,
+        ),
+      );
+      final service = FakeHandshakeService()
+        ..scanOutput = ScanAccessPointsSuccess(
+          scanSessionFrom(
+            handle,
+            accessPoints: points,
+            mode: WirelessInterfaceMode.managed,
+          ),
+        );
+      final cubit = await initializedCubit(service: service);
+      cubit.selectBackend(HandshakeBackend.airmon);
+      unawaited(cubit.startScan());
+      await pumpEventQueue();
+      expect(cubit.state.accessPoints, hasLength(100));
+      expect(cubit.state.interfaceMode, WirelessInterfaceMode.managed);
+      await handle.finish(0);
+      await pumpEventQueue();
+      await cubit.close();
+    });
+
+    test('parses an airmon handshake event during capture', () async {
+      final handle = FakeProcessHandle();
+      final service = FakeHandshakeService()
+        ..captureOutput = StartHandshakeCaptureSuccess(
+          captureSessionFrom(handle, monitorInterface: 'wlan1mon'),
+        );
+      final cubit = await initializedCubit(service: service);
+      cubit.selectBackend(HandshakeBackend.airmon);
+      cubit.selectAccessPoint(
+        const WifiAccessPoint(
+          bssid: 'aa:bb:cc:dd:ee:ff',
+          ssid: 'MiRed',
+          channel: 6,
+          frequencyMhz: 2437,
+          signalDbm: -45,
+        ),
+      );
+      cubit.goToStep(HandshakeStep.confirm);
+      await cubit.start();
+      handle.emitStdout('WPA handshake: AA:BB:CC:DD:EE:FF');
+      await pumpEventQueue();
+      expect(cubit.state.stats.complete, 1);
+      await handle.finish(0);
+      await pumpEventQueue();
+      await cubit.close();
+    });
+  });
+
   group('discovery', () {
     test('parses, deduplicates and sorts access points', () async {
       final handle = FakeProcessHandle();
@@ -219,15 +349,9 @@ void main() {
       final future = cubit.startScan();
       await pumpEventQueue();
       handle.emitStdout(scanLine);
-      handle.emitStdout(
-        ' 1|08:44:02|08:44:02| -80|aabbccddeeff|MiRed',
-      );
-      handle.emitStdout(
-        ' 6|08:44:03|08:44:03| -45|aabbccddeeff|MiRed',
-      );
-      handle.emitStdout(
-        ' 11|08:44:04|08:44:04| -60|112233445566|Otra',
-      );
+      handle.emitStdout(' 1|08:44:02|08:44:02| -80|aabbccddeeff|MiRed');
+      handle.emitStdout(' 6|08:44:03|08:44:03| -45|aabbccddeeff|MiRed');
+      handle.emitStdout(' 11|08:44:04|08:44:04| -60|112233445566|Otra');
       handle.emitStdout('basura');
       handle.emitStderr('failed to set monitor mode');
       await pumpEventQueue();
@@ -472,78 +596,80 @@ void main() {
   });
 
   group('capture lifecycle', () {
-    test('streams readable events and auto-stops on a complete handshake',
-        () async {
-      final handle = FakeProcessHandle();
-      final service = FakeHandshakeService()
-        ..captureOutput = StartHandshakeCaptureSuccess(
-          captureSessionFrom(handle),
+    test(
+      'streams readable events and auto-stops on a complete handshake',
+      () async {
+        final handle = FakeProcessHandle();
+        final service = FakeHandshakeService()
+          ..captureOutput = StartHandshakeCaptureSuccess(
+            captureSessionFrom(handle),
+          );
+        final history = FakeHandshakeHistoryService();
+        final cubit = await initializedCubit(
+          service: service,
+          history: history,
         );
-      final history = FakeHandshakeHistoryService();
-      final cubit = await initializedCubit(
-        service: service,
-        history: history,
-      );
-      cubit.setStopAfterFirstHandshake(true);
-      cubit.selectAccessPoint(
-        const WifiAccessPoint(
-          bssid: 'aa:bb:cc:dd:ee:ff',
-          ssid: 'MiRed',
-          channel: 6,
-          frequencyMhz: 2437,
-          signalDbm: -45,
-        ),
-      );
-      cubit.nextStep();
-      await pumpEventQueue();
-      cubit.nextStep();
-      expect(cubit.state.step, HandshakeStep.options);
-      cubit.nextStep();
-      expect(cubit.state.step, HandshakeStep.confirm);
-      expect(cubit.state.canGoNext, isFalse);
-      expect(cubit.state.canExecute, isTrue);
+        cubit.setStopAfterFirstHandshake(true);
+        cubit.selectAccessPoint(
+          const WifiAccessPoint(
+            bssid: 'aa:bb:cc:dd:ee:ff',
+            ssid: 'MiRed',
+            channel: 6,
+            frequencyMhz: 2437,
+            signalDbm: -45,
+          ),
+        );
+        cubit.nextStep();
+        await pumpEventQueue();
+        cubit.nextStep();
+        expect(cubit.state.step, HandshakeStep.options);
+        cubit.nextStep();
+        expect(cubit.state.step, HandshakeStep.confirm);
+        expect(cubit.state.canGoNext, isFalse);
+        expect(cubit.state.canExecute, isTrue);
 
-      await cubit.start();
-      expect(cubit.state.phase, HandshakePhase.capturing);
-      expect(cubit.state.hashPath, '/tmp/capture.hc22000');
-      handle.emitStdout(captureLine);
-      handle.emitStdout(completeLine);
-      await pumpEventQueue();
-      expect(cubit.state.phase, HandshakePhase.finishing);
-      expect(cubit.state.events, hasLength(2));
-      expect(cubit.state.stats.eapol, 2);
-      expect(cubit.state.stats.complete, 1);
-      expect(handle.killCalls, 1);
+        await cubit.start();
+        expect(cubit.state.phase, HandshakePhase.capturing);
+        expect(cubit.state.hashPath, '/tmp/capture.hc22000');
+        handle.emitStdout(captureLine);
+        handle.emitStdout(completeLine);
+        await pumpEventQueue();
+        expect(cubit.state.phase, HandshakePhase.finishing);
+        expect(cubit.state.events, hasLength(2));
+        expect(cubit.state.stats.eapol, 2);
+        expect(cubit.state.stats.complete, 1);
+        expect(handle.killCalls, 1);
 
-      service.finishOutput = const FinishHandshakeCaptureSuccess(
-        HandshakeConversion(
-          hashCount: 1,
-          eapolCount: 1,
-          pmkidCount: 0,
-          essidCount: 1,
-          networks: [
-            HandshakeNetwork(
-              bssid: 'aa:bb:cc:dd:ee:ff',
-              ssid: 'MiRed',
-              eapolCount: 1,
-              pmkidCount: 0,
-            ),
-          ],
-        ),
-      );
-      await handle.finish(0);
-      await pumpEventQueue();
-      expect(cubit.state.phase, HandshakePhase.finished);
-      expect(cubit.state.outcome, HandshakeOutcome.completed);
-      expect(cubit.state.autoStopped, isTrue);
-      expect(cubit.state.conversion?.hashCount, 1);
-      expect(cubit.state.historySaved, isTrue);
-      expect(history.saveCalls, 1);
-      final record = history.lastSaveInput!.record;
-      expect(record.targetSsid, 'MiRed');
-      expect(record.hashCount, 1);
-      expect(record.hashPath, '/tmp/capture.hc22000');
-    });
+        service.finishOutput = const FinishHandshakeCaptureSuccess(
+          HandshakeConversion(
+            hashCount: 1,
+            eapolCount: 1,
+            pmkidCount: 0,
+            essidCount: 1,
+            networks: [
+              HandshakeNetwork(
+                bssid: 'aa:bb:cc:dd:ee:ff',
+                ssid: 'MiRed',
+                eapolCount: 1,
+                pmkidCount: 0,
+              ),
+            ],
+          ),
+        );
+        await handle.finish(0);
+        await pumpEventQueue();
+        expect(cubit.state.phase, HandshakePhase.finished);
+        expect(cubit.state.outcome, HandshakeOutcome.completed);
+        expect(cubit.state.autoStopped, isTrue);
+        expect(cubit.state.conversion?.hashCount, 1);
+        expect(cubit.state.historySaved, isTrue);
+        expect(history.saveCalls, 1);
+        final record = history.lastSaveInput!.record;
+        expect(record.targetSsid, 'MiRed');
+        expect(record.hashCount, 1);
+        expect(record.hashPath, '/tmp/capture.hc22000');
+      },
+    );
 
     test('counts unique APs/clients and caps the event list', () async {
       final handle = FakeProcessHandle();
@@ -596,44 +722,46 @@ void main() {
       expect(cubit.state.historySaved, isTrue);
     });
 
-    test('maps process failure, conversion failure and history failure',
-        () async {
-      final handle = FakeProcessHandle();
-      final service = FakeHandshakeService()
-        ..captureOutput = StartHandshakeCaptureSuccess(
-          captureSessionFrom(handle),
-        )
-        ..finishOutput = const FinishHandshakeCaptureFailed(
-          CouldNotExecute('hcx_conversion_failed'),
+    test(
+      'maps process failure, conversion failure and history failure',
+      () async {
+        final handle = FakeProcessHandle();
+        final service = FakeHandshakeService()
+          ..captureOutput = StartHandshakeCaptureSuccess(
+            captureSessionFrom(handle),
+          )
+          ..finishOutput = const FinishHandshakeCaptureFailed(
+            CouldNotExecute('hcx_conversion_failed'),
+          );
+        final history = FakeHandshakeHistoryService()
+          ..saveOutput = const SaveHandshakeCaptureFailed(GenericError());
+        final cubit = await initializedCubit(
+          service: service,
+          history: history,
         );
-      final history = FakeHandshakeHistoryService()
-        ..saveOutput = const SaveHandshakeCaptureFailed(GenericError());
-      final cubit = await initializedCubit(
-        service: service,
-        history: history,
-      );
-      cubit.setStopAfterFirstHandshake(true);
-      cubit.selectAccessPoint(
-        const WifiAccessPoint(
-          bssid: 'aa:bb:cc:dd:ee:ff',
-          ssid: 'MiRed',
-          channel: 6,
-          frequencyMhz: 2437,
-          signalDbm: -45,
-        ),
-      );
-      cubit.nextStep();
-      await pumpEventQueue();
-      cubit.nextStep();
-      cubit.nextStep();
-      await cubit.start();
-      await handle.finish(1);
-      await pumpEventQueue();
-      expect(cubit.state.outcome, HandshakeOutcome.failed);
-      expect(cubit.state.conversionError, contains('convertir'));
-      expect(cubit.state.historyError, isNotNull);
-      expect(history.lastSaveInput!.record.error, isNotNull);
-    });
+        cubit.setStopAfterFirstHandshake(true);
+        cubit.selectAccessPoint(
+          const WifiAccessPoint(
+            bssid: 'aa:bb:cc:dd:ee:ff',
+            ssid: 'MiRed',
+            channel: 6,
+            frequencyMhz: 2437,
+            signalDbm: -45,
+          ),
+        );
+        cubit.nextStep();
+        await pumpEventQueue();
+        cubit.nextStep();
+        cubit.nextStep();
+        await cubit.start();
+        await handle.finish(1);
+        await pumpEventQueue();
+        expect(cubit.state.outcome, HandshakeOutcome.failed);
+        expect(cubit.state.conversionError, contains('convertir'));
+        expect(cubit.state.historyError, isNotNull);
+        expect(history.lastSaveInput!.record.error, isNotNull);
+      },
+    );
 
     test('reports a start failure and exposes retry actions', () async {
       final service = FakeHandshakeService()
@@ -735,8 +863,70 @@ void main() {
       expect(handle.killCalls, 1);
       await handle.finish(0);
       await pumpEventQueue();
+      // The output grace period expires and the discarded capture is not
+      // converted after edit().
+      await Future<void>.delayed(const Duration(milliseconds: 2100));
+      expect(service.finishCalls, 0);
       expect(cubit.state.phase, HandshakePhase.configuring);
       await cubit.close();
+    });
+
+    test('close waits for the capture conversion before disposing', () async {
+      final handle = FakeProcessHandle();
+      final service = FakeHandshakeService()
+        ..captureOutput = StartHandshakeCaptureSuccess(
+          captureSessionFrom(handle),
+        );
+      final history = FakeHandshakeHistoryService();
+      final cubit = await initializedCubit(service: service, history: history);
+      cubit.selectAccessPoint(
+        const WifiAccessPoint(
+          bssid: 'aa:bb:cc:dd:ee:ff',
+          ssid: 'MiRed',
+          channel: 6,
+          frequencyMhz: 2437,
+          signalDbm: -45,
+        ),
+      );
+      cubit.goToStep(HandshakeStep.confirm);
+      await cubit.start();
+
+      final closing = cubit.close();
+      await pumpEventQueue();
+      expect(handle.killCalls, 1);
+      await handle.finish(0);
+      await closing;
+
+      expect(service.finishCalls, 1);
+      expect(history.saveCalls, 1);
+      expect(cubit.state.phase, HandshakePhase.finished);
+    });
+
+    test('close gives up after the configured timeout', () async {
+      final handle = FakeProcessHandle();
+      final service = FakeHandshakeService()
+        ..captureOutput = StartHandshakeCaptureSuccess(
+          captureSessionFrom(handle),
+        );
+      final cubit = await initializedCubit(
+        service: service,
+        closeTimeout: const Duration(milliseconds: 10),
+      );
+      cubit.selectAccessPoint(
+        const WifiAccessPoint(
+          bssid: 'aa:bb:cc:dd:ee:ff',
+          ssid: 'MiRed',
+          channel: 6,
+          frequencyMhz: 2437,
+          signalDbm: -45,
+        ),
+      );
+      cubit.goToStep(HandshakeStep.confirm);
+      await cubit.start();
+
+      await cubit.close();
+      expect(service.finishCalls, 0);
+      await handle.finish(0);
     });
 
     test('ignores capture input without a runnable environment', () async {

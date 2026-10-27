@@ -33,14 +33,13 @@ final class HandshakeAdapterStep extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final selected = _selected;
+    final info = state.toolInfo;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         DdExpansionPanel(
           title: 'Herramientas',
-          subtitle: state.toolInfo == null
-              ? 'Comprobando…'
-              : 'hcxdumptool ${state.toolInfo!.version.label}',
+          subtitle: info?.summary ?? 'Comprobando…',
           icon: Icons.build_outlined,
           initiallyExpanded: true,
           child: Column(
@@ -51,17 +50,42 @@ final class HandshakeAdapterStep extends StatelessWidget {
                   message: state.environmentError!,
                   onRetry: cubit.retryEnvironment,
                 )
-              else if (state.toolInfo != null) ...[
-                DdInfoRow(
-                  label: 'hcxdumptool',
-                  value: state.toolInfo!.dumpToolVersion,
-                  mono: true,
-                ),
+              else if (info != null) ...[
+                if (info.hcx case final hcx?)
+                  DdInfoRow(
+                    label: 'hcxdumptool',
+                    value: hcx.dumpToolVersion,
+                    mono: true,
+                  ),
                 DdInfoRow(
                   label: 'hcxpcapngtool',
-                  value: state.toolInfo!.convertToolVersion,
+                  value: info.convertToolVersion,
                   mono: true,
                 ),
+                if (info.airmonAvailable)
+                  const DdInfoRow(label: 'airmon-ng', value: 'disponible'),
+                if (info.airodumpAvailable)
+                  const DdInfoRow(label: 'airodump-ng', value: 'disponible'),
+                if (info.availableBackends.isNotEmpty) ...[
+                  const SizedBox(height: DdSpacing.sm),
+                  const DdText(
+                    'Backend de captura',
+                    variant: DdTextVariant.label,
+                  ),
+                  const SizedBox(height: DdSpacing.xs),
+                  for (final backend in info.availableBackends) ...[
+                    HandshakeOptionTile(
+                      icon: backend.isHcx
+                          ? Icons.terminal
+                          : Icons.wifi_tethering,
+                      title: backend.label,
+                      subtitle: backend.description,
+                      selected: state.backend == backend,
+                      onTap: () => cubit.selectBackend(backend),
+                    ),
+                    const SizedBox(height: DdSpacing.xs),
+                  ],
+                ],
               ],
               if (state.environmentKnown && !state.isRoot)
                 DdAlert(message: state.privilegeWarning!),
@@ -126,7 +150,7 @@ final class HandshakeAdapterStep extends StatelessWidget {
                 label: state.scanning ? 'Buscando redes…' : 'Buscar redes',
                 icon: Icons.wifi_find,
                 onPressed:
-                    state.toolInfo != null &&
+                    state.backend != null &&
                         state.config.hasInterface &&
                         !state.scanning
                     ? cubit.nextStep
@@ -134,8 +158,8 @@ final class HandshakeAdapterStep extends StatelessWidget {
               ),
               const SizedBox(height: DdSpacing.xs),
               const DdText(
-                'La búsqueda usa rcascan y comprueba que el adaptador pueda '
-                'inyectar tramas. No ataca ninguna red.',
+                'La búsqueda usa hcxdumptool rcascan o iw scan según el '
+                'backend. No ataca ninguna red.',
                 variant: DdTextVariant.caption,
                 color: AppColors.textSecondary,
               ),

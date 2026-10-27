@@ -1,11 +1,13 @@
 import 'package:equatable/equatable.dart';
 
+import 'package:dry_devil/modules/handshake/entities/handshake_backend.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_config.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_event.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_record.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_session.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_stats.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_step.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_tool_info.dart';
 import 'package:dry_devil/modules/handshake/entities/hcx_command.dart';
 import 'package:dry_devil/modules/handshake/entities/wifi_access_point.dart';
 import 'package:dry_devil/modules/handshake/entities/wireless_interface.dart';
@@ -25,6 +27,7 @@ final class HandshakeState extends Equatable {
     required this.step,
     required this.environmentKnown,
     required this.toolInfo,
+    required this.backend,
     required this.isRoot,
     required this.environmentError,
     required this.managementMessage,
@@ -61,6 +64,7 @@ final class HandshakeState extends Equatable {
       step = HandshakeStep.adapter,
       environmentKnown = false,
       toolInfo = null,
+      backend = null,
       isRoot = false,
       environmentError = null,
       managementMessage = null,
@@ -94,7 +98,8 @@ final class HandshakeState extends Equatable {
   final HandshakeConfig config;
   final HandshakeStep step;
   final bool environmentKnown;
-  final HcxToolInfo? toolInfo;
+  final HandshakeToolInfo? toolInfo;
+  final HandshakeBackend? backend;
   final bool isRoot;
   final String? environmentError;
   final String? managementMessage;
@@ -134,11 +139,16 @@ final class HandshakeState extends Equatable {
 
   bool get hasPrevious => step.index > 0;
 
+  bool get _backendReady =>
+      backend != null &&
+      (!environmentKnown ||
+          (toolInfo?.availableBackends.contains(backend) ?? false));
+
   bool get canGoNext {
     if (phase != HandshakePhase.configuring || scanning) return false;
     if (environmentKnown && toolInfo == null) return false;
     return switch (step) {
-      HandshakeStep.adapter => config.hasInterface,
+      HandshakeStep.adapter => _backendReady && config.hasInterface,
       HandshakeStep.target => config.hasTarget,
       HandshakeStep.options => true,
       HandshakeStep.confirm => false,
@@ -151,16 +161,16 @@ final class HandshakeState extends Equatable {
       command != null &&
       environmentKnown &&
       toolInfo != null &&
+      _backendReady &&
       isRoot &&
       config.hasInterface &&
       config.hasTarget &&
       !scanning;
 
   /// Non-blocking warning shown on the confirmation step.
-  String? get privilegeWarning =>
-      environmentKnown && !isRoot
-      ? 'hcxdumptool necesita root. Ejecuta la app como root en la Pi; '
-            'sin privilegios la captura fallará.'
+  String? get privilegeWarning => environmentKnown && !isRoot
+      ? 'La captura necesita root. Ejecuta la app como root en la Pi; '
+            'sin privilegios el escaneo y la captura fallarán.'
       : null;
 
   HandshakeState copyWith({
@@ -168,6 +178,7 @@ final class HandshakeState extends Equatable {
     HandshakeStep? step,
     bool? environmentKnown,
     Object? toolInfo = _unset,
+    Object? backend = _unset,
     bool? isRoot,
     Object? environmentError = _unset,
     Object? managementMessage = _unset,
@@ -204,7 +215,10 @@ final class HandshakeState extends Equatable {
       environmentKnown: environmentKnown ?? this.environmentKnown,
       toolInfo: identical(toolInfo, _unset)
           ? this.toolInfo
-          : toolInfo as HcxToolInfo?,
+          : toolInfo as HandshakeToolInfo?,
+      backend: identical(backend, _unset)
+          ? this.backend
+          : backend as HandshakeBackend?,
       isRoot: isRoot ?? this.isRoot,
       environmentError: identical(environmentError, _unset)
           ? this.environmentError
@@ -219,8 +233,7 @@ final class HandshakeState extends Equatable {
           ? this.interfacesError
           : interfacesError as String?,
       accessPoints: accessPoints ?? this.accessPoints,
-      newAccessPointBssids:
-          newAccessPointBssids ?? this.newAccessPointBssids,
+      newAccessPointBssids: newAccessPointBssids ?? this.newAccessPointBssids,
       scanning: scanning ?? this.scanning,
       scanError: identical(scanError, _unset)
           ? this.scanError
@@ -234,9 +247,7 @@ final class HandshakeState extends Equatable {
       events: events ?? this.events,
       eventsTruncated: eventsTruncated ?? this.eventsTruncated,
       stats: stats ?? this.stats,
-      exitCode: identical(exitCode, _unset)
-          ? this.exitCode
-          : exitCode as int?,
+      exitCode: identical(exitCode, _unset) ? this.exitCode : exitCode as int?,
       startedAt: identical(startedAt, _unset)
           ? this.startedAt
           : startedAt as DateTime?,
@@ -268,6 +279,7 @@ final class HandshakeState extends Equatable {
     step,
     environmentKnown,
     toolInfo,
+    backend,
     isRoot,
     environmentError,
     managementMessage,

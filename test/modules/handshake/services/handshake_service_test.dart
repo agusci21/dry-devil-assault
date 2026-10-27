@@ -2,8 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/core/result/result.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_backend.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_session.dart';
-import 'package:dry_devil/modules/handshake/entities/hcx_version.dart';
 import 'package:dry_devil/modules/handshake/services/handshake/handshake_service.dart';
 import 'package:dry_devil/modules/handshake/services/handshake/input_output/check_environment/check_environment_input.dart';
 import 'package:dry_devil/modules/handshake/services/handshake/input_output/check_environment/check_environment_output.dart';
@@ -32,8 +32,13 @@ void main() {
       (output as CheckHandshakeEnvironmentSuccess).isRoot,
       isTrue,
     );
+    expect(output.toolInfo, defaultToolInfo);
+    expect(output.toolInfo.availableBackends, [
+      HandshakeBackend.hcx7,
+      HandshakeBackend.airmon,
+    ]);
 
-    repository.toolsResult = const Failure(
+    repository.environmentResult = const Failure(
       CouldNotExecute('missing'),
     );
     expect(
@@ -41,7 +46,7 @@ void main() {
       isA<CheckHandshakeEnvironmentFailed>(),
     );
 
-    repository.toolsResult = const Success(defaultToolInfo);
+    repository.environmentResult = const Success(defaultToolInfo);
     repository.rootResult = const Failure(GenericError());
     expect(
       await service.checkEnvironment(const CheckHandshakeEnvironmentInput()),
@@ -71,17 +76,18 @@ void main() {
     );
     final success = await service.scanAccessPoints(
       const ScanAccessPointsInput(
-        version: HcxVersion.v7,
+        backend: HandshakeBackend.airmon,
         interfaceName: 'wlan1',
       ),
     );
     expect(success, isA<ScanAccessPointsSuccess>());
     expect(repository.lastScanQuery?.interfaceName, 'wlan1');
+    expect(repository.lastScanQuery?.backend, HandshakeBackend.airmon);
     repository.scanResult = const Failure(GenericError());
     expect(
       await service.scanAccessPoints(
         const ScanAccessPointsInput(
-          version: HcxVersion.v7,
+          backend: HandshakeBackend.hcx6,
           interfaceName: 'wlan1',
         ),
       ),
@@ -97,18 +103,19 @@ void main() {
     );
     final success = await service.startCapture(
       StartHandshakeCaptureInput(
-        version: HcxVersion.v6,
+        backend: HandshakeBackend.hcx6,
         config: targetedConfig(),
         captureId: '7',
       ),
     );
     expect(success, isA<StartHandshakeCaptureSuccess>());
     expect(repository.lastCaptureQuery?.captureId, '7');
+    expect(repository.lastCaptureQuery?.backend, HandshakeBackend.hcx6);
     repository.captureResult = const Failure(GenericError());
     expect(
       await service.startCapture(
         StartHandshakeCaptureInput(
-          version: HcxVersion.v6,
+          backend: HandshakeBackend.airmon,
           config: targetedConfig(),
           captureId: '7',
         ),
@@ -125,17 +132,28 @@ void main() {
     );
     final success = await service.finishCapture(
       const FinishHandshakeCaptureInput(
-        pcapngPath: '/tmp/a.pcapng',
+        backend: HandshakeBackend.airmon,
+        interfaceName: 'wlan1',
+        pcapngPath: '/tmp/a-01.cap',
         hashPath: '/tmp/a.hc22000',
+        monitorInterface: 'wlan1mon',
         targetBssid: 'aa',
       ),
     );
     expect(success, isA<FinishHandshakeCaptureSuccess>());
     expect(repository.lastFinishQuery?.targetBssid, 'aa');
+    expect(
+      repository.lastFinishQuery?.backend,
+      HandshakeBackend.airmon,
+    );
+    expect(repository.lastFinishQuery?.interfaceName, 'wlan1');
+    expect(repository.lastFinishQuery?.monitorInterface, 'wlan1mon');
     repository.conversionResult = const Failure(GenericError());
     expect(
       await service.finishCapture(
         const FinishHandshakeCaptureInput(
+          backend: HandshakeBackend.hcx7,
+          interfaceName: 'wlan1',
           pcapngPath: '/tmp/a.pcapng',
           hashPath: '/tmp/a.hc22000',
         ),

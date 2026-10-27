@@ -1,36 +1,20 @@
+import 'package:dry_devil/modules/handshake/entities/handshake_backend.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_config.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_band.dart';
 import 'package:dry_devil/modules/handshake/entities/hcx_command.dart';
 import 'package:dry_devil/modules/handshake/entities/hcx_version.dart';
-
-/// Builds the CLI dialect of one hcxdumptool generation.
-abstract interface class IHcxCommandBuilder {
-  HcxVersion get version;
-
-  HcxCommand buildScan(HandshakeConfig config);
-
-  HcxCommand buildCapture(HandshakeConfig config, String pcapngPath);
-}
-
-/// Selects the builder for the version reported by the installed binary.
-final class HcxCommandBuilderResolver {
-  const HcxCommandBuilderResolver();
-
-  IHcxCommandBuilder? resolve(HcxVersion? version) => switch (version) {
-    HcxVersion.v6 => const HcxCommandBuilderV6(),
-    HcxVersion.v7 => const HcxCommandBuilderV7(),
-    null => null,
-  };
-}
+import 'package:dry_devil/modules/handshake/services/command_builder/capture_command_builder.dart';
 
 /// Current upstream dialect (primary target).
 ///
 /// Uses `--rds=4` (waterfall) so only EAPOL/PMKID events are printed, and
 /// `-f <MHz>` to lock the selected AP without relying on band suffixes.
-final class HcxCommandBuilderV7 implements IHcxCommandBuilder {
+final class HcxCommandBuilderV7 implements ICaptureCommandBuilder {
   const HcxCommandBuilderV7();
 
   @override
+  HandshakeBackend get backend => HandshakeBackend.hcx7;
+
   HcxVersion get version => HcxVersion.v7;
 
   @override
@@ -72,10 +56,7 @@ final class HcxCommandBuilderV7 implements IHcxCommandBuilder {
         case HandshakeBand.only24:
           arguments.addAll(['-c', '1a,6a,11a']);
         case HandshakeBand.only5:
-          arguments.addAll([
-            '-c',
-            '36b,40b,44b,48b,149b,153b,157b,161b,165b',
-          ]);
+          arguments.addAll(['-c', '36b,40b,44b,48b,149b,153b,157b,161b,165b']);
       }
     }
     if (config.passive) {
@@ -113,10 +94,12 @@ final class HcxCommandBuilderV7 implements IHcxCommandBuilder {
 }
 
 /// Debian bookworm / Raspberry Pi OS dialect.
-final class HcxCommandBuilderV6 implements IHcxCommandBuilder {
+final class HcxCommandBuilderV6 implements ICaptureCommandBuilder {
   const HcxCommandBuilderV6();
 
   @override
+  HandshakeBackend get backend => HandshakeBackend.hcx6;
+
   HcxVersion get version => HcxVersion.v6;
 
   @override

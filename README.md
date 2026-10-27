@@ -22,13 +22,14 @@ Base de arquitectura lista para que un LLM genere las features. Hoy implementa:
   coloreado y táctil, explicación y consola en vivo con scroll y botones.
   Ver [`docs/features/nmap/flow.md`](docs/features/nmap/flow.md) y el
   [`catálogo`](docs/features/nmap/catalog.md).
-- **Captura de handshakes** (`hcxtools`): asistente táctil de 4 pasos
-  (adaptador, red objetivo, opciones, confirmar), descubrimiento rcascan con
-  marca de **redes nuevas**, captura pasiva por defecto o activa opcional,
-  consola de eventos legibles, diales de métricas, liberación/reconexión de la
-  interfaz (modo monitor ⇄ gestionado), conversión a `.22000`, filtrado por
-  BSSID y guardado en Hive. Compatible con hcxdumptool 6.x y 7.x (detecta la
-  versión en runtime). Ver
+- **Captura de handshakes**: asistente táctil de 4 pasos (adaptador, red
+  objetivo, opciones, confirmar) con **tres backends seleccionables** en el
+  paso Adaptador: **HCX 6.x**, **HCX 7.x** y **airmon-ng + airodump-ng**. Solo
+  se muestran los instalados y la elección no se persiste. Descubrimiento con
+  `rcascan` (HCX) o `iw scan` (airmon), marca de **redes nuevas**, captura
+  pasiva por defecto o activa opcional, consola de eventos legibles, diales de
+  métricas, liberación/reconexión de la interfaz (modo monitor ⇄ gestionado),
+  conversión a `.22000`, filtrado por BSSID y guardado en Hive. Ver
   [`docs/features/handshake/flow.md`](docs/features/handshake/flow.md).
 - **Historial**: selector **Escaneos / Handshakes** para consultar cada
   servicio implementado.
@@ -81,10 +82,12 @@ los skills en [`.opencode/skills/`](.opencode/skills/).
 - Flutter SDK (channel stable).
 - `clang`, `cmake`, `ninja`, `gtk3-dev` (deps de Flutter Linux).
 - `nmap` para probar la feature de escaneo de redes.
-- `hcxdumptool` (captura) y `hcxtools` (conversión con `hcxpcapngtool`); en
-  Debian son paquetes separados. Se recomienda 7.x compilado desde upstream; la
-  app también soporta el 6.x de Raspberry Pi OS bookworm. `iw` para listar
-  interfaces y `coreutils` (`stdbuf`) para el buffering por línea.
+- `hcxtools` (`hcxpcapngtool`, obligatorio) y `hcxdumptool` 6.x/7.x para los
+  backends HCX; en Debian son paquetes separados. Se recomienda 7.x compilado
+  desde upstream; la app también soporta el 6.x de Raspberry Pi OS bookworm.
+  Para el backend airmon, `aircrack-ng` (aporta `airmon-ng` y `airodump-ng`).
+  `iw` para listar interfaces y `coreutils` (`stdbuf`) para el buffering por
+  línea.
 
 En la Pi la app corre como root y ejecuta `nmap` directamente. En el portátil,
 si no se ejecuta como root, la feature usa `sudo -n nmap`; para escaneos que
@@ -134,6 +137,26 @@ Después, en **Run and Debug** (F5) elige **Raspberry Pi · depurar (SSH)** (o l
 variante root). La tarea `raspi: terminal` abre una shell en la Pi y
 `raspi: logs en vivo` sigue el log de la sesión. Guía completa:
 [`docs/debugging-raspi.md`](docs/debugging-raspi.md).
+
+### WiFi interna en modo monitor (Pi Zero 2 W)
+
+Toolkit de **desarrollo**, fuera del build de la app, para habilitar modo monitor
+en la WiFi interna de una Pi Zero 2 W (variante **43436s**) con Raspberry Pi OS
+64-bit Debian 13 y kernel 6.18.50. Instala `brcmfmac-nexmon` por DKMS y un
+firmware aislado, prueba la captura de forma autónoma y deja un rollback
+automático.
+
+```bash
+cd scripts/raspberry-pi/zero-2w/nexmon && sudo ./test.sh
+```
+
+SSH se corta al reiniciar: esperá 2–4 minutos y leé
+`~/nexmon-autotest.result`. Guía completa, opciones, verificación y rollback en
+[`scripts/raspberry-pi/zero-2w/nexmon/README.md`](scripts/raspberry-pi/zero-2w/nexmon/README.md).
+
+> ⚠️ Solo para auditorías **autorizadas**. Si el WiFi no vuelve, el rollback
+> automático (10 minutos) restaura driver y firmware; el manual es
+> `sudo /usr/local/sbin/dd-nexmon-rollback --force`.
 
 ## Tests
 

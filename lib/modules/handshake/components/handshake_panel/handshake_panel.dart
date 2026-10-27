@@ -50,7 +50,24 @@ class _HandshakePanelState extends State<HandshakePanel> {
   Widget build(BuildContext context) {
     return BlocBuilder<HandshakeCubit, HandshakeState>(
       bloc: _cubit,
-      buildWhen: (previous, current) => previous.step != current.step || previous.config != current.config || previous.phase != current.phase || previous.command != current.command || previous.environmentKnown != current.environmentKnown || previous.toolInfo != current.toolInfo || previous.isRoot != current.isRoot || previous.environmentError != current.environmentError || previous.managementMessage != current.managementMessage || previous.interfaces != current.interfaces || previous.interfacesLoading != current.interfacesLoading || previous.interfacesError != current.interfacesError || previous.accessPoints != current.accessPoints || previous.newAccessPointBssids != current.newAccessPointBssids || previous.scanning != current.scanning || previous.scanError != current.scanError,
+      buildWhen: (previous, current) =>
+          previous.step != current.step ||
+          previous.config != current.config ||
+          previous.phase != current.phase ||
+          previous.command != current.command ||
+          previous.environmentKnown != current.environmentKnown ||
+          previous.toolInfo != current.toolInfo ||
+          previous.backend != current.backend ||
+          previous.isRoot != current.isRoot ||
+          previous.environmentError != current.environmentError ||
+          previous.managementMessage != current.managementMessage ||
+          previous.interfaces != current.interfaces ||
+          previous.interfacesLoading != current.interfacesLoading ||
+          previous.interfacesError != current.interfacesError ||
+          previous.accessPoints != current.accessPoints ||
+          previous.newAccessPointBssids != current.newAccessPointBssids ||
+          previous.scanning != current.scanning ||
+          previous.scanError != current.scanError,
       builder: (context, state) {
         if (state.phase != HandshakePhase.configuring) {
           return HandshakeExecutionView(cubit: _cubit);
@@ -93,10 +110,7 @@ class _HandshakePanelState extends State<HandshakePanel> {
         state: state,
         cubit: _cubit,
       ),
-      HandshakeStep.target => HandshakeTargetStep(
-        state: state,
-        cubit: _cubit,
-      ),
+      HandshakeStep.target => HandshakeTargetStep(state: state, cubit: _cubit),
       HandshakeStep.options => HandshakeOptionsStep(
         state: state,
         cubit: _cubit,
