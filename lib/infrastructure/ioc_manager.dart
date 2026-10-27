@@ -1,19 +1,32 @@
+import 'package:dry_devil/core/logging/i_app_logger.dart';
+import 'package:dry_devil/core/logging/i_log_feed.dart';
+import 'package:dry_devil/core/logging/noop_app_logger.dart';
 import 'package:dry_devil/integrations/app_lifecycle/app_lifecycle.dart';
 import 'package:dry_devil/integrations/app_lifecycle/i_app_lifecycle.dart';
+import 'package:dry_devil/integrations/filesystem/directory_browser.dart';
+import 'package:dry_devil/integrations/filesystem/i_directory_browser.dart';
 import 'package:dry_devil/integrations/hcx_output/hcx_capture_files.dart';
 import 'package:dry_devil/integrations/hcx_output/i_hcx_capture_files.dart';
 import 'package:dry_devil/integrations/injector/i_injector.dart';
 import 'package:dry_devil/integrations/injector/injector.dart';
+import 'package:dry_devil/integrations/logging/in_memory_log_sink.dart';
+import 'package:dry_devil/integrations/logging/logging_process_runner.dart';
 import 'package:dry_devil/integrations/nmap_output/i_nmap_xml_output.dart';
 import 'package:dry_devil/integrations/nmap_output/nmap_xml_output.dart';
 import 'package:dry_devil/integrations/process/i_process_runner.dart';
 import 'package:dry_devil/integrations/process/process_runner.dart';
 import 'package:dry_devil/integrations/storage/hive_handshake_history_store.dart';
 import 'package:dry_devil/integrations/storage/hive_nmap_history_store.dart';
+import 'package:dry_devil/integrations/storage/hive_settings_store.dart';
 import 'package:dry_devil/integrations/storage/i_handshake_history_store.dart';
 import 'package:dry_devil/integrations/storage/i_nmap_history_store.dart';
+import 'package:dry_devil/integrations/storage/i_settings_store.dart';
 import 'package:dry_devil/integrations/system_info_source/i_system_info_source.dart';
 import 'package:dry_devil/integrations/system_info_source/system_info_source.dart';
+import 'package:dry_devil/modules/debug_http/repositories/debug_events/debug_events_repository.dart';
+import 'package:dry_devil/modules/debug_http/repositories/debug_events/i_debug_events_repository.dart';
+import 'package:dry_devil/modules/debug_http/services/debug_http/debug_http_service.dart';
+import 'package:dry_devil/modules/debug_http/services/debug_http/i_debug_http_service.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_history_panel/cubit/handshake_history_cubit.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_cubit.dart';
 import 'package:dry_devil/modules/handshake/repositories/handshake/handshake_repository.dart';
@@ -44,6 +57,11 @@ import 'package:dry_devil/modules/nmap/services/nmap_history/i_nmap_history_serv
 import 'package:dry_devil/modules/nmap/services/nmap_history/nmap_history_service.dart';
 import 'package:dry_devil/modules/nmap/services/report_parser/i_nmap_report_parser.dart';
 import 'package:dry_devil/modules/nmap/services/report_parser/nmap_report_parser.dart';
+import 'package:dry_devil/modules/settings/components/settings_panel/cubit/settings_cubit.dart';
+import 'package:dry_devil/modules/settings/repositories/i_settings_repository.dart';
+import 'package:dry_devil/modules/settings/repositories/settings_repository.dart';
+import 'package:dry_devil/modules/settings/services/settings/i_settings_service.dart';
+import 'package:dry_devil/modules/settings/services/settings/settings_service.dart';
 import 'package:dry_devil/modules/shell/components/app_shell/cubit/app_shell_cubit.dart';
 import 'package:dry_devil/modules/software/components/software_requirements_panel/cubit/software_requirements_cubit.dart';
 import 'package:dry_devil/modules/software/repositories/software/i_software_repository.dart';
@@ -55,13 +73,32 @@ import 'package:dry_devil/modules/software/services/software/software_service.da
 abstract final class IoCManager {
   static IInjector? _injector;
 
-  static void registerDependencies({IInjector? injector}) {
+  static void registerDependencies({
+    IInjector? injector,
+    IAppLogger? logger,
+    ILogFeed? logFeed,
+    ISettingsStore? settingsStore,
+  }) {
     _injector = injector ?? Injector();
     final i = _injector!;
+    final appLogger = logger ?? const NoopAppLogger();
+    // The same sink feeds `TeeLogSink` (as an `ILogSink`) and the debug
+    // console (as an `ILogFeed`), so the in-memory backlog is a single source.
+    final feed = logFeed ?? InMemoryLogSink();
+    final appSettingsStore = settingsStore ?? const HiveSettingsStore();
 
     i
-      ..registerLazySingleton<IAppLifecycle>(AppLifecycle.new)
-      ..registerLazySingleton<IProcessRunner>(ProcessRunner.new)
+      ..registerSingleton<ILogFeed>(feed)
+      ..registerSingleton<IAppLogger>(appLogger)
+      ..registerLazySingleton<IAppLifecycle>(
+        () => AppLifecycle(logger: i.resolve<IAppLogger>()),
+      )
+      ..registerLazySingleton<IProcessRunner>(
+        () => LoggingProcessRunner(
+          inner: ProcessRunner(),
+          logger: i.resolve<IAppLogger>(),
+        ),
+      )
       ..registerLazySingleton<INmapXmlOutputFactory>(NmapXmlOutputFactory.new)
       ..registerLazySingleton<INmapHistoryStore>(
         () => const HiveNmapHistoryStore(),
@@ -70,14 +107,15 @@ abstract final class IoCManager {
       ..registerLazySingleton<IHandshakeHistoryStore>(
         () => const HiveHandshakeHistoryStore(),
       )
-      ..registerLazySingleton<IHandshakeParser>(
-        () => const HandshakeParser(),
-      )
+      ..registerLazySingleton<IHandshakeParser>(() => const HandshakeParser())
       ..registerLazySingleton<ISystemInfoSource>(
         () => SystemInfoSource(processRunner: i.resolve<IProcessRunner>()),
       )
       ..registerLazySingleton<ISystemInfoRepository>(
-        () => SystemInfoRepository(source: i.resolve<ISystemInfoSource>()),
+        () => SystemInfoRepository(
+          source: i.resolve<ISystemInfoSource>(),
+          logger: i.resolve<IAppLogger>(),
+        ),
       )
       ..registerLazySingleton<ISystemInfoService>(
         () => SystemInfoService(repository: i.resolve<ISystemInfoRepository>()),
@@ -93,10 +131,14 @@ abstract final class IoCManager {
         () => NmapRepository(
           processRunner: i.resolve<IProcessRunner>(),
           xmlOutputFactory: i.resolve<INmapXmlOutputFactory>(),
+          logger: i.resolve<IAppLogger>(),
         ),
       )
       ..registerLazySingleton<INmapHistoryRepository>(
-        () => NmapHistoryRepository(store: i.resolve<INmapHistoryStore>()),
+        () => NmapHistoryRepository(
+          store: i.resolve<INmapHistoryStore>(),
+          logger: i.resolve<IAppLogger>(),
+        ),
       )
       ..registerLazySingleton<INmapService>(
         () => NmapService(repository: i.resolve<INmapRepository>()),
@@ -122,11 +164,13 @@ abstract final class IoCManager {
           processRunner: i.resolve<IProcessRunner>(),
           captureFiles: i.resolve<IHcxCaptureFiles>(),
           parser: i.resolve<IHandshakeParser>(),
+          logger: i.resolve<IAppLogger>(),
         ),
       )
       ..registerLazySingleton<IHandshakeHistoryRepository>(
         () => HandshakeHistoryRepository(
           store: i.resolve<IHandshakeHistoryStore>(),
+          logger: i.resolve<IAppLogger>(),
         ),
       )
       ..registerLazySingleton<IHandshakeService>(
@@ -152,18 +196,46 @@ abstract final class IoCManager {
       ..registerLazySingleton<ISoftwareRepository>(
         () => SoftwareRepository(
           processRunner: i.resolve<IProcessRunner>(),
+          logger: i.resolve<IAppLogger>(),
         ),
       )
       ..registerLazySingleton<ISoftwareService>(
         () => SoftwareService(repository: i.resolve<ISoftwareRepository>()),
       )
-      ..registerFactory<SoftwareRequirementsCubit>(
-        () => SoftwareRequirementsCubit(
-          service: i.resolve<ISoftwareService>(),
+      ..registerLazySingleton<IDebugEventsRepository>(
+        () => DebugEventsRepository(feed: i.resolve<ILogFeed>()),
+      )
+      ..registerLazySingleton<IDebugHttpService>(
+        () => DebugHttpService(
+          repository: i.resolve<IDebugEventsRepository>(),
+          logger: i.resolve<IAppLogger>(),
         ),
+      )
+      ..registerFactory<SoftwareRequirementsCubit>(
+        () => SoftwareRequirementsCubit(service: i.resolve<ISoftwareService>()),
       )
       ..registerFactory<AppShellCubit>(
         () => AppShellCubit(appLifecycle: i.resolve<IAppLifecycle>()),
+      )
+      ..registerSingleton<ISettingsStore>(appSettingsStore)
+      ..registerLazySingleton<IDirectoryBrowser>(() => const DirectoryBrowser())
+      ..registerLazySingleton<ISettingsRepository>(
+        () => SettingsRepository(
+          store: i.resolve<ISettingsStore>(),
+          logger: i.resolve<IAppLogger>(),
+        ),
+      )
+      ..registerLazySingleton<ISettingsService>(
+        () => SettingsService(
+          repository: i.resolve<ISettingsRepository>(),
+          directoryBrowser: i.resolve<IDirectoryBrowser>(),
+        ),
+      )
+      ..registerFactory<SettingsCubit>(
+        () => SettingsCubit(
+          service: i.resolve<ISettingsService>(),
+          lifecycle: i.resolve<IAppLifecycle>(),
+        ),
       );
   }
 

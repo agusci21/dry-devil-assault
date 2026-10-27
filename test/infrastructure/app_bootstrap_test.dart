@@ -1,0 +1,262 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:dry_devil/core/constants/app_constants.dart';
+import 'package:dry_devil/core/logging/app_log_level.dart';
+import 'package:dry_devil/core/logging/i_log_feed.dart';
+import 'package:dry_devil/infrastructure/app_bootstrap.dart';
+import 'package:dry_devil/infrastructure/ioc_manager.dart';
+import 'package:dry_devil/integrations/injector/injector.dart';
+import 'package:dry_devil/integrations/logging/in_memory_log_sink.dart';
+import 'package:dry_devil/integrations/storage/i_settings_store.dart';
+import 'package:dry_devil/modules/debug_http/services/debug_http/i_debug_http_service.dart';
+import 'package:dry_devil/modules/debug_http/services/debug_http/input_output/start_debug_http/start_debug_http_input.dart';
+import 'package:dry_devil/modules/debug_http/services/debug_http/input_output/start_debug_http/start_debug_http_output.dart';
+import 'package:dry_devil/modules/settings/entities/app_settings.dart';
+
+import '../core/logging/logging_test_helpers.dart';
+import '../modules/settings/settings_test_helpers.dart';
+
+/// Service fake that records the start calls instead of binding a socket.
+final class _RecordingDebugHttpService implements IDebugHttpService {
+  final List<StartDebugHttpInput> starts = <StartDebugHttpInput>[];
+
+  @override
+  Future<StartDebugHttpOutput> start(StartDebugHttpInput input) async {
+    starts.add(input);
+    return StartDebugHttpSuccess(host: input.host, port: input.port);
+  }
+
+  @override
+  Future<void> stop() async {}
+}
+
+void main() {
+  setUp(IoCManager.reset);
+  tearDown(IoCManager.reset);
+
+  test('runs storage, DI and launch in order and logs readiness', () async {
+    final logger = RecordingLogger();
+    final steps = <String>[];
+    final bootstrap = AppBootstrap(
+      logger: logger,
+      initializeStorage: () async => steps.add('storage'),
+      registerDependencies: (_) => steps.add('di'),
+      launch: () => steps.add('launch'),
+      startDebugHttp: () async {},
+    );
+
+    await bootstrap.run();
+
+    expect(steps, ['storage', 'di', 'launch']);
+    expect(logger.events('app.start'), hasLength(1));
+    expect(logger.events('app.ready'), hasLength(1));
+  });
+
+  test('logs fatal failure, flushes and rethrows', () async {
+    final logger = RecordingLogger();
+    final bootstrap = AppBootstrap(
+      logger: logger,
+      initializeStorage: () async => throw StateError('sin disco'),
+      registerDependencies: (_) {},
+      launch: () {},
+    );
+
+    await expectLater(bootstrap.run(), throwsA(isA<StateError>()));
+
+    final fatal = logger.events('app.start_failed').single;
+    expect(fatal.level.name, 'fatal');
+    expect(fatal.message, contains('No se pudo arrancar'));
+    expect(fatal.data['error'], contains('sin disco'));
+    expect(logger.flushCalls, 1);
+  });
+
+  test('starts the debug server once, after launch', () async {
+    final logger = RecordingLogger();
+    final steps = <String>[];
+    final bootstrap = AppBootstrap(
+      logger: logger,
+      initializeStorage: () async => steps.add('storage'),
+      registerDependencies: (_) => steps.add('di'),
+      launch: () => steps.add('launch'),
+      startDebugHttp: () async => steps.add('debug'),
+    );
+
+    await bootstrap.run();
+    await pumpEventQueue();
+
+    expect(steps, ['storage', 'di', 'launch', 'debug']);
+    expect(logger.events('app.ready'), hasLength(1));
+  });
+
+  test('swallows debug server failures and logs them', () async {
+    final logger = RecordingLogger();
+    final bootstrap = AppBootstrap(
+      logger: logger,
+      initializeStorage: () async {},
+      registerDependencies: (_) {},
+      launch: () {},
+      startDebugHttp: () async => throw StateError('sin permisos'),
+    );
+
+    await bootstrap.run();
+    await pumpEventQueue();
+
+    final failure = logger.events('debug_http.bootstrap_failed').single;
+    expect(failure.level.name, 'error');
+    expect(failure.data['error'], contains('sin permisos'));
+    expect(logger.events('app.ready'), hasLength(1));
+    expect(logger.events('app.start_failed'), isEmpty);
+  });
+
+  test('does not wait for the debug server to finish starting', () async {
+    final logger = RecordingLogger();
+    final gate = Completer<void>();
+    var called = false;
+    final bootstrap = AppBootstrap(
+      logger: logger,
+      initializeStorage: () async {},
+      registerDependencies: (_) {},
+      launch: () {},
+      startDebugHttp: () {
+        called = true;
+        return gate.future;
+      },
+    );
+
+    await bootstrap.run();
+
+    expect(called, isTrue);
+    expect(logger.events('app.ready'), hasLength(1));
+    expect(logger.events('debug_http.bootstrap_failed'), isEmpty);
+
+    gate.complete();
+    await pumpEventQueue();
+  });
+
+  test(
+    'default start resolves the service and uses the settings port',
+    () async {
+      final logger = RecordingLogger();
+      final injector = Injector();
+      final service = _RecordingDebugHttpService();
+      IoCManager.registerDependencies(injector: injector, logger: logger);
+      injector.registerSingleton<IDebugHttpService>(service);
+      final bootstrap = AppBootstrap(
+        logger: logger,
+        settings: const AppSettings(
+          debugHttpEnabled: true,
+          debugHttpPort: 9090,
+        ),
+        initializeStorage: () async {},
+        // Keep the fake registered: do not let the default DI overwrite it.
+        registerDependencies: (_) {},
+        launch: () {},
+      );
+
+      await bootstrap.run();
+      await pumpEventQueue();
+
+      final input = service.starts.single;
+      expect(input.host, '0.0.0.0');
+      expect(input.port, 9090);
+      expect(logger.events('debug_http.disabled'), isEmpty);
+      expect(logger.events('debug_http.bootstrap_failed'), isEmpty);
+    },
+  );
+
+  test('does not start the debug server when settings disable it', () async {
+    final logger = RecordingLogger();
+    final injector = Injector();
+    final service = _RecordingDebugHttpService();
+    IoCManager.registerDependencies(injector: injector, logger: logger);
+    injector.registerSingleton<IDebugHttpService>(service);
+    final bootstrap = AppBootstrap(
+      logger: logger,
+      settings: const AppSettings(debugHttpEnabled: false),
+      initializeStorage: () async {},
+      registerDependencies: (_) {},
+      launch: () {},
+    );
+
+    await bootstrap.run();
+    await pumpEventQueue();
+
+    expect(service.starts, isEmpty);
+    final disabled = logger.events('debug_http.disabled').single;
+    expect(disabled.level.name, 'info');
+    expect(logger.events('debug_http.bootstrap_failed'), isEmpty);
+  });
+
+  test(
+    'default DI receives the provided log feed and settings store',
+    () async {
+      final logger = RecordingLogger();
+      final feed = InMemoryLogSink();
+      final store = FakeSettingsStore(<String, Object?>{'logLevel': 'debug'});
+      final bootstrap = AppBootstrap(
+        logger: logger,
+        logFeed: feed,
+        settingsStore: store,
+        initializeStorage: () async {},
+        launch: () {},
+        startDebugHttp: () async {},
+      );
+
+      await bootstrap.run();
+
+      expect(IoCManager.get<ILogFeed>(), same(feed));
+      expect(IoCManager.get<ISettingsStore>(), same(store));
+    },
+  );
+
+  test('logs the effective settings at startup', () async {
+    final logger = RecordingLogger();
+    final bootstrap = AppBootstrap(
+      logger: logger,
+      settings: const AppSettings(
+        logDirectory: '/tmp/dry_devil_logs',
+        logLevel: AppLogLevel.debug,
+        debugHttpEnabled: true,
+        debugHttpPort: 9090,
+      ),
+      initializeStorage: () async {},
+      registerDependencies: (_) {},
+      launch: () {},
+      startDebugHttp: () async {},
+    );
+
+    await bootstrap.run();
+
+    final entry = logger.events('app.settings').single;
+    expect(entry.level.name, 'info');
+    expect(entry.data, <String, Object?>{
+      'logDirectory': '/tmp/dry_devil_logs',
+      'logLevel': 'debug',
+      'debugHttpEnabled': true,
+      'debugHttpPort': 9090,
+    });
+    expect(logger.entries.first.event, 'app.start');
+    expect(logger.entries[1].event, 'app.settings');
+  });
+
+  test('logs the default log directory when settings have none', () async {
+    final logger = RecordingLogger();
+    final bootstrap = AppBootstrap(
+      logger: logger,
+      initializeStorage: () async {},
+      registerDependencies: (_) {},
+      launch: () {},
+      startDebugHttp: () async {},
+    );
+
+    await bootstrap.run();
+
+    final entry = logger.events('app.settings').single;
+    expect(entry.data['logDirectory'], AppConstants.defaultLogDirectory);
+    expect(entry.data['logLevel'], 'info');
+    expect(entry.data['debugHttpEnabled'], isFalse);
+    expect(entry.data['debugHttpPort'], AppSettings.defaultDebugHttpPort);
+  });
+}

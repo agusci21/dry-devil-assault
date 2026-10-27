@@ -1,0 +1,248 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "raspi: ejecutar en la Pi",
+      "detail": "Sincroniza el proyecto, arranca flutter run en la Raspberry Pi y deja el túnel VM en 127.0.0.1:8181.",
+      "type": "shell",
+      "command": "./scripts/raspi_debug.sh run",
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "dry-devil-raspi",
+        "pattern": {
+          "regexp": "^$"
+        },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "→",
+          "endsPattern": "RASPI_DEBUG_READY"
+        }
+      },
+      "presentation": {
+        "reveal": "always",
+        "focus": true,
+        "panel": "dedicated",
+        "clear": true,
+        "group": "raspi"
+      }
+    },
+    {
+      "label": "raspi: ejecutar en la Pi (root)",
+      "detail": "Igual que la tarea normal, pero ejecuta la app como root con sudo -n (nmap con sockets raw, como el servicio).",
+      "type": "shell",
+      "command": "./scripts/raspi_debug.sh run",
+      "isBackground": true,
+      "options": {
+        "env": {
+          "RASPI_SUDO": "1"
+        }
+      },
+      "problemMatcher": {
+        "owner": "dry-devil-raspi",
+        "pattern": {
+          "regexp": "^$"
+        },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "→",
+          "endsPattern": "RASPI_DEBUG_READY"
+        }
+      },
+      "presentation": {
+        "reveal": "always",
+        "focus": true,
+        "panel": "dedicated",
+        "clear": true,
+        "group": "raspi"
+      }
+    },
+    {
+      "label": "raspi: ejecutar en la Pi (X11)",
+      "detail": "Muestra la ventana de la Pi en el portátil mediante X11 forwarding (útil si no hay escritorio en la Pi).",
+      "type": "shell",
+      "command": "./scripts/raspi_debug.sh run",
+      "isBackground": true,
+      "options": {
+        "env": {
+          "RASPI_X11": "1"
+        }
+      },
+      "problemMatcher": {
+        "owner": "dry-devil-raspi",
+        "pattern": {
+          "regexp": "^$"
+        },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "→",
+          "endsPattern": "RASPI_DEBUG_READY"
+        }
+      },
+      "presentation": {
+        "reveal": "always",
+        "focus": true,
+        "panel": "dedicated",
+        "clear": true,
+        "group": "raspi"
+      }
+    },
+    {
+      "label": "raspi: detener app en la Pi",
+      "detail": "Detiene flutter run y la app en la Pi y cierra el túnel SSH.",
+      "type": "shell",
+      "command": "./scripts/raspi_debug.sh stop",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "focus": false,
+        "panel": "dedicated",
+        "clear": false,
+        "group": "raspi"
+      }
+    },
+    {
+      "label": "raspi: detener app en la Pi (root)",
+      "detail": "Detiene la ejecución remota y devuelve build/ y .dart_tool/ al usuario de la Pi.",
+      "type": "shell",
+      "command": "./scripts/raspi_debug.sh stop",
+      "options": {
+        "env": {
+          "RASPI_SUDO": "1"
+        }
+      },
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "focus": false,
+        "panel": "dedicated",
+        "clear": false,
+        "group": "raspi"
+      }
+    },
+    {
+      "label": "raspi: doctor",
+      "detail": "Comprueba SSH, Flutter en la Pi, pantalla, dependencias, memoria, puertos y herramientas.",
+      "type": "shell",
+      "command": "./scripts/raspi_debug.sh doctor",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "focus": true,
+        "panel": "dedicated",
+        "clear": true,
+        "group": "raspi"
+      }
+    },
+    {
+      "label": "raspi: terminar de configurar SSH",
+      "detail": "Genera una clave ed25519 si hace falta e instala la clave pública en la Pi (pide la contraseña una vez).",
+      "type": "shell",
+      "command": "./scripts/raspi_debug.sh setup-key",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "focus": true,
+        "panel": "dedicated",
+        "clear": true,
+        "group": "raspi"
+      }
+    },
+    {
+      "label": "raspi: instalar Flutter en la Pi",
+      "detail": "Instala dependencias y el SDK de Flutter en la Pi, fijado a la versión del portátil. Solo hace falta una vez.",
+      "type": "shell",
+      "command": "./scripts/raspi_debug.sh setup-flutter",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "focus": true,
+        "panel": "dedicated",
+        "clear": true,
+        "group": "raspi"
+      }
+    },
+    {
+      "label": "raspi: sincronizar",
+      "detail": "Copia el proyecto al mismo path absoluto en la Pi (rsync).",
+      "type": "shell",
+      "command": "./scripts/raspi_debug.sh sync",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": true,
+        "group": "raspi"
+      }
+    },
+    {
+      "label": "raspi: limpiar build remoto",
+      "detail": "Borra build/ y .dart_tool/ en la Pi. Útil si el build remoto quedó corrupto o cambió el SDK.",
+      "type": "shell",
+      "command": "./scripts/raspi_debug.sh clean",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "focus": true,
+        "panel": "dedicated",
+        "clear": true,
+        "group": "raspi"
+      }
+    },
+    {
+      "label": "raspi: terminal",
+      "detail": "Abre una shell SSH interactiva en la Pi dentro de VS Code.",
+      "type": "shell",
+      "command": "./scripts/raspi_debug.sh terminal",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "focus": true,
+        "panel": "dedicated",
+        "clear": true,
+        "group": "raspi"
+      }
+    },
+    {
+      "label": "raspi: logs en vivo",
+      "detail": "Sigue /tmp/dry_devil-debug/dry_devil.log generado por la sesión de depuración.",
+      "type": "shell",
+      "command": "./scripts/raspi_debug.sh logs",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "focus": true,
+        "panel": "dedicated",
+        "clear": true,
+        "group": "raspi"
+      }
+    },
+    {
+      "label": "raspi: errores del log",
+      "detail": "Muestra solo las entradas de nivel error/fatal de la última sesión.",
+      "type": "shell",
+      "command": "./scripts/raspi_debug.sh errors",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "focus": true,
+        "panel": "dedicated",
+        "clear": true,
+        "group": "raspi"
+      }
+    },
+    {
+      "label": "raspi: app instalada (journalctl)",
+      "detail": "Reinicia el servicio dry_devil instalado y sigue su journald (requiere sudo en la Pi).",
+      "type": "shell",
+      "command": "./scripts/raspi_debug.sh installed",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "focus": true,
+        "panel": "dedicated",
+        "clear": true,
+        "group": "raspi"
+      }
+    }
+  ]
+}

@@ -1,4 +1,6 @@
 import 'package:dry_devil/core/errors/app_error.dart';
+import 'package:dry_devil/core/logging/i_app_logger.dart';
+import 'package:dry_devil/core/logging/noop_app_logger.dart';
 import 'package:dry_devil/core/result/result.dart';
 import 'package:dry_devil/integrations/hcx_output/i_hcx_capture_files.dart';
 import 'package:dry_devil/integrations/process/i_process_runner.dart';
@@ -22,15 +24,18 @@ final class HandshakeRepository implements IHandshakeRepository {
     required IHandshakeParser parser,
     HcxCommandBuilderResolver builderResolver =
         const HcxCommandBuilderResolver(),
+    IAppLogger? logger,
   }) : _processRunner = processRunner,
        _captureFiles = captureFiles,
        _parser = parser,
-       _builderResolver = builderResolver;
+       _builderResolver = builderResolver,
+       _logger = logger ?? const NoopAppLogger();
 
   final IProcessRunner _processRunner;
   final IHcxCaptureFiles _captureFiles;
   final IHandshakeParser _parser;
   final HcxCommandBuilderResolver _builderResolver;
+  final IAppLogger _logger;
 
   /// Wraps the native tool so a pipe gets line-buffered output. Without it,
   /// hcxdumptool block-buffers and the live console appears frozen.
@@ -41,7 +46,8 @@ final class HandshakeRepository implements IHandshakeRepository {
     try {
       final dump = await _processRunner.run('hcxdumptool', const ['-v']);
       if (!dump.isSuccess) {
-        return Failure(
+        return _failure(
+          'handshake.tools_missing',
           CouldNotExecute(
             'hcxdumptool_not_found',
             details: dump.stderrTrimmed.isEmpty
@@ -52,7 +58,8 @@ final class HandshakeRepository implements IHandshakeRepository {
       }
       final convert = await _processRunner.run('hcxpcapngtool', const ['-v']);
       if (!convert.isSuccess) {
-        return Failure(
+        return _failure(
+          'handshake.tools_missing',
           CouldNotExecute(
             'hcxpcapngtool_not_found',
             details: convert.stderrTrimmed.isEmpty
@@ -63,16 +70,23 @@ final class HandshakeRepository implements IHandshakeRepository {
       }
       final info = _parser.parseToolInfo(dump.stdout, convert.stdout);
       if (info == null) {
-        return Failure(
+        return _failure(
+          'handshake.version_unrecognized',
           CouldNotExecute(
             'hcx_version_unrecognized',
             details: dump.stdoutTrimmed,
           ),
         );
       }
+      _logger.info(
+        'handshake.tools_ready',
+        'Herramientas de captura disponibles.',
+        data: <String, Object?>{'version': info.version.name},
+      );
       return Success(info);
     } catch (error) {
-      return Failure(
+      return _failure(
+        'handshake.environment_failed',
         CouldNotExecute('hcx_environment_failed', details: '$error'),
       );
     }
@@ -83,7 +97,8 @@ final class HandshakeRepository implements IHandshakeRepository {
     try {
       final result = await _processRunner.run('id', const ['-u']);
       if (!result.isSuccess) {
-        return Failure(
+        return _failure(
+          'handshake.privilege_check_failed',
           CouldNotExecute(
             'hcx_privilege_check_failed',
             details: result.stderrTrimmed.isEmpty
@@ -94,7 +109,8 @@ final class HandshakeRepository implements IHandshakeRepository {
       }
       return Success(result.stdoutTrimmed == '0');
     } catch (error) {
-      return Failure(
+      return _failure(
+        'handshake.privilege_check_failed',
         CouldNotExecute('hcx_privilege_check_failed', details: '$error'),
       );
     }
@@ -105,7 +121,8 @@ final class HandshakeRepository implements IHandshakeRepository {
     try {
       final devices = await _processRunner.run('iw', const ['dev']);
       if (!devices.isSuccess) {
-        return Failure(
+        return _failure(
+          'handshake.interfaces_failed',
           CouldNotExecute(
             'wireless_interfaces_failed',
             details: devices.stderrTrimmed.isEmpty
@@ -122,7 +139,8 @@ final class HandshakeRepository implements IHandshakeRepository {
         ),
       );
     } catch (error) {
-      return Failure(
+      return _failure(
+        'handshake.interfaces_failed',
         CouldNotExecute('wireless_interfaces_failed', details: '$error'),
       );
     }
@@ -139,6 +157,11 @@ final class HandshakeRepository implements IHandshakeRepository {
     await _releaseInterface(query.interfaceName);
     try {
       final handle = await _start(command);
+      _logger.info(
+        'handshake.scan_started',
+        'Búsqueda de redes iniciada.',
+        data: <String, Object?>{'interface': query.interfaceName},
+      );
       return Success(
         HandshakeScanSession(
           stdoutLines: handle.stdoutLines,
@@ -149,7 +172,8 @@ final class HandshakeRepository implements IHandshakeRepository {
       );
     } catch (error) {
       await _restoreNetworkManager(query.interfaceName);
-      return Failure(
+      return _failure(
+        'handshake.scan_start_failed',
         CouldNotExecute('hcx_scan_start_failed', details: '$error'),
       );
     }
@@ -164,7 +188,8 @@ final class HandshakeRepository implements IHandshakeRepository {
     try {
       paths = await _captureFiles.prepare(query.captureId);
     } catch (error) {
-      return Failure(
+      return _failure(
+        'handshake.output_prepare_failed',
         CouldNotExecute('hcx_output_prepare_failed', details: '$error'),
       );
     }
@@ -172,6 +197,15 @@ final class HandshakeRepository implements IHandshakeRepository {
     await _releaseInterface(query.config.interfaceName);
     try {
       final handle = await _start(command);
+      _logger.info(
+        'handshake.capture_started',
+        'Captura de handshake iniciada.',
+        data: <String, Object?>{
+          'interface': query.config.interfaceName,
+          'target': query.config.target?.bssid,
+          'passive': query.config.passive,
+        },
+      );
       return Success(
         HandshakeSession(
           pcapngPath: paths.pcapngPath,
@@ -186,7 +220,8 @@ final class HandshakeRepository implements IHandshakeRepository {
       await _deleteQuietly(paths.pcapngPath);
       await _deleteQuietly(paths.hashPath);
       await _restoreNetworkManager(query.config.interfaceName);
-      return Failure(
+      return _failure(
+        'handshake.capture_start_failed',
         CouldNotExecute('hcx_capture_start_failed', details: '$error'),
       );
     }
@@ -204,7 +239,8 @@ final class HandshakeRepository implements IHandshakeRepository {
       ]);
       if (!result.isSuccess) {
         await _deleteQuietly(query.hashPath);
-        return Failure(
+        return _failure(
+          'handshake.conversion_failed',
           CouldNotExecute(
             'hcx_conversion_failed',
             details: result.stderrTrimmed.isEmpty
@@ -225,10 +261,18 @@ final class HandshakeRepository implements IHandshakeRepository {
       if (!conversion.hasHashes) {
         await _deleteQuietly(query.hashPath);
       }
+      _logger.info(
+        'handshake.conversion_finished',
+        conversion.hasHashes
+            ? 'Handshake convertido a .22000.'
+            : 'La captura no contenía hashes.',
+        data: <String, Object?>{'hashCount': conversion.hashCount},
+      );
       return Success(conversion);
     } catch (error) {
       await _deleteQuietly(query.hashPath);
-      return Failure(
+      return _failure(
+        'handshake.conversion_failed',
         CouldNotExecute('hcx_conversion_failed', details: '$error'),
       );
     } finally {
@@ -286,7 +330,8 @@ final class HandshakeRepository implements IHandshakeRepository {
         'info',
       ]);
       if (!info.isSuccess) {
-        return Failure(
+        return _failure(
+          'handshake.interface_mode_unknown',
           CouldNotExecute(
             'interface_mode_unknown',
             details: info.stderrTrimmed.isEmpty
@@ -297,7 +342,10 @@ final class HandshakeRepository implements IHandshakeRepository {
       }
       final mode = _parser.parseInterfaceMode(info.stdout);
       if (mode == WirelessInterfaceMode.unknown) {
-        return const Failure(CouldNotExecute('interface_mode_unknown'));
+        return _failure(
+          'handshake.interface_mode_unknown',
+          const CouldNotExecute('interface_mode_unknown'),
+        );
       }
       final wasMonitor = mode == WirelessInterfaceMode.monitor;
       if (wasMonitor) {
@@ -321,7 +369,8 @@ final class HandshakeRepository implements IHandshakeRepository {
           'up',
         ]);
         if (!managed.isSuccess) {
-          return Failure(
+          return _failure(
+            'handshake.interface_restore_failed',
             CouldNotExecute(
               'interface_restore_failed',
               details: managed.stderrTrimmed.isEmpty
@@ -332,9 +381,18 @@ final class HandshakeRepository implements IHandshakeRepository {
         }
       }
       await _restoreNetworkManager(query.interfaceName);
+      _logger.info(
+        'handshake.interface_restored',
+        'Interfaz WiFi restaurada.',
+        data: <String, Object?>{
+          'interface': query.interfaceName,
+          'wasMonitor': wasMonitor,
+        },
+      );
       return Success(InterfaceRestoreResult(wasMonitor: wasMonitor));
     } catch (error) {
-      return Failure(
+      return _failure(
+        'handshake.interface_restore_failed',
         CouldNotExecute('interface_restore_failed', details: '$error'),
       );
     }
@@ -342,9 +400,30 @@ final class HandshakeRepository implements IHandshakeRepository {
 
   Future<void> _runQuietly(String executable, List<String> arguments) async {
     try {
-      await _processRunner.run(executable, arguments);
-    } catch (_) {
-      // Optional tools (nmcli/ip) may be absent; ignore best-effort failures.
+      final result = await _processRunner.run(executable, arguments);
+      if (!result.isSuccess) {
+        _logger.warning(
+          'handshake.optional_command_failed',
+          '$executable no completó la operación; se continúa.',
+          data: <String, Object?>{
+            'executable': executable,
+            'args': arguments,
+            'exitCode': result.exitCode,
+            if (result.stderrTrimmed.isNotEmpty)
+              'stderr': result.stderrTrimmed,
+          },
+        );
+      }
+    } catch (error) {
+      _logger.warning(
+        'handshake.optional_command_failed',
+        '$executable no está disponible; se continúa.',
+        data: <String, Object?>{
+          'executable': executable,
+          'args': arguments,
+          'error': '$error',
+        },
+      );
     }
   }
 
@@ -355,5 +434,14 @@ final class HandshakeRepository implements IHandshakeRepository {
       command.executable,
       ...command.arguments,
     ]);
+  }
+
+  Failure<T> _failure<T>(String event, AppError error) {
+    _logger.error(
+      event,
+      error.message,
+      data: <String, Object?>{'code': error.code},
+    );
+    return Failure<T>(error);
   }
 }

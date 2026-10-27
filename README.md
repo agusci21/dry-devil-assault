@@ -37,6 +37,15 @@ Base de arquitectura lista para que un LLM genere las features. Hoy implementa:
   ejecución de `hashcat -m 22000`.
 - **Shell**: panel superpuesto desplegable con las features potenciales
   (Escaneo de redes · Vulnerabilidades · Captura de handshakes · Ajustes).
+- **Logs de auditoría**: archivo JSON Lines rotado en
+  `/var/log/dry_devil/dry_devil.log` (y journald) con comandos, códigos de
+  salida, stderr y errores normalizados. Pensado para diagnosticar fallos por
+  SSH. Ver [`docs/logging.md`](docs/logging.md).
+- **Ajustes**: nivel y directorio del log (selector táctil de carpetas), y
+  puerto/on-off de la consola web `/debug`. Se guardan en Hive y se aplican al
+  reiniciar. La consola está desactivada por defecto y no tiene autenticación:
+  solo para LAN de confianza. Ver
+  [`docs/features/settings/flow.md`](docs/features/settings/flow.md).
 - **Design system** genérico (`Dd*`) y patrón completo
   **componente ⇄ cubit ⇄ servicio ⇄ repositorio ⇄ integración**.
 
@@ -107,6 +116,25 @@ También se puede lanzar desde terminal:
 DRY_DEVIL_WINDOW_WIDTH=480 DRY_DEVIL_WINDOW_HEIGHT=320 flutter run -d linux
 ```
 
+### Depurar en la Raspberry Pi por SSH
+
+La app se puede lanzar y depurar **en la Pi** desde VS Code en el portátil:
+sincroniza el proyecto, abre un terminal enlazado con el `flutter run` remoto y
+adjunta el depurador (breakpoints + hot reload) a través de un túnel SSH.
+
+Preparación una vez:
+
+```bash
+./scripts/raspi_debug.sh setup-key      # clave SSH (evita pedir contraseña)
+./scripts/raspi_debug.sh doctor         # comprueba Flutter, pantalla, deps…
+./scripts/raspi_debug.sh setup-flutter  # si falta el SDK en la Pi
+```
+
+Después, en **Run and Debug** (F5) elige **Raspberry Pi · depurar (SSH)** (o la
+variante root). La tarea `raspi: terminal` abre una shell en la Pi y
+`raspi: logs en vivo` sigue el log de la sesión. Guía completa:
+[`docs/debugging-raspi.md`](docs/debugging-raspi.md).
+
 ## Tests
 
 - **Unit** y **widget** en `test/` (fakes, sin red ni procesos reales).
@@ -116,7 +144,26 @@ DRY_DEVIL_WINDOW_WIDTH=480 DRY_DEVIL_WINDOW_HEIGHT=320 flutter run -d linux
 flutter test integration_test -d linux
 ```
 
+Chequeo rápido durante el desarrollo (analyze + tests dirigidos):
+
+```bash
+./scripts/check_fast.sh test/modules/<feature>
+```
+
+Gate final (analyze + suite completa + cobertura 100 %):
+
+```bash
+./scripts/check_full.sh
+```
+
 Cobertura objetivo: **100 %** (gate duro en CI).
+
+## Desarrollo con agentes
+
+El repo usa un pipeline de subagentes para reducir contexto y tiempo:
+`explore → planner → implementer (por paso) → verifier → test-fixer`. Una
+feature por sesión; los tests se corren al final. El detalle está en
+[`docs/agent-workflow.md`](docs/agent-workflow.md) y [`AGENTS.md`](AGENTS.md).
 
 ## Empaquetado (.deb)
 

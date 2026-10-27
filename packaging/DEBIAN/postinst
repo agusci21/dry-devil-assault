@@ -3,6 +3,11 @@ set -e
 
 chmod +x /opt/dry_devil/dry_devil || true
 
+# Directorio de auditoría legible por el operador que entra por SSH. La app
+# también lo crea si falta, pero hacerlo aquí garantiza los permisos correctos
+# desde la primera instalación.
+install -d -m 0755 /var/log/dry_devil || true
+
 if command -v systemctl >/dev/null 2>&1; then
   systemctl daemon-reload || true
   systemctl enable dry_devil.service || true

@@ -1,0 +1,28 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+
+  // Las salidas largas de herramientas son el principal inflador del contexto.
+  "tool_output": {
+    "max_lines": 400,
+    "max_bytes": 24000
+  },
+
+  // Compactar antes de acercarse al límite. Con un modelo de ~1M de contexto,
+  // esto empieza cerca de 500k. Si el modelo cambia, ajustá el buffer.
+  "compaction": {
+    "auto": true,
+    "keep": { "tokens": 20000 },
+    "buffer": 500000
+  },
+
+  // No observar artefactos de build: 1.9 GB que no aportan al agente.
+  "watcher": {
+    "ignore": [
+      ".dart_tool/**",
+      "build/**",
+      "dist/**",
+      "coverage/**",
+      "linux/flutter/ephemeral/**"
+    ]
+  }
+}

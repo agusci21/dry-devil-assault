@@ -23,11 +23,14 @@ import 'package:dry_devil/modules/nmap/services/nmap/input_output/start_nmap_sca
 import 'package:dry_devil/modules/nmap/services/report_parser/input_output/parse_nmap_report_output.dart';
 import 'package:dry_devil/modules/nmap/services/command_builder/nmap_command_builder.dart';
 import 'package:dry_devil/modules/nmap/services/report_parser/nmap_report_parser.dart';
+import 'package:dry_devil/modules/settings/components/settings_panel/cubit/settings_cubit.dart';
+import 'package:dry_devil/modules/settings/components/settings_panel/settings_panel.dart';
 import 'package:dry_devil/modules/shell/entities/feature_option.dart';
 import 'package:dry_devil/modules/software/components/software_requirements_panel/cubit/software_requirements_cubit.dart';
 
 import '../nmap/nmap_fixtures.dart';
 import '../nmap/nmap_test_helpers.dart';
+import '../settings/settings_test_helpers.dart';
 import '../software/software_test_helpers.dart';
 
 import '../../test_helpers.dart';
@@ -60,6 +63,12 @@ void _registerFakeIoc({NmapCubit? nmapCubit, NmapHistoryCubit? historyCubit}) {
   );
   injector.registerFactory<SoftwareRequirementsCubit>(
     () => SoftwareRequirementsCubit(service: FakeSoftwareService()),
+  );
+  injector.registerFactory<SettingsCubit>(
+    () => SettingsCubit(
+      service: FakeSettingsService(),
+      lifecycle: FakeAppLifecycle(),
+    ),
   );
 }
 
@@ -199,6 +208,20 @@ void main() {
     // Selecting a feature closes the overlay panel.
     expect(find.byIcon(Icons.menu), findsOneWidget);
     expect(find.byIcon(Icons.chevron_left), findsNothing);
+  });
+
+  testWidgets('selecting settings shows the settings panel', (tester) async {
+    setViewport(tester, const Size(1024, 768));
+    _registerFakeIoc();
+    await tester.pumpWidget(_shell());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Ajustes'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SettingsPanel), findsOneWidget);
+    expect(find.byType(ComingSoon), findsNothing);
+    expect(find.byType(SystemInfoPanel), findsNothing);
   });
 
   testWidgets('tapping the close button requests the app to close', (
@@ -608,13 +631,17 @@ void main() {
     expect(find.text('Inicio'), findsOneWidget);
     expect(find.text('Captura de handshakes'), findsNothing);
 
-    await tester.tap(find.byIcon(Icons.keyboard_arrow_down));
+    await tester.tap(
+      find.byKey(const ValueKey<String>('feature-panel-page-down')),
+    );
     await tester.pumpAndSettle();
     expect(find.text('2/3'), findsOneWidget);
     expect(find.text('Captura de handshakes'), findsOneWidget);
     expect(find.text('Ajustes'), findsWidgets);
 
-    await tester.tap(find.byIcon(Icons.keyboard_arrow_up));
+    await tester.tap(
+      find.byKey(const ValueKey<String>('feature-panel-page-up')),
+    );
     await tester.pumpAndSettle();
     expect(find.text('1/3'), findsOneWidget);
   });

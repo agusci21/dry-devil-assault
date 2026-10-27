@@ -49,7 +49,7 @@ class FakeAppLifecycle implements IAppLifecycle {
   int closeCalls = 0;
 
   @override
-  void close() => closeCalls++;
+  Future<void> close() async => closeCalls++;
 }
 
 Widget wrap(Widget child) => MaterialApp(home: Scaffold(body: child));

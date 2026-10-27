@@ -56,6 +56,92 @@ La app se lanza en pantalla completa. Dos opciones:
    En la Pi Zero 2 W, lo más simple suele ser auto-login en X y lanzar la app
    con `xinit`/`.xinitrc` apuntando a `/opt/dry_devil/dry_devil`.
 
+## Auditoría de logs por SSH
+
+El `.deb` crea `/var/log/dry_devil/` (`LogsDirectory=dry_devil`) y el servicio
+queda con `SyslogIdentifier=dry_devil`. La ruta, el nivel y la consola `/debug`
+se configuran desde **Ajustes** y se guardan en Hive; no hay variables de
+entorno para esto.
+
+- Log principal (predeterminado): `/var/log/dry_devil/dry_devil.log`
+  (JSON Lines). Si se elige otro directorio en Ajustes, el fichero se llama
+  igual (`dry_devil.log`) dentro de esa carpeta.
+- Rotación propia: 1 MiB × 3 backups (`dry_devil.log.1…3`).
+- Rotación externa: `/etc/logrotate.d/dry_devil` (semanal, copias fechadas y
+  comprimidas).
+- Copia en journald: `journalctl -u dry_devil`.
+
+Diagnóstico rápido:
+
+```bash
+sudo tail -f /var/log/dry_devil/dry_devil.log
+sudo grep -E '"level":"(error|fatal)"' /var/log/dry_devil/dry_devil.log
+sudo journalctl -u dry_devil -b --no-pager
+```
+
+Ver la guía completa de eventos, filtros `jq` y recogida de evidencia en
+[`docs/logging.md`](logging.md).
+
+## Consola web de depuración (`/debug`)
+
+El `.deb` puede servir una consola HTTP dentro de la app. Está **desactivada
+por defecto**; se activa en **Ajustes → Consola de depuración**, se elige el
+puerto (80 por defecto), se guarda y se reinicia:
+
+```bash
+# Desde el portátil, en la misma LAN
+http://faci-pi-zero.local/debug
+http://<ip-de-la-pi>/debug
+```
+
+- Como el servicio corre con `User=root`, el puerto 80 funciona sin pasos
+  extra. En desarrollo sin root usa 8080.
+- Página con eventos en vivo (SSE), backlog de 500 entradas y 4 clientes como
+  máximo. Equivalente JSON: `http://<pi>/debug/events.json`.
+- **No tiene autenticación ni TLS.** Cualquiera en la LAN puede leer los logs
+  (IPs, BSSIDs, errores, comandos). Úsalo solo en una red de confianza y nunca
+  lo expongas a Internet.
+- Si no lo quieres disponible, desactívalo en Ajustes y reinicia.
+- Si el bind falla, la app sigue y el log registra `debug_http.start_failed`.
+  No hay fallback automático de puerto.
+
+### Firewall
+
+Si la Pi usa `ufw`, abre el puerto elegido solo para tu LAN:
+
+```bash
+sudo ufw allow from 192.168.1.0/24 to any port 80 proto tcp
+# o, si no usas ufw, revisa nftables/iptables
+```
+
+### En desarrollo (`raspi_debug.sh`)
+
+`flutter run` no corre como root, así que el 80 dará `EACCES`. Abre **Ajustes**
+en la app de la Pi (o en la variante X11), elige un directorio escribible y un
+puerto alto (8080), guarda y reinicia. Si quieres el 80, ejecuta con
+`RASPI_SUDO=1` y `sudo` sin contraseña.
+
+El log de la sesión de debug queda en el directorio elegido. `raspi: logs en
+vivo` lo localiza automáticamente y la consola `/debug` muestra los eventos en
+el navegador.
+
+## Depurar desde el portátil (SSH)
+
+Para reproducir fallos de la Pi sin teclear en el LCD, el proyecto incluye
+lanzamientos de VS Code que ejecutan `flutter run` en la Pi y adjuntan el
+depurador por un túnel SSH:
+
+```bash
+./scripts/raspi_debug.sh setup-key      # una vez
+./scripts/raspi_debug.sh doctor
+./scripts/raspi_debug.sh setup-flutter  # si falta Flutter en la Pi
+```
+
+En VS Code, elige **Raspberry Pi · depurar (SSH)** o la variante root. El
+terminal de la tarea muestra el build y los errores de la app; la tarea
+`raspi: terminal` abre una shell remota y `raspi: logs en vivo` sigue el log.
+Guía completa: [`docs/debugging-raspi.md`](debugging-raspi.md).
+
 ## Herramientas nativas requeridas (root)
 
 Las features de auditoría ejecutarán herramientas nativas. Instalar en el

@@ -6,6 +6,12 @@ After=graphical.target
 User=root
 # Ajusta DISPLAY/XDG según el entorno gráfico de la Pi (ver docs/deployment.md).
 Environment=DISPLAY=:0
+# Auditoría por SSH: archivo rotado en /var/log/dry_devil + journald.
+# La ruta, el nivel y la consola /debug se configuran en Ajustes (Hive); no hay
+# variables de entorno para eso (ver docs/logging.md y docs/deployment.md).
+LogsDirectory=dry_devil
+LogsDirectoryMode=0755
+SyslogIdentifier=dry_devil
 ExecStart=/opt/dry_devil/dry_devil
 Restart=always
 RestartSec=2

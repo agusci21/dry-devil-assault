@@ -1,20 +1,35 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:dry_devil/core/logging/app_log_entry.dart';
+import 'package:dry_devil/core/logging/app_log_level.dart';
+import 'package:dry_devil/core/logging/i_app_logger.dart';
+import 'package:dry_devil/core/logging/i_log_feed.dart';
+import 'package:dry_devil/core/logging/noop_app_logger.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
 import 'package:dry_devil/integrations/app_lifecycle/app_lifecycle.dart';
 import 'package:dry_devil/integrations/app_lifecycle/i_app_lifecycle.dart';
+import 'package:dry_devil/integrations/filesystem/directory_browser.dart';
+import 'package:dry_devil/integrations/filesystem/i_directory_browser.dart';
 import 'package:dry_devil/integrations/hcx_output/hcx_capture_files.dart';
 import 'package:dry_devil/integrations/hcx_output/i_hcx_capture_files.dart';
+import 'package:dry_devil/integrations/logging/in_memory_log_sink.dart';
 import 'package:dry_devil/integrations/nmap_output/i_nmap_xml_output.dart';
 import 'package:dry_devil/integrations/nmap_output/nmap_xml_output.dart';
 import 'package:dry_devil/integrations/process/i_process_runner.dart';
 import 'package:dry_devil/integrations/storage/hive_handshake_history_store.dart';
 import 'package:dry_devil/integrations/storage/hive_nmap_history_store.dart';
+import 'package:dry_devil/integrations/storage/hive_settings_store.dart';
 import 'package:dry_devil/integrations/storage/i_handshake_history_store.dart';
 import 'package:dry_devil/integrations/storage/i_nmap_history_store.dart';
-import 'package:dry_devil/integrations/process/process_runner.dart';
+import 'package:dry_devil/integrations/storage/i_settings_store.dart';
+import 'package:dry_devil/integrations/logging/logging_process_runner.dart';
 import 'package:dry_devil/integrations/system_info_source/i_system_info_source.dart';
 import 'package:dry_devil/integrations/system_info_source/system_info_source.dart';
+import 'package:dry_devil/modules/debug_http/repositories/debug_events/debug_events_repository.dart';
+import 'package:dry_devil/modules/debug_http/repositories/debug_events/i_debug_events_repository.dart';
+import 'package:dry_devil/modules/debug_http/repositories/debug_events/query/read_debug_events_query.dart';
+import 'package:dry_devil/modules/debug_http/services/debug_http/debug_http_service.dart';
+import 'package:dry_devil/modules/debug_http/services/debug_http/i_debug_http_service.dart';
 import 'package:dry_devil/modules/home/components/system_info_panel/cubit/system_info_cubit.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_history_panel/cubit/handshake_history_cubit.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_cubit.dart';
@@ -45,12 +60,22 @@ import 'package:dry_devil/modules/nmap/services/nmap_history/i_nmap_history_serv
 import 'package:dry_devil/modules/nmap/services/nmap_history/nmap_history_service.dart';
 import 'package:dry_devil/modules/nmap/services/report_parser/i_nmap_report_parser.dart';
 import 'package:dry_devil/modules/nmap/services/report_parser/nmap_report_parser.dart';
+import 'package:dry_devil/modules/settings/components/settings_panel/cubit/settings_cubit.dart';
+import 'package:dry_devil/modules/settings/entities/app_settings.dart';
+import 'package:dry_devil/modules/settings/repositories/i_settings_repository.dart';
+import 'package:dry_devil/modules/settings/repositories/settings_repository.dart';
+import 'package:dry_devil/modules/settings/services/settings/i_settings_service.dart';
+import 'package:dry_devil/modules/settings/services/settings/input_output/load_settings/load_settings_input.dart';
+import 'package:dry_devil/modules/settings/services/settings/input_output/load_settings/load_settings_output.dart';
+import 'package:dry_devil/modules/settings/services/settings/settings_service.dart';
 import 'package:dry_devil/modules/shell/components/app_shell/cubit/app_shell_cubit.dart';
 import 'package:dry_devil/modules/software/components/software_requirements_panel/cubit/software_requirements_cubit.dart';
 import 'package:dry_devil/modules/software/repositories/software/i_software_repository.dart';
 import 'package:dry_devil/modules/software/repositories/software/software_repository.dart';
 import 'package:dry_devil/modules/software/services/software/i_software_service.dart';
 import 'package:dry_devil/modules/software/services/software/software_service.dart';
+
+import '../modules/settings/settings_test_helpers.dart';
 
 void main() {
   test('get throws when no dependencies are registered', () {
@@ -62,7 +87,8 @@ void main() {
     IoCManager.registerDependencies();
 
     expect(IoCManager.get<IAppLifecycle>(), isA<AppLifecycle>());
-    expect(IoCManager.get<IProcessRunner>(), isA<ProcessRunner>());
+    expect(IoCManager.get<IAppLogger>(), isA<NoopAppLogger>());
+    expect(IoCManager.get<IProcessRunner>(), isA<LoggingProcessRunner>());
     expect(
       IoCManager.get<INmapXmlOutputFactory>(),
       isA<NmapXmlOutputFactory>(),
@@ -114,5 +140,79 @@ void main() {
       isA<SoftwareRequirementsCubit>(),
     );
     expect(IoCManager.get<AppShellCubit>(), isA<AppShellCubit>());
+    expect(IoCManager.get<ISettingsStore>(), isA<HiveSettingsStore>());
+    expect(IoCManager.get<IDirectoryBrowser>(), isA<DirectoryBrowser>());
+    expect(IoCManager.get<ISettingsRepository>(), isA<SettingsRepository>());
+    expect(IoCManager.get<ISettingsService>(), isA<SettingsService>());
+    expect(IoCManager.get<SettingsCubit>(), isA<SettingsCubit>());
+  });
+
+  test('uses the injected settings store for the settings stack', () async {
+    IoCManager.reset();
+    final store = FakeSettingsStore(<String, Object?>{
+      'logLevel': 'debug',
+      'debugHttpEnabled': true,
+      'debugHttpPort': 8080,
+    });
+    IoCManager.registerDependencies(settingsStore: store);
+
+    expect(IoCManager.get<ISettingsStore>(), same(store));
+    expect(IoCManager.get<IDirectoryBrowser>(), isA<DirectoryBrowser>());
+    expect(IoCManager.get<ISettingsRepository>(), isA<SettingsRepository>());
+    final service = IoCManager.get<ISettingsService>();
+    expect(service, isA<SettingsService>());
+    final cubit = IoCManager.get<SettingsCubit>();
+    expect(cubit, isA<SettingsCubit>());
+    addTearDown(cubit.close);
+
+    final loaded = await service.load(const LoadSettingsInput());
+    expect(
+      loaded,
+      const LoadSettingsSuccess(
+        AppSettings(
+          logLevel: AppLogLevel.debug,
+          debugHttpEnabled: true,
+          debugHttpPort: 8080,
+        ),
+      ),
+    );
+  });
+
+  test('uses the injected log feed for the debug repository', () async {
+    IoCManager.reset();
+    final feed = InMemoryLogSink();
+    IoCManager.registerDependencies(logFeed: feed);
+
+    expect(IoCManager.get<ILogFeed>(), same(feed));
+    final repository = IoCManager.get<IDebugEventsRepository>();
+    expect(repository, isA<DebugEventsRepository>());
+    expect(IoCManager.get<IDebugHttpService>(), isA<DebugHttpService>());
+
+    await feed.write(
+      AppLogEntry(
+        timestamp: DateTime.utc(2026, 1, 1),
+        level: AppLogLevel.info,
+        event: 'debug.injected',
+        message: 'Entrada del feed inyectado',
+      ),
+    );
+
+    final result = repository.read(const ReadDebugEventsQuery());
+    expect(result.valueOrNull, hasLength(1));
+    expect(result.valueOrNull!.single.event, 'debug.injected');
+  });
+
+  test('fallback log feed is an empty InMemoryLogSink', () {
+    IoCManager.reset();
+    IoCManager.registerDependencies();
+
+    final feed = IoCManager.get<ILogFeed>();
+    expect(feed, isA<InMemoryLogSink>());
+    expect(feed.backlog, isEmpty);
+
+    final repository = IoCManager.get<IDebugEventsRepository>();
+    expect(repository, isA<DebugEventsRepository>());
+    expect(repository.read(const ReadDebugEventsQuery()).valueOrNull, isEmpty);
+    expect(IoCManager.get<IDebugHttpService>(), isA<DebugHttpService>());
   });
 }

@@ -1,4 +1,6 @@
 import 'package:dry_devil/core/errors/app_error.dart';
+import 'package:dry_devil/core/logging/i_app_logger.dart';
+import 'package:dry_devil/core/logging/noop_app_logger.dart';
 import 'package:dry_devil/core/result/result.dart';
 import 'package:dry_devil/integrations/nmap_output/i_nmap_xml_output.dart';
 import 'package:dry_devil/integrations/nmap_output/nmap_xml_output.dart';
@@ -13,18 +15,22 @@ final class NmapRepository implements INmapRepository {
   NmapRepository({
     required IProcessRunner processRunner,
     INmapXmlOutputFactory? xmlOutputFactory,
+    IAppLogger? logger,
   }) : _processRunner = processRunner,
-       _xmlOutputFactory = xmlOutputFactory ?? const NmapXmlOutputFactory();
+       _xmlOutputFactory = xmlOutputFactory ?? const NmapXmlOutputFactory(),
+       _logger = logger ?? const NoopAppLogger();
 
   final IProcessRunner _processRunner;
   final INmapXmlOutputFactory _xmlOutputFactory;
+  final IAppLogger _logger;
 
   @override
   Future<Result<bool>> isRoot(PrivilegeQuery query) async {
     try {
       final result = await _processRunner.run('id', const ['-u']);
       if (!result.isSuccess) {
-        return Failure(
+        return _failure(
+          'nmap.privilege_check_failed',
           CouldNotExecute(
             'nmap_privilege_check_failed',
             details: result.stderrTrimmed.isEmpty
@@ -35,7 +41,8 @@ final class NmapRepository implements INmapRepository {
       }
       return Success(result.stdoutTrimmed == '0');
     } catch (error) {
-      return Failure(
+      return _failure(
+        'nmap.privilege_check_failed',
         CouldNotExecute('nmap_privilege_check_failed', details: '$error'),
       );
     }
@@ -51,6 +58,14 @@ final class NmapRepository implements INmapRepository {
         '-oX',
         output.path,
       ]);
+      _logger.info(
+        'nmap.scan_started',
+        'Escaneo nmap iniciado.',
+        data: <String, Object?>{
+          'targets': query.command.targets,
+          'executable': query.command.executable,
+        },
+      );
       final xmlOutput = output;
       final reportXml = handle.exitCode
           .then<String?>((_) => xmlOutput.readAndDelete())
@@ -66,7 +81,19 @@ final class NmapRepository implements INmapRepository {
       );
     } catch (error) {
       await output?.readAndDelete();
-      return Failure(CouldNotExecute('nmap_start_failed', details: '$error'));
+      return _failure(
+        'nmap.start_failed',
+        CouldNotExecute('nmap_start_failed', details: '$error'),
+      );
     }
+  }
+
+  Failure<T> _failure<T>(String event, AppError error) {
+    _logger.error(
+      event,
+      error.message,
+      data: <String, Object?>{'code': error.code},
+    );
+    return Failure<T>(error);
   }
 }

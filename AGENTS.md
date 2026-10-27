@@ -39,6 +39,29 @@ herramienta de ataque indiscriminado.
 - **Errores normalizados**: nunca uses excepciones para control de flujo; usa
   `AppError` (tipado) y `Result<T>` / `XxxOutput`.
 
+## Flujo de agentes y contexto (REGLAS DURAS)
+
+- **Una feature = una sesión nueva.** No reutilices una sesión para otra
+  feature ni para tareas no relacionadas.
+- **Pipeline obligatorio**: `explore` → `planner` → un `implementer` por paso →
+  `verifier` → `test-fixer` si falla. El hilo principal solo recibe resúmenes;
+  no vuelca código, logs ni archivos completos.
+- **El orquestador no implementa.** Si el hilo principal necesita un dato, lo
+  pide a `explore`; no lee archivos completos.
+- **Tests al final**: durante la implementación no se corre la suite. El gate
+  final es `./scripts/check_full.sh` (analyze + suite + cobertura 100 %). Si
+  falla, `test-fixer` lee el test y el código, hace el cambio mínimo y corre
+  solo ese test.
+- **Compactación**: si el contexto supera ~150k, ejecutá
+  `./scripts/oc_compact.sh <session-id> 150000` (el ID está en el system
+  prompt). Si no hay `opencode-cli`, pedile al usuario que compacte desde la
+  app.
+- **Salidas cortas**: usá `--reporter compact`, `tail`, `grep`; nunca pegues
+  logs completos. Detalle del flujo:
+  [`docs/agent-workflow.md`](docs/agent-workflow.md).
+- **Comandos**: `/feature <pedido>` orquesta todo; `/explore <tema>` explora en
+  un subagente; `/verify` corre el gate; `/compactar` fuerza la compactación.
+
 ## Targets
 
 | Target | Render | Notas |
@@ -130,6 +153,9 @@ lib/
 
 ## Cómo añadir una feature (workflow obligatorio)
 
+El `orchestrator` ejecuta este workflow con subagentes. El plan del `planner`
+debe cubrir estos puntos; cada `implementer` recibe un solo paso.
+
 1. **Diagrama de flujo** de la feature en `docs/features/<feature>/flow.md`
    (Mermaid): componente ⇄ cubit ⇄ servicio ⇄ repositorio ⇄ integración, con
    estados y ramas de error.
@@ -144,6 +170,9 @@ lib/
 5. Registra las dependencias en `ioc_manager.dart`.
 6. Marca la feature en `modules/shell/entities/feature_option.dart` y enruta el
    contenido en `app_shell.dart`.
+7. **Tests**: se escriben en el paso correspondiente y se ejecutan solo en el
+   gate final. Si falla un test, se lee el test y el código y se hace el cambio
+   mínimo; no se borran ni se relajan aserciones sin justificar.
 
 Antes de implementar, lee el skill correspondiente (`.opencode/skills/`). Si
 hay una decisión ambigua (contrato de datos, alcance, permisos), **consulta al
@@ -153,8 +182,12 @@ usuario** en lugar de decidir en silencio.
 
 - Unit tests (`test/`) por capa; widget tests para widgets y componentes; e2e
   (`integration_test/`) para el arranque y flujos completos.
-- **Cobertura 100 %** con gate duro. Comando:
-  `flutter test --coverage && ./scripts/check_coverage.sh`.
+- **Cobertura 100 %** con gate duro. Chequeo rápido durante el desarrollo:
+  `./scripts/check_fast.sh [ruta...]`. Gate final:
+  `./scripts/check_full.sh` (analyze + suite + cobertura). No corras la suite
+  completa después de cada edición.
+- Si un test falla: lee el test y el código, entiende la aserción y hace el
+  cambio mínimo. No borres ni relajes tests para "hacer pasar".
 - `flutter analyze` debe salir limpio (0 issues). `analysis_options.yaml` usa
   `flutter_lints` + ajustes documentados.
 - Los tests usan fakes (clases a mano) o `IoCManager` con `Injector()` limpio.
@@ -184,6 +217,8 @@ Antes de implementar o revisar, carga el skill aplicable por ruta:
 
 - Código existente = evidencia, no autoridad automática. Distingue hecho,
   objetivo y excepción legada.
+- El hilo principal no implementa ni lee archivos completos: delega en
+  subagentes y consume resúmenes. Un solo escritor modifica el árbol a la vez.
 - No hagas commits, pushes, merges, migraciones ni instales dependencias sin
   autorización explícita.
 - Prefijos de rama neutrales: `feat/`, `fix/`, `refactor/`, `test/`, `chore/`,

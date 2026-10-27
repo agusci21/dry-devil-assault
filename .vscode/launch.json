@@ -35,6 +35,44 @@
       "program": "lib/main.dart",
       "deviceId": "linux",
       "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Raspberry Pi · depurar (SSH)",
+      "type": "dart",
+      "request": "attach",
+      "program": "lib/main.dart",
+      "cwd": "${workspaceFolder}",
+      "vmServiceUri": "http://127.0.0.1:8181",
+      "preLaunchTask": "raspi: ejecutar en la Pi",
+      "postDebugTask": "raspi: detener app en la Pi"
+    },
+    {
+      "name": "Raspberry Pi · depurar como root (SSH)",
+      "type": "dart",
+      "request": "attach",
+      "program": "lib/main.dart",
+      "cwd": "${workspaceFolder}",
+      "vmServiceUri": "http://127.0.0.1:8181",
+      "preLaunchTask": "raspi: ejecutar en la Pi (root)",
+      "postDebugTask": "raspi: detener app en la Pi (root)"
+    },
+    {
+      "name": "Raspberry Pi · depurar con X11 en el portátil",
+      "type": "dart",
+      "request": "attach",
+      "program": "lib/main.dart",
+      "cwd": "${workspaceFolder}",
+      "vmServiceUri": "http://127.0.0.1:8181",
+      "preLaunchTask": "raspi: ejecutar en la Pi (X11)",
+      "postDebugTask": "raspi: detener app en la Pi"
+    },
+    {
+      "name": "Raspberry Pi · adjuntar a app ya lanzada",
+      "type": "dart",
+      "request": "attach",
+      "program": "lib/main.dart",
+      "cwd": "${workspaceFolder}",
+      "vmServiceUri": "http://127.0.0.1:8181"
     }
   ]
 }

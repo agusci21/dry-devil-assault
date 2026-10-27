@@ -14,4 +14,7 @@ abstract final class AppConstants {
 
   /// Left feature panel width on compact screens (480x320 LCD).
   static const double compactSidePanelWidth = 240;
+
+  /// Directorio predeterminado del log persistente.
+  static const String defaultLogDirectory = '/var/log/dry_devil';
 }

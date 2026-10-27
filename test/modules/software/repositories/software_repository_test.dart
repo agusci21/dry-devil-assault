@@ -78,6 +78,20 @@ void main() {
     );
   });
 
+  test('reports a tool with a non-zero exit and no output as missing',
+      () async {
+    final runner = QueuedSoftwareProcessRunner()
+      ..results.addAll({
+        'nmap': [
+          const CommandResult(exitCode: 1, stdout: '', stderr: ''),
+        ],
+      });
+
+    final report = await SoftwareRepository(processRunner: runner).check();
+
+    expect(report.valueOrNull!.tool(SoftwareToolId.nmap)?.installed, isFalse);
+  });
+
   test('installs missing packages as root and rechecks', () async {
     final runner = QueuedSoftwareProcessRunner()
       ..results.addAll({

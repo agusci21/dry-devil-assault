@@ -26,6 +26,7 @@ import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_state.da
 import 'package:dry_devil/modules/nmap/components/nmap_panel/nmap_panel.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_host.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_scan_config.dart';
+import 'package:dry_devil/modules/settings/components/settings_panel/settings_panel.dart';
 import 'package:dry_devil/modules/shell/components/app_shell/cubit/app_shell_cubit.dart';
 import 'package:dry_devil/modules/shell/components/app_shell/cubit/app_shell_state.dart';
 import 'package:dry_devil/modules/shell/components/coming_soon/coming_soon.dart';
@@ -509,9 +510,7 @@ class _AppShellState extends State<AppShell> {
               child: DdIconButton(
                 icon: Icons.chevron_right,
                 size: controlSize,
-                onPressed: handshakeState.canGoNext
-                    ? cubit.nextStep
-                    : null,
+                onPressed: handshakeState.canGoNext ? cubit.nextStep : null,
               ),
             ),
           ],
@@ -769,10 +768,7 @@ class _AppShellState extends State<AppShell> {
     HandshakeCubit? handshakeCubit,
   ) => switch (option) {
     FeatureOption.home => const HomePanel(),
-    FeatureOption.networkScan => NmapPanel(
-      cubit: nmapCubit,
-      ownsCubit: false,
-    ),
+    FeatureOption.networkScan => NmapPanel(cubit: nmapCubit, ownsCubit: false),
     FeatureOption.handshakeCapture => HandshakePanel(
       cubit: handshakeCubit,
       ownsCubit: false,
@@ -789,6 +785,7 @@ class _AppShellState extends State<AppShell> {
         }
       },
     ),
+    FeatureOption.settings => const SettingsPanel(),
     _ => ComingSoon(featureLabel: option.label),
   };
 }
@@ -872,6 +869,7 @@ class _FeatureListState extends State<_FeatureList> {
                     button: true,
                     label: 'Desplazar panel hacia arriba',
                     child: DdIconButton(
+                      key: const ValueKey<String>('feature-panel-page-up'),
                       icon: Icons.keyboard_arrow_up,
                       size: pagerHeight,
                       onPressed: page > 0
@@ -894,6 +892,7 @@ class _FeatureListState extends State<_FeatureList> {
                     button: true,
                     label: 'Desplazar panel hacia abajo',
                     child: DdIconButton(
+                      key: const ValueKey<String>('feature-panel-page-down'),
                       icon: Icons.keyboard_arrow_down,
                       size: pagerHeight,
                       onPressed: page < pageCount - 1

@@ -7,6 +7,7 @@ import 'package:dry_devil/modules/handshake/repositories/handshake/handshake_rep
 import 'package:dry_devil/modules/handshake/repositories/handshake/query/handshake_queries.dart';
 import 'package:dry_devil/modules/handshake/services/parser/handshake_parser.dart';
 
+import '../../../core/logging/logging_test_helpers.dart';
 import '../handshake_test_helpers.dart';
 
 void main() {
@@ -194,6 +195,38 @@ Wiphy phy0
   });
 
   group('scan and capture processes', () {
+    test('logs optional NetworkManager failures without blocking the scan',
+        () async {
+      final logger = RecordingLogger();
+      final runner = QueuedProcessRunner()
+        ..runResults.addAll(
+          List<CommandResult>.filled(
+            4,
+            const CommandResult(exitCode: 1, stdout: '', stderr: 'no'),
+          ),
+        )
+        ..startHandles.add(FakeProcessHandle());
+      final repository = HandshakeRepository(
+        processRunner: runner,
+        captureFiles: FakeHcxCaptureFiles(),
+        parser: parser,
+        logger: logger,
+      );
+
+      final result = await repository.startScan(
+        const StartHandshakeScanQuery(
+          version: HcxVersion.v7,
+          interfaceName: 'wlan1',
+        ),
+      );
+
+      expect(result.isSuccess, isTrue);
+      final warnings = logger.events('handshake.optional_command_failed');
+      expect(warnings, hasLength(4));
+      expect(warnings.first.level.name, 'warning');
+      expect(warnings.first.data['exitCode'], 1);
+    });
+
     test('starts rcascan through the line-buffer wrapper', () async {
       final handle = FakeProcessHandle();
       final runner = QueuedProcessRunner()..startHandles.add(handle);

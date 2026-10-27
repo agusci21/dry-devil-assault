@@ -1,0 +1,370 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:dry_devil/core/errors/app_error.dart';
+import 'package:dry_devil/core/logging/app_log_level.dart';
+import 'package:dry_devil/core/widgets/dd_alert.dart';
+import 'package:dry_devil/core/widgets/dd_button.dart';
+import 'package:dry_devil/core/widgets/dd_progress.dart';
+import 'package:dry_devil/modules/settings/components/settings_panel/cubit/settings_cubit.dart';
+import 'package:dry_devil/modules/settings/components/settings_panel/settings_panel.dart';
+import 'package:dry_devil/modules/settings/entities/app_settings.dart';
+import 'package:dry_devil/modules/settings/entities/directory_entry.dart';
+import 'package:dry_devil/modules/settings/services/settings/i_settings_service.dart';
+import 'package:dry_devil/modules/settings/services/settings/input_output/check_writable/check_writable_input.dart';
+import 'package:dry_devil/modules/settings/services/settings/input_output/check_writable/check_writable_output.dart';
+import 'package:dry_devil/modules/settings/services/settings/input_output/list_directories/list_directories_input.dart';
+import 'package:dry_devil/modules/settings/services/settings/input_output/list_directories/list_directories_output.dart';
+import 'package:dry_devil/modules/settings/services/settings/input_output/load_settings/load_settings_input.dart';
+import 'package:dry_devil/modules/settings/services/settings/input_output/load_settings/load_settings_output.dart';
+import 'package:dry_devil/modules/settings/services/settings/input_output/save_settings/save_settings_input.dart';
+import 'package:dry_devil/modules/settings/services/settings/input_output/save_settings/save_settings_output.dart';
+
+import '../../../test_helpers.dart';
+
+final class _FakeSettingsService implements ISettingsService {
+  LoadSettingsOutput loadResult = const LoadSettingsSuccess(
+    AppSettings.defaults,
+  );
+  List<DirectoryEntry> directories = const <DirectoryEntry>[];
+  bool writable = true;
+  AppError? saveError;
+  Completer<void>? loadGate;
+  Completer<void>? saveGate;
+  String parentResult = '/';
+
+  int loadCalls = 0;
+  int saveCalls = 0;
+  int parentCalls = 0;
+  String? lastListPath;
+  String? lastParentPath;
+
+  @override
+  Future<LoadSettingsOutput> load(LoadSettingsInput input) async {
+    loadCalls++;
+    final gate = loadGate;
+    if (gate != null) await gate.future;
+    return loadResult;
+  }
+
+  @override
+  Future<ListDirectoriesOutput> listDirectories(
+    ListDirectoriesInput input,
+  ) async {
+    lastListPath = input.path;
+    return ListDirectoriesSuccess(path: input.path, directories: directories);
+  }
+
+  @override
+  Future<CheckWritableOutput> checkWritable(CheckWritableInput input) async =>
+      CheckWritableSuccess(writable);
+
+  @override
+  Future<SaveSettingsOutput> save(SaveSettingsInput input) async {
+    saveCalls++;
+    final gate = saveGate;
+    if (gate != null) await gate.future;
+    final error = saveError;
+    if (error != null) return SaveSettingsFailed(error);
+    return SaveSettingsSuccess(settings: input.settings, persisted: true);
+  }
+
+  @override
+  String parentOf(String path) {
+    parentCalls++;
+    lastParentPath = path;
+    return parentResult;
+  }
+}
+
+const AppSettings _configuredSettings = AppSettings(
+  logDirectory: '/var/log/app',
+  logLevel: AppLogLevel.warning,
+  debugHttpEnabled: true,
+  debugHttpPort: 8080,
+);
+
+const DirectoryEntry _nginxEntry = DirectoryEntry(
+  name: 'nginx',
+  path: '/var/log/app/nginx',
+);
+
+SettingsCubit _buildCubit(
+  _FakeSettingsService service, {
+  FakeAppLifecycle? lifecycle,
+}) {
+  final cubit = SettingsCubit(
+    service: service,
+    lifecycle: lifecycle ?? FakeAppLifecycle(),
+  );
+  addTearDown(cubit.close);
+  return cubit;
+}
+
+Future<void> _pump(WidgetTester tester, SettingsCubit cubit) async {
+  await tester.pumpWidget(wrap(SettingsPanel(cubit: cubit, ownsCubit: false)));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _expand(WidgetTester tester, String title) async {
+  final finder = find.text(title);
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _tapKey(WidgetTester tester, Key key) async {
+  final finder = find.byKey(key);
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+DdButton _button(WidgetTester tester, Key key) =>
+    tester.widget<DdButton>(find.byKey(key));
+
+void main() {
+  testWidgets('shows progress until the settings load', (tester) async {
+    setViewport(tester, const Size(480, 320));
+    final service = _FakeSettingsService()..loadGate = Completer<void>();
+    final cubit = _buildCubit(service);
+
+    await tester.pumpWidget(
+      wrap(SettingsPanel(cubit: cubit, ownsCubit: false)),
+    );
+    await tester.pump();
+
+    expect(find.byType(DdProgress), findsOneWidget);
+    expect(find.text('Cargando ajustes…'), findsOneWidget);
+
+    service.loadGate!.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(DdProgress), findsNothing);
+    expect(service.loadCalls, 1);
+  });
+
+  testWidgets('renders the loaded settings', (tester) async {
+    setViewport(tester, const Size(480, 320));
+    final service = _FakeSettingsService()
+      ..loadResult = const LoadSettingsSuccess(_configuredSettings)
+      ..directories = const <DirectoryEntry>[_nginxEntry];
+    final cubit = _buildCubit(service);
+
+    await _pump(tester, cubit);
+
+    expect(find.text('warning'), findsOneWidget);
+    expect(find.text('Puerto 8080'), findsOneWidget);
+
+    await _expand(tester, 'Nivel de log');
+    expect(
+      _button(tester, const Key('settings-level-warning')).selected,
+      isTrue,
+    );
+    expect(
+      _button(tester, const Key('settings-level-debug')).selected,
+      isFalse,
+    );
+
+    await _expand(tester, 'Consola de depuración');
+    expect(
+      _button(tester, const Key('settings-debug-toggle')).selected,
+      isTrue,
+    );
+    expect(_button(tester, const Key('settings-port-8080')).selected, isTrue);
+    expect(find.text('Consola activa'), findsOneWidget);
+
+    await _expand(tester, 'Directorio de logs');
+    expect(find.text('Escribible'), findsOneWidget);
+    expect(find.text('/var/log/app'), findsWidgets);
+    expect(find.text('nginx'), findsOneWidget);
+  });
+
+  testWidgets('edits level, toggle and port with touch controls', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(480, 320));
+    final service = _FakeSettingsService()
+      ..loadResult = const LoadSettingsSuccess(AppSettings.defaults);
+    final cubit = _buildCubit(service);
+
+    await _pump(tester, cubit);
+
+    await _expand(tester, 'Nivel de log');
+    await _tapKey(tester, const Key('settings-level-debug'));
+    expect(cubit.state.settings.logLevel, AppLogLevel.debug);
+    expect(_button(tester, const Key('settings-level-debug')).selected, isTrue);
+
+    await _expand(tester, 'Consola de depuración');
+    expect(
+      find.text('El puerto 80 requiere root (el servicio .deb lo es).'),
+      findsOneWidget,
+    );
+    expect(find.text('Consola desactivada'), findsOneWidget);
+
+    await _tapKey(tester, const Key('settings-port-8080'));
+    expect(cubit.state.settings.debugHttpPort, 8080);
+
+    await _tapKey(tester, const Key('settings-port-up'));
+    expect(cubit.state.settings.debugHttpPort, 8081);
+
+    await _tapKey(tester, const Key('settings-port-down'));
+    expect(cubit.state.settings.debugHttpPort, 8080);
+
+    await _tapKey(tester, const Key('settings-debug-toggle'));
+    expect(cubit.state.settings.debugHttpEnabled, isTrue);
+    expect(find.text('Consola activa'), findsOneWidget);
+  });
+
+  testWidgets('navigates directories, selects one and resets the default', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(480, 320));
+    final service = _FakeSettingsService()
+      ..loadResult = const LoadSettingsSuccess(_configuredSettings)
+      ..directories = const <DirectoryEntry>[_nginxEntry]
+      ..parentResult = '/var/log';
+    final cubit = _buildCubit(service);
+
+    await _pump(tester, cubit);
+    await _expand(tester, 'Directorio de logs');
+
+    await _tapKey(tester, const Key('settings-dir-/var/log/app/nginx'));
+    expect(service.lastListPath, '/var/log/app/nginx');
+    expect(cubit.state.browsePath, '/var/log/app/nginx');
+
+    await _tapKey(tester, const Key('settings-dir-up'));
+    expect(service.parentCalls, 1);
+    expect(service.lastParentPath, '/var/log/app/nginx');
+    expect(cubit.state.browsePath, '/var/log');
+
+    await _tapKey(tester, const Key('settings-dir-select'));
+    expect(cubit.state.settings.logDirectory, '/var/log');
+
+    await _tapKey(tester, const Key('settings-log-reset'));
+    expect(cubit.state.settings.logDirectory, isNull);
+    expect(_button(tester, const Key('settings-log-reset')).onPressed, isNull);
+  });
+
+  testWidgets('saves and restarts from the confirmation', (tester) async {
+    setViewport(tester, const Size(480, 320));
+    final lifecycle = FakeAppLifecycle();
+    final service = _FakeSettingsService()
+      ..loadResult = const LoadSettingsSuccess(AppSettings.defaults);
+    final cubit = _buildCubit(service, lifecycle: lifecycle);
+
+    await _pump(tester, cubit);
+    await _tapKey(tester, const Key('settings-save'));
+
+    expect(service.saveCalls, 1);
+    expect(
+      find.text('Ajustes guardados. Reinicia para aplicarlos.'),
+      findsOneWidget,
+    );
+
+    await _tapKey(tester, const Key('settings-restart'));
+    expect(lifecycle.closeCalls, 1);
+  });
+
+  testWidgets('shows the save error in an alert', (tester) async {
+    setViewport(tester, const Size(480, 320));
+    final service = _FakeSettingsService()
+      ..saveError = const CouldNotExecute('settings_save_failed');
+    final cubit = _buildCubit(service);
+
+    await _pump(tester, cubit);
+    await _tapKey(tester, const Key('settings-save'));
+
+    expect(find.byType(DdAlert), findsOneWidget);
+    expect(find.text('settings_save_failed'), findsOneWidget);
+  });
+
+  testWidgets('disables select when not writable and up at the root', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(480, 320));
+    final service = _FakeSettingsService()
+      ..loadResult = const LoadSettingsSuccess(AppSettings(logDirectory: '/'))
+      ..writable = false;
+    final cubit = _buildCubit(service);
+
+    await _pump(tester, cubit);
+    await _expand(tester, 'Directorio de logs');
+
+    expect(find.text('No escribible'), findsOneWidget);
+    expect(_button(tester, const Key('settings-dir-select')).onPressed, isNull);
+    expect(_button(tester, const Key('settings-dir-up')).onPressed, isNull);
+  });
+
+  testWidgets('does not overflow the 480x320 kiosk', (tester) async {
+    setViewport(tester, const Size(480, 320));
+    final service = _FakeSettingsService()
+      ..loadResult = const LoadSettingsSuccess(_configuredSettings)
+      ..directories = const <DirectoryEntry>[
+        DirectoryEntry(name: 'alpha', path: '/var/log/app/alpha'),
+        DirectoryEntry(name: 'beta', path: '/var/log/app/beta'),
+      ];
+    final cubit = _buildCubit(service);
+
+    await _pump(tester, cubit);
+    await _expand(tester, 'Nivel de log');
+    await _expand(tester, 'Consola de depuración');
+    await _expand(tester, 'Directorio de logs');
+
+    await tester.ensureVisible(
+      find.byKey(const Key('settings-dir-/var/log/app/beta')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('shows the empty directory state', (tester) async {
+    setViewport(tester, const Size(480, 320));
+    final service = _FakeSettingsService()
+      ..loadResult = const LoadSettingsSuccess(AppSettings.defaults);
+    final cubit = _buildCubit(service);
+
+    await _pump(tester, cubit);
+    await _expand(tester, 'Directorio de logs');
+
+    expect(find.text('Sin subcarpetas'), findsOneWidget);
+    expect(_button(tester, const Key('settings-log-reset')).onPressed, isNull);
+  });
+
+  testWidgets('shows the saving state until the store answers', (tester) async {
+    setViewport(tester, const Size(480, 320));
+    final service = _FakeSettingsService()..saveGate = Completer<void>();
+    final cubit = _buildCubit(service);
+
+    await _pump(tester, cubit);
+    await tester.tap(find.byKey(const Key('settings-save')));
+    await tester.pump();
+
+    expect(find.text('Guardando…'), findsOneWidget);
+    expect(_button(tester, const Key('settings-save')).onPressed, isNull);
+
+    service.saveGate!.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Guardando…'), findsNothing);
+  });
+
+  testWidgets('closes an owned cubit on dispose', (tester) async {
+    final cubit = SettingsCubit(
+      service: _FakeSettingsService(),
+      lifecycle: FakeAppLifecycle(),
+    );
+
+    await tester.pumpWidget(wrap(SettingsPanel(cubit: cubit)));
+    await tester.pumpAndSettle();
+    expect(cubit.isClosed, isFalse);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(cubit.isClosed, isTrue);
+  });
+}

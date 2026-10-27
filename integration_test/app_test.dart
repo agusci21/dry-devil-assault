@@ -27,11 +27,15 @@ void main() {
     expect(find.text('Software requerido'), findsOneWidget);
 
     // La segunda página del panel es accesible con el botón inferior.
-    await tester.tap(find.byIcon(Icons.keyboard_arrow_down));
+    await tester.tap(
+      find.byKey(const ValueKey<String>('feature-panel-page-down')),
+    );
     await tester.pumpAndSettle();
     expect(find.text('Captura de handshakes'), findsOneWidget);
     expect(find.text('Ajustes'), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.keyboard_arrow_up));
+    await tester.tap(
+      find.byKey(const ValueKey<String>('feature-panel-page-up')),
+    );
     await tester.pumpAndSettle();
 
     // Navega a una feature aún no implementada.

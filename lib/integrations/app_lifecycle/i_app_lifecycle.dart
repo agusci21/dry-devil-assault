@@ -5,5 +5,6 @@
 /// reaching for `dart:io` directly, and so tests can substitute a spy instead
 /// of terminating the test process.
 abstract class IAppLifecycle {
-  void close();
+  /// Flushes pending audit logs before terminating the process.
+  Future<void> close();
 }
