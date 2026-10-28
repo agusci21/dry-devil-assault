@@ -15,7 +15,11 @@ void main() {
   const air = AirMonCommandBuilder();
   const target = HandshakeConfig(
     interfaceName: 'wlan1',
-    target: WifiAccessPointFixture.target,
+    targets: [WifiAccessPointFixture.target],
+  );
+  const multi = HandshakeConfig(
+    interfaceName: 'wlan1',
+    targets: [WifiAccessPointFixture.target, WifiAccessPointFixture.second],
   );
 
   test('resolver selects the backend builder or null', () {
@@ -66,7 +70,7 @@ void main() {
     test('builds active captures without the passive flags', () {
       const config = HandshakeConfig(
         interfaceName: 'wlan1',
-        target: WifiAccessPointFixture.target,
+        targets: [WifiAccessPointFixture.target],
         passive: false,
       );
       final command = v7.buildCapture(config, '/tmp/a.pcapng');
@@ -127,7 +131,7 @@ void main() {
     test('builds active and band-specific variants', () {
       const active = HandshakeConfig(
         interfaceName: 'wlan1',
-        target: WifiAccessPointFixture.target,
+        targets: [WifiAccessPointFixture.target],
         passive: false,
       );
       final activeCommand = v6.buildCapture(active, '/tmp/a.pcapng');
@@ -165,13 +169,20 @@ void main() {
   });
 
   group('airmon', () {
-    test('scans in managed mode with iw dev <iface> scan', () {
+    test('scans with a continuous managed-mode nmcli loop', () {
       final command = air.buildScan(
         const HandshakeConfig(interfaceName: 'wlan0'),
       );
-      expect(command.executable, 'iw');
-      expect(command.arguments, ['dev', 'wlan0', 'scan']);
-      expect(command.summary, contains('sin cambiar el adaptador'));
+      expect(command.executable, 'sh');
+      expect(command.arguments, [
+        '-c',
+        'while :; do\n'
+            '  nmcli -t -f BSSID,SSID,CHAN,SIGNAL,SECURITY device wifi list '
+            'ifname wlan0 --rescan yes\n'
+            '  sleep 4\n'
+            'done',
+      ]);
+      expect(command.summary, contains('nmcli'));
     });
 
     test('captures with the exact airodump-ng arguments', () {
@@ -199,14 +210,18 @@ void main() {
     test('uses aireplay-ng for active captures, never airodump --deauth', () {
       const config = HandshakeConfig(
         interfaceName: 'wlan1',
-        target: WifiAccessPointFixture.target,
+        targets: [WifiAccessPointFixture.target],
         passive: false,
       );
       final command = air.buildCapture(config, '/tmp/capture-01');
       expect(command.arguments, isNot(contains('--deauth')));
       expect(command.summary, contains('Activo'));
 
-      final deauth = air.buildDeauth(config, 'wlan1mon')!;
+      final deauth = air.buildDeauth(
+        config,
+        'wlan1mon',
+        target: WifiAccessPointFixture.target,
+      )!;
       expect(deauth.executable, 'aireplay-ng');
       expect(deauth.arguments, [
         '--deauth',
@@ -216,14 +231,68 @@ void main() {
         'wlan1mon',
       ]);
       expect(deauth.summary, contains('Activo'));
-      expect(air.buildDeauth(target, 'wlan1mon'), isNull);
+      expect(air.buildDeauth(config, 'wlan1mon', target: null), isNull);
       expect(
         air.buildDeauth(
           const HandshakeConfig(interfaceName: 'wlan1', passive: false),
           'wlan1mon',
+          target: WifiAccessPointFixture.target,
         ),
-        isNull,
+        isNotNull,
       );
+    });
+
+    test('builds one --bssid per target and unique channels', () {
+      final command = air.buildCapture(multi, '/tmp/capture-01');
+      expect(command.arguments, [
+        '--bssid',
+        'aa:bb:cc:dd:ee:ff',
+        '--bssid',
+        'aa:bb:cc:dd:ee:02',
+        '--channel',
+        '6,36',
+        '--write',
+        '/tmp/capture-01',
+        '--output-format',
+        'pcap',
+        '--write-interval',
+        '1',
+        'wlan1mon',
+      ]);
+      expect(command.summary, contains('2 objetivos'));
+    });
+
+    test('omits bssid and channel for a global capture', () {
+      final command = air.buildCapture(
+        const HandshakeConfig(interfaceName: 'wlan1'),
+        '/tmp/capture-01',
+      );
+      expect(command.arguments, isNot(contains('--bssid')));
+      expect(command.arguments, isNot(contains('--channel')));
+    });
+
+    test('uses the selected band for global captures', () {
+      final auto = air.buildCapture(
+        const HandshakeConfig(interfaceName: 'wlan1'),
+        '/tmp/capture-01',
+      );
+      expect(auto.arguments, containsAllInOrder(['--band', 'abg']));
+      final only24 = air.buildCapture(
+        const HandshakeConfig(
+          interfaceName: 'wlan1',
+          band: HandshakeBand.only24,
+        ),
+        '/tmp/capture-01',
+      );
+      expect(only24.arguments, containsAllInOrder(['--band', 'bg']));
+      final only5 = air.buildCapture(
+        const HandshakeConfig(
+          interfaceName: 'wlan1',
+          band: HandshakeBand.only5,
+        ),
+        '/tmp/capture-01',
+      );
+      expect(only5.arguments, containsAllInOrder(['--band', 'a']));
     });
 
     test('keeps an existing monitor interface and supports no target', () {
@@ -245,5 +314,13 @@ abstract final class WifiAccessPointFixture {
     channel: 6,
     frequencyMhz: 2437,
     signalDbm: -45,
+  );
+
+  static const second = WifiAccessPoint(
+    bssid: 'aa:bb:cc:dd:ee:02',
+    ssid: 'MiRed 5G',
+    channel: 36,
+    frequencyMhz: 5180,
+    signalDbm: -60,
   );
 }

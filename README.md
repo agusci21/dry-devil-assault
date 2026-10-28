@@ -12,9 +12,10 @@ Base de arquitectura lista para que un LLM genere las features. Hoy implementa:
 
 - **Home**: información del sistema (SO, kernel, CPU, uptime, carga, memoria,
   temperatura, IP) leída de `/proc` y `/sys`, más la tarjeta **Software
-  requerido**: comprueba Nmap, Hashcat, hcxdumptool, hcxpcapngtool e `iw`, muestra
-  sus versiones y permite instalar desde la propia app los paquetes que falten
-  con `apt-get` (root + Internet).
+  requerido**: comprueba Nmap, Hashcat e `iw`, y detecta opcionalmente
+  `hcxdumptool`/`hcxpcapngtool` (solo HCX y conversión a `.22000`), muestra sus
+  versiones y permite instalar desde la propia app los paquetes requeridos que
+  falten con `apt-get` (root + Internet).
 - **Nmap** (Escaneo de redes): asistente de 5 pasos con navegación en el appbar
   y UI 100 % táctil (sin teclado): objetivo IP/CIDR con octetos + máscara,
   técnicas y puertos simples, opciones avanzadas plegadas, detección, NSE,
@@ -26,10 +27,12 @@ Base de arquitectura lista para que un LLM genere las features. Hoy implementa:
   objetivo, opciones, confirmar) con **tres backends seleccionables** en el
   paso Adaptador: **HCX 6.x**, **HCX 7.x** y **airmon-ng + airodump-ng**. Solo
   se muestran los instalados y la elección no se persiste. Descubrimiento con
-  `rcascan` (HCX) o `iw scan` (airmon), marca de **redes nuevas**, captura
-  pasiva por defecto o activa opcional, consola de eventos legibles, diales de
-  métricas, liberación/reconexión de la interfaz (modo monitor ⇄ gestionado),
-  conversión a `.22000`, filtrado por BSSID y guardado en Hive. Ver
+  `rcascan` (HCX) o bucle `nmcli` (airmon); selección múltiple o captura global
+  («Todas las redes»), sin panel duplicado de redes nuevas; captura pasiva por
+  defecto o activa opcional, consola de eventos legibles, diales de métricas,
+  liberación/reconexión de la interfaz (modo monitor ⇄ gestionado), conversión
+  a `.22000` si hay `hcxpcapngtool` o conservación del `.cap` si falta,
+  filtrado por BSSID único y guardado en Hive. Ver
   [`docs/features/handshake/flow.md`](docs/features/handshake/flow.md).
 - **Historial**: selector **Escaneos / Handshakes** para consultar cada
   servicio implementado.
@@ -82,10 +85,11 @@ los skills en [`.opencode/skills/`](.opencode/skills/).
 - Flutter SDK (channel stable).
 - `clang`, `cmake`, `ninja`, `gtk3-dev` (deps de Flutter Linux).
 - `nmap` para probar la feature de escaneo de redes.
-- `hcxtools` (`hcxpcapngtool`, obligatorio) y `hcxdumptool` 6.x/7.x para los
-  backends HCX; en Debian son paquetes separados. Se recomienda 7.x compilado
-  desde upstream; la app también soporta el 6.x de Raspberry Pi OS bookworm.
-  Para el backend airmon, `aircrack-ng` (aporta `airmon-ng` y `airodump-ng`).
+- `hcxtools` (`hcxpcapngtool`, opcional para convertir a `.22000`) y
+  `hcxdumptool` 6.x/7.x para los backends HCX; en Debian son paquetes
+  separados. Se recomienda 7.x compilado desde upstream; la app también soporta
+  el 6.x de Raspberry Pi OS bookworm. Para el backend airmon, `aircrack-ng`
+  (aporta `airmon-ng` y `airodump-ng`); sin `hcxpcapngtool` conserva el `.cap`.
   `iw` para listar interfaces y `coreutils` (`stdbuf`) para el buffering por
   línea.
 
@@ -196,6 +200,13 @@ ls dist/*.deb
 ```
 
 El `.deb` instala en `/opt/dry_devil/`, con servicio systemd en modo kiosk.
+Para recompilar, desinstalar la versión anterior, instalar la nueva y ver los
+logs en un solo paso:
+
+```bash
+./scripts/redeploy_raspi.sh
+```
+
 Ver [`docs/deployment.md`](docs/deployment.md).
 
 ## Licencia

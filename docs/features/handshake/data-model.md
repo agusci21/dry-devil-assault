@@ -28,11 +28,12 @@ lee de Hive ni de `AppSettings`.
 | `startedAt` | ISO-8601 | Inicio real. |
 | `finishedAt` | ISO-8601 | Fin real. |
 | `durationMs` | int | Duración. |
-| `targetBssid` | string? | AP objetivo, normalizado con `:`. |
-| `targetSsid` | string? | SSID observado. |
-| `channel` | int? | Canal del AP objetivo. |
+| `targetBssid` | string? | BSSID solo si hay **exactamente un** objetivo; `null` en multi/global. |
+| `targetSsid` | string? | SSID si hay uno; `N redes` si hay varios; `Todas las redes` si es global. |
+| `channel` | int? | Canal solo con un objetivo; `null` en multi/global. |
 | `exitCode` | int? | Código del proceso. |
 | `hashPath` | string? | Ruta del `.22000`; `null` si no hubo hashes. |
+| `capturePath` | string? | `.cap` conservado cuando no hay `hcxpcapngtool`; `null` si se convirtió. |
 | `hashCount` | int | Hashes escritos para el objetivo. |
 | `eapolCount` | int | Líneas `WPA*02`. |
 | `pmkidCount` | int | Líneas `WPA*01`. |
@@ -67,6 +68,7 @@ erDiagram
     int channel
     int exitCode
     string hashPath
+    string capturePath
     int hashCount
     int eapolCount
     int pmkidCount
@@ -86,27 +88,31 @@ erDiagram
 
 ```
 <application-support>/dry_devil/handshakes/
-  <id>.hc22000                  # hashes persistidos
+  <id>.hc22000                  # hashes persistidos si hay conversión
   tmp/<id>.pcapng               # HCX: volcado temporal, se borra al convertir
-  tmp/<id>-01.cap               # airmon: volcado de airodump-ng, se borra
+  tmp/<id>-01.cap               # airmon: se borra tras convertir; se conserva sin hcxpcapngtool
   tmp/<id>-01.csv               # airmon: auxiliares ignorados (también .kismet.netxml)
 ```
 
-- El `.hc22000` se genera con `hcxpcapngtool -o` para los tres backends.
+- El `.hc22000` se genera con `hcxpcapngtool -o` cuando está instalado. Si falta, airmon conserva el `.cap` y `capturePath` lo apunta.
 - **HCX** escribe `tmp/<id>.pcapng` y lo convierte directamente.
 - **airmon** usa el prefijo `<id>`: `airodump-ng --write` genera
   `tmp/<id>-01.cap` y auxiliares (`*.csv`, `*.kismet.netxml`) que no se leen ni
-  se persisten. La app convierte el `.cap` con `hcxpcapngtool`.
-- Si hay AP objetivo, el repositorio reescribe el `.22000` dejando solo las
-  líneas cuyo `MAC_AP` coincide. Así el archivo guardado no contiene hashes de
-  otras redes.
+  se persisten. La app convierte el `.cap` con `hcxpcapngtool` si está; si no,
+  deja el `.cap` y lo registra en `capturePath`.
+- Si hay **un** AP objetivo, el repositorio filtra el `.22000` por su `MAC_AP`.
+  Con varios objetivos o captura global no filtra: conserva todos los hashes
+  capturados.
 - Si no se capturó ningún hash, se borra el `.22000` y `hashPath` queda `null`.
-- El volcado temporal (`.pcapng` o `.cap`) **siempre** se borra al terminar la
-  conversión (éxito o error). Los auxiliares de `airodump-ng` no se usan y no
-  forman parte del modelo.
+- El volcado temporal (`.pcapng` o `.cap`) se borra al terminar la conversión
+  (éxito o error), **salvo** el `.cap` de airmon cuando no hay
+  `hcxpcapngtool`; en ese caso queda como `capturePath`. Los auxiliares de
+  `airodump-ng` no se usan y no forman parte del modelo.
 
 ## Acceso
 
+- La selección múltiple/global no se persiste como lista: el record guarda un
+  resumen (`targetBssid` solo si hay uno, `targetSsid` con el conteo/etiqueta).
 - `HandshakeRepository` orquesta procesos y archivos.
 - `HandshakeHistoryRepository` mapea `HandshakeRecord.toMap/fromMap`; descarta
   documentos sin `id`/interfaz/fechas.

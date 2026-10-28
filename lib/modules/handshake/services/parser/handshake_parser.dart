@@ -27,6 +27,10 @@ abstract interface class IHandshakeParser {
   /// Parses the blocks printed by `iw dev <iface> scan`.
   List<WifiAccessPoint> parseIwScan(String output);
 
+  /// Parses one terse row printed by
+  /// `nmcli -t -f BSSID,SSID,CHAN,SIGNAL,SECURITY device wifi list`.
+  WifiAccessPoint? parseNmcliScanLine(String line);
+
   /// Parses one `airodump-ng` stdout line (handshake detection, warnings).
   HandshakeEvent? parseAirmonCaptureLine(String line, DateTime timestamp);
 
@@ -80,6 +84,9 @@ final class HandshakeParser implements IHandshakeParser {
   static final RegExp _hex = RegExp(r'^[0-9a-fA-F]+$');
   static final RegExp _iwBss = RegExp(
     r'^BSS\s+([0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5})',
+  );
+  static final RegExp _nmcliBssid = RegExp(
+    r'^[0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5}$',
   );
   static final RegExp _iwFreq = RegExp(r'^freq:\s*(\d+)');
   static final RegExp _iwSignal = RegExp(r'^signal:\s*(-?\d+(?:\.\d+)?)');
@@ -268,6 +275,65 @@ final class HandshakeParser implements IHandshakeParser {
     final accessPoints = byBssid.values.toList()
       ..sort((a, b) => b.signalDbm.compareTo(a.signalDbm));
     return accessPoints;
+  }
+
+  @override
+  WifiAccessPoint? parseNmcliScanLine(String line) {
+    final clean = _clean(line).trim();
+    if (clean.isEmpty) return null;
+    final fields = _nmcliFields(clean);
+    if (fields.length < 5) return null;
+    final bssidRaw = fields[0].trim();
+    if (!_nmcliBssid.hasMatch(bssidRaw)) return null;
+    final signalPct = int.tryParse(fields[3].trim());
+    final channel = int.tryParse(fields[2].trim());
+    if (signalPct == null || channel == null) return null;
+    if (signalPct < 0 || signalPct > 100 || channel <= 0) return null;
+    final frequency = _frequencyForChannel(channel);
+    if (frequency == null) return null;
+    final ssid = fields[1].trim();
+    final security = fields.sublist(4).join(':').trim();
+    return WifiAccessPoint(
+      bssid: normalizeBssid(bssidRaw),
+      ssid: ssid,
+      channel: channel,
+      frequencyMhz: frequency,
+      signalDbm: (signalPct / 2 - 100).round(),
+      security: security.isEmpty || security == '--' ? 'abierta' : security,
+    );
+  }
+
+  /// `nmcli -t` separates fields with `:` and escapes literal `:`/`\` with a
+  /// backslash. BSSIDs therefore arrive as `AA\:BB\:...`; older outputs may
+  /// still be unescaped, so both forms are accepted.
+  List<String> _nmcliFields(String line) {
+    final escaped = <String>[];
+    final buffer = StringBuffer();
+    var escapedChar = false;
+    for (final code in line.codeUnits) {
+      if (escapedChar) {
+        buffer.writeCharCode(code);
+        escapedChar = false;
+      } else if (code == 0x5c) {
+        escapedChar = true;
+      } else if (code == 0x3a) {
+        escaped.add(buffer.toString());
+        buffer.clear();
+      } else {
+        buffer.writeCharCode(code);
+      }
+    }
+    if (escapedChar) buffer.writeCharCode(0x5c);
+    escaped.add(buffer.toString());
+    if (escaped.isNotEmpty && _nmcliBssid.hasMatch(escaped.first.trim())) {
+      return escaped;
+    }
+
+    final plain = line.split(':');
+    if (plain.length < 5) return const [];
+    final bssid = plain.take(6).join(':');
+    if (!_nmcliBssid.hasMatch(bssid)) return const [];
+    return [bssid, ...plain.sublist(6)];
   }
 
   @override

@@ -22,6 +22,7 @@ final class HandshakeResultScreen extends StatelessWidget {
     required this.conversion,
     required this.hashPath,
     required this.conversionError,
+    this.capturePath,
     required this.saved,
     this.warning,
     this.onBack,
@@ -35,6 +36,7 @@ final class HandshakeResultScreen extends StatelessWidget {
   final HandshakeConversion? conversion;
   final String? hashPath;
   final String? conversionError;
+  final String? capturePath;
   final bool saved;
   final String? warning;
   final VoidCallback? onBack;
@@ -91,9 +93,33 @@ final class HandshakeResultScreen extends StatelessWidget {
                   DdAlert(message: warning!),
                   const SizedBox(height: DdSpacing.sm),
                 ],
-                if (conversion == null || !conversion.hasHashes)
-                  _NoHashesPanel(stats: stats)
-                else ...[
+                if (conversion == null || !conversion.hasHashes) ...[
+                  _NoHashesPanel(stats: stats),
+                  if (capturePath != null) ...[
+                    const SizedBox(height: DdSpacing.sm),
+                    DdPanel(
+                      title: 'Captura guardada (.cap)',
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          DdText(
+                            capturePath!,
+                            variant: DdTextVariant.mono,
+                            color: AppColors.textSecondary,
+                          ),
+                          const SizedBox(height: DdSpacing.xs),
+                          const DdText(
+                            'No hay hcxpcapngtool instalado, así que no se '
+                            'generó el .22000. El volcado .cap se conserva y '
+                            'puede convertirse cuando instales hcxtools.',
+                            variant: DdTextVariant.caption,
+                            color: AppColors.textSecondary,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ] else ...[
                   DdExpansionPanel(
                     title: 'Redes capturadas',
                     subtitle:

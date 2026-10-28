@@ -61,10 +61,7 @@ Widget shell(AppShellCubit cubit) => MaterialApp(
   home: AppShell(cubit: cubit),
 );
 
-Future<void> selectHandshake(
-  WidgetTester tester,
-  AppShellCubit cubit,
-) async {
+Future<void> selectHandshake(WidgetTester tester, AppShellCubit cubit) async {
   cubit.select(FeatureOption.handshakeCapture);
   if (cubit.state.panelExpanded) cubit.togglePanel();
   await tester.pumpWidget(shell(cubit));
@@ -76,8 +73,9 @@ Future<void> selectHandshake(
 void main() {
   tearDown(IoCManager.reset);
 
-  testWidgets('configuring header navigates the handshake wizard',
-      (tester) async {
+  testWidgets('configuring header navigates the handshake wizard', (
+    tester,
+  ) async {
     setViewport(tester, const Size(1024, 768));
     final service = FakeHandshakeService()
       ..scanOutput = const ScanAccessPointsFailed(
@@ -109,8 +107,9 @@ void main() {
     expect(find.text('Paso 1/4 · Adaptador'), findsOneWidget);
   });
 
-  testWidgets('capturing header shows the live target and stop control',
-      (tester) async {
+  testWidgets('capturing header shows the live target and stop control', (
+    tester,
+  ) async {
     setViewport(tester, const Size(1024, 768));
     final handle = FakeProcessHandle();
     final service = FakeHandshakeService()
@@ -136,6 +135,36 @@ void main() {
     await handle.finish(0);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
+  });
+
+  testWidgets('capturing header summarizes multiple targets', (tester) async {
+    setViewport(tester, const Size(1024, 768));
+    final handle = FakeProcessHandle();
+    final service = FakeHandshakeService()
+      ..captureOutput = StartHandshakeCaptureSuccess(
+        captureSessionFrom(handle),
+      );
+    final cubit = makeCubit(service);
+    await cubit.initialize();
+    cubit.selectAccessPoint(target);
+    cubit.selectAccessPoint(
+      const WifiAccessPoint(
+        bssid: 'aa:bb:cc:dd:ee:02',
+        ssid: 'Otra',
+        channel: 36,
+        frequencyMhz: 5180,
+        signalDbm: -60,
+      ),
+    );
+    cubit.goToStep(HandshakeStep.confirm);
+    await cubit.start();
+    registerIoc(cubit);
+    final shellCubit = AppShellCubit(appLifecycle: FakeAppLifecycle());
+
+    await selectHandshake(tester, shellCubit);
+    expect(find.textContaining('Capturando · 0s · 2 redes'), findsOneWidget);
+    await handle.finish(0);
+    await tester.pump();
   });
 
   testWidgets('finished header opens history for handshakes', (tester) async {
@@ -180,14 +209,13 @@ void main() {
     expect(find.text('Escaneos'), findsOneWidget);
   });
 
-  testWidgets('a successful capture navigates to the Hashcat screen',
-      (tester) async {
+  testWidgets('a successful capture navigates to the Hashcat screen', (
+    tester,
+  ) async {
     setViewport(tester, const Size(1024, 768));
     final handle = FakeProcessHandle();
     final service = FakeHandshakeService()
-      ..captureOutput = StartHandshakeCaptureSuccess(
-        captureSessionFrom(handle),
-      )
+      ..captureOutput = StartHandshakeCaptureSuccess(captureSessionFrom(handle))
       ..finishOutput = const FinishHandshakeCaptureSuccess(
         HandshakeConversion(
           hashCount: 2,
@@ -255,8 +283,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
   });
 
-  testWidgets('shows the unknown-mode icon when the environment fails',
-      (tester) async {
+  testWidgets('shows the unknown-mode icon when the environment fails', (
+    tester,
+  ) async {
     setViewport(tester, const Size(1024, 768));
     final service = FakeHandshakeService()
       ..environmentOutput = const CheckHandshakeEnvironmentFailed(
@@ -279,8 +308,9 @@ void main() {
     );
   });
 
-  testWidgets('opens Hashcat from the menu without a previous capture',
-      (tester) async {
+  testWidgets('opens Hashcat from the menu without a previous capture', (
+    tester,
+  ) async {
     setViewport(tester, const Size(1024, 768));
     final shellCubit = AppShellCubit(appLifecycle: FakeAppLifecycle())
       ..select(FeatureOption.hashcat)

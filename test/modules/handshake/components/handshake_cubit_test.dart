@@ -193,7 +193,8 @@ void main() {
         cubit.selectInterface('wlan9');
         expect(cubit.state.config.interfaceName, 'wlan9');
         expect(cubit.state.config.target, isNull);
-        expect(cubit.state.command, isNull);
+        expect(cubit.state.command, isNotNull);
+        expect(cubit.state.command!.display, contains('wlan9'));
         expect(cubit.state.accessPoints, isEmpty);
       },
     );
@@ -213,7 +214,7 @@ void main() {
       expect(cubit.state.config.band, HandshakeBand.only24);
     });
 
-    test('navigates only while configuring and not scanning', () async {
+    test('navigates by stopping a running scan', () async {
       final cubit = await initializedCubit();
       expect(cubit.state.hasPrevious, isFalse);
       cubit.previousStep();
@@ -222,12 +223,67 @@ void main() {
       cubit.nextStep();
       expect(cubit.state.step, HandshakeStep.target);
       expect(cubit.state.scanning, isTrue);
-      expect(cubit.state.canGoNext, isFalse);
+      expect(cubit.state.canGoNext, isTrue);
       cubit.goToStep(HandshakeStep.confirm);
-      expect(cubit.state.step, HandshakeStep.target);
+      expect(cubit.state.step, HandshakeStep.confirm);
+      expect(cubit.state.scanning, isFalse);
 
       await cubit.close();
     });
+
+    test('toggles a multi-target selection and clears it', () async {
+      final cubit = await initializedCubit();
+      expect(cubit.state.config.targets, isEmpty);
+      expect(cubit.isTargetSelected(targetAccessPoint.bssid), isFalse);
+
+      cubit.selectAccessPoint(targetAccessPoint);
+      expect(cubit.state.config.targets, [targetAccessPoint]);
+      expect(cubit.state.config.target, targetAccessPoint);
+      expect(cubit.isTargetSelected(targetAccessPoint.bssid), isTrue);
+
+      cubit.selectAccessPoint(secondTargetAccessPoint);
+      expect(cubit.state.config.targets, [
+        targetAccessPoint,
+        secondTargetAccessPoint,
+      ]);
+      expect(cubit.state.config.target, isNull);
+      expect(cubit.state.command, isNotNull);
+
+      cubit.selectAccessPoint(targetAccessPoint);
+      expect(cubit.state.config.targets, [secondTargetAccessPoint]);
+      expect(cubit.isTargetSelected(targetAccessPoint.bssid), isFalse);
+
+      cubit.clearTargets();
+      expect(cubit.state.config.targets, isEmpty);
+      expect(cubit.state.config.hasTarget, isFalse);
+      expect(cubit.state.command, isNotNull);
+    });
+
+    test('clears every target when the interface or backend changes', () async {
+      final cubit = await initializedCubit();
+      cubit.selectAccessPoint(targetAccessPoint);
+      cubit.selectAccessPoint(secondTargetAccessPoint);
+      cubit.selectInterface('wlan2');
+      expect(cubit.state.config.targets, isEmpty);
+
+      cubit.selectAccessPoint(targetAccessPoint);
+      cubit.selectBackend(HandshakeBackend.airmon);
+      expect(cubit.state.config.targets, isEmpty);
+    });
+
+    test(
+      'builds a global command and allows execution without targets',
+      () async {
+        final cubit = await initializedCubit();
+        expect(cubit.state.config.targets, isEmpty);
+        expect(cubit.state.command, isNotNull);
+        expect(cubit.state.command!.display, contains('wlan1'));
+
+        cubit.goToStep(HandshakeStep.confirm);
+        expect(cubit.state.step, HandshakeStep.confirm);
+        expect(cubit.state.canExecute, isTrue);
+      },
+    );
   });
 
   group('backend selection', () {
@@ -310,6 +366,71 @@ void main() {
       await handle.finish(0);
       await pumpEventQueue();
       await cubit.close();
+    });
+
+    test('parses nmcli rows for airmon and keeps scanning', () async {
+      final handle = FakeProcessHandle();
+      final service = FakeHandshakeService()
+        ..scanOutput = ScanAccessPointsSuccess(
+          scanSessionFrom(handle, mode: WirelessInterfaceMode.managed),
+        );
+      final cubit = await initializedCubit(service: service);
+      cubit.selectBackend(HandshakeBackend.airmon);
+      unawaited(cubit.startScan());
+      await pumpEventQueue();
+      handle.emitStdout('AA:BB:CC:DD:EE:FF:MiRed:6:70:WPA2');
+      await pumpEventQueue();
+      expect(cubit.state.accessPoints, hasLength(1));
+      expect(cubit.state.accessPoints.single.ssid, 'MiRed');
+      expect(cubit.state.scanning, isTrue);
+      cubit.stopScan();
+      await handle.finish(0);
+      await pumpEventQueue();
+      await cubit.close();
+    });
+
+    test(
+      'keeps the airmon continuous scan alive past the stream timeout',
+      () async {
+        final handle = FakeProcessHandle();
+        final service = FakeHandshakeService()
+          ..scanOutput = ScanAccessPointsSuccess(
+            scanSessionFrom(handle, mode: WirelessInterfaceMode.managed),
+          );
+        final cubit = await initializedCubit(service: service);
+        cubit.selectBackend(HandshakeBackend.airmon);
+        unawaited(cubit.startScan());
+        await pumpEventQueue();
+        await Future<void>.delayed(const Duration(milliseconds: 2500));
+        expect(cubit.state.scanning, isTrue);
+        expect(handle.killCalls, 0);
+        handle.emitStdout(r'AA\:BB\:CC\:DD\:EE\:FF:MiRed:6:70:WPA2');
+        await pumpEventQueue();
+        expect(cubit.state.accessPoints, hasLength(1));
+        cubit.stopScan();
+        await handle.finish(0);
+        await pumpEventQueue();
+        expect(cubit.state.scanning, isFalse);
+        await cubit.close();
+      },
+    );
+
+    test('stops a scan that resolves after the cubit is closed', () async {
+      final handle = FakeProcessHandle();
+      final service = FakeHandshakeService()
+        ..scanCompleter = Completer<ScanAccessPointsOutput>();
+      final cubit = await initializedCubit(service: service);
+      cubit.selectBackend(HandshakeBackend.airmon);
+      unawaited(cubit.startScan());
+      await pumpEventQueue();
+      await cubit.close();
+      service.scanCompleter!.complete(
+        ScanAccessPointsSuccess(
+          scanSessionFrom(handle, mode: WirelessInterfaceMode.managed),
+        ),
+      );
+      await pumpEventQueue();
+      expect(handle.killCalls, 1);
     });
 
     test('parses an airmon handshake event during capture', () async {
@@ -671,6 +792,30 @@ void main() {
       },
     );
 
+    test('keeps capturing past the old two-second stream timeout', () async {
+      final handle = FakeProcessHandle();
+      final service = FakeHandshakeService()
+        ..captureOutput = StartHandshakeCaptureSuccess(
+          captureSessionFrom(handle),
+        );
+      final cubit = await initializedCubit(service: service);
+      cubit.selectAccessPoint(targetAccessPoint);
+      cubit.goToStep(HandshakeStep.confirm);
+      await cubit.start();
+      expect(cubit.state.phase, HandshakePhase.capturing);
+
+      await Future<void>.delayed(const Duration(milliseconds: 2500));
+      expect(cubit.state.phase, HandshakePhase.capturing);
+      expect(handle.killCalls, 0);
+
+      cubit.stop();
+      expect(cubit.state.phase, HandshakePhase.finishing);
+      await handle.finish(0);
+      await pumpEventQueue();
+      expect(cubit.state.phase, HandshakePhase.finished);
+      await cubit.close();
+    });
+
     test('counts unique APs/clients and caps the event list', () async {
       final handle = FakeProcessHandle();
       final service = FakeHandshakeService()
@@ -929,6 +1074,41 @@ void main() {
       await handle.finish(0);
     });
 
+    test('records a multi-target capture label without filtering', () async {
+      final handle = FakeProcessHandle();
+      final history = FakeHandshakeHistoryService();
+      final service = FakeHandshakeService()
+        ..captureOutput = StartHandshakeCaptureSuccess(
+          captureSessionFrom(handle),
+        );
+      final cubit = await initializedCubit(service: service, history: history);
+      const first = WifiAccessPoint(
+        bssid: 'aa:bb:cc:dd:ee:01',
+        ssid: 'Uno',
+        channel: 1,
+        frequencyMhz: 2412,
+        signalDbm: -45,
+      );
+      const second = WifiAccessPoint(
+        bssid: 'aa:bb:cc:dd:ee:02',
+        ssid: 'Dos',
+        channel: 6,
+        frequencyMhz: 2437,
+        signalDbm: -60,
+      );
+      cubit.selectAccessPoint(first);
+      cubit.selectAccessPoint(second);
+      cubit.goToStep(HandshakeStep.confirm);
+      await cubit.start();
+      await handle.finish(0);
+      await pumpEventQueue();
+      final record = history.lastSaveInput!.record;
+      expect(record.targetSsid, '2 redes');
+      expect(record.targetBssid, isNull);
+      expect(record.channel, isNull);
+      await cubit.close();
+    });
+
     test('ignores capture input without a runnable environment', () async {
       final service = FakeHandshakeService()
         ..environmentOutput = const CheckHandshakeEnvironmentFailed(
@@ -970,8 +1150,28 @@ void main() {
       service.finishOutput = const FinishHandshakeCaptureSuccess(
         HandshakeConversion.empty(),
       );
-      handle.stdoutController.addError(StateError('boom'));
+      handle.stdoutController.addError(StateError('stdout boom'));
+      handle.stderrController.addError(StateError('stderr boom'));
       await handle.finish(0);
+      await pumpEventQueue();
+      expect(cubit.state.outcome, HandshakeOutcome.failed);
+      expect(cubit.state.phase, HandshakePhase.finished);
+      await cubit.close();
+    });
+
+    test('handles an exit-code future error as a failed run', () async {
+      final handle = FakeProcessHandle();
+      final service = FakeHandshakeService()
+        ..captureOutput = StartHandshakeCaptureSuccess(
+          captureSessionFrom(handle),
+        );
+      final cubit = await initializedCubit(service: service);
+      cubit.selectAccessPoint(targetAccessPoint);
+      cubit.goToStep(HandshakeStep.confirm);
+      await cubit.start();
+      await handle.stdoutController.close();
+      await handle.stderrController.close();
+      handle.exitCompleter.completeError(StateError('exit boom'));
       await pumpEventQueue();
       expect(cubit.state.outcome, HandshakeOutcome.failed);
       expect(cubit.state.phase, HandshakePhase.finished);

@@ -49,20 +49,10 @@ final class HandshakeRepository implements IHandshakeRepository {
     try {
       final dump = await _tryRun('hcxdumptool', const ['-v']);
       final convert = await _tryRun('hcxpcapngtool', const ['-v']);
-      if (convert == null || !convert.isSuccess) {
-        final details = convert == null
-            ? 'No se encontró hcxpcapngtool.'
-            : convert.stderrTrimmed.isEmpty
-            ? 'No se encontró hcxpcapngtool.'
-            : convert.stderrTrimmed;
-        return _failure(
-          'handshake.tools_missing',
-          CouldNotExecute('hcxpcapngtool_not_found', details: details),
-        );
-      }
+      final convertAvailable = convert != null && convert.isSuccess;
       final airmonAvailable = await _isInstalled('airmon-ng');
       final airodumpAvailable = await _isInstalled('airodump-ng');
-      final hcxInfo = dump != null && dump.isSuccess
+      final hcxInfo = convertAvailable && dump != null && dump.isSuccess
           ? _parser.parseToolInfo(dump.stdout, convert.stdout)
           : null;
       final backends = <HandshakeBackend>[
@@ -72,7 +62,9 @@ final class HandshakeRepository implements IHandshakeRepository {
       ];
       final info = HandshakeToolInfo(
         hcx: hcxInfo,
-        convertToolVersion: _firstLine(convert.stdout),
+        convertToolVersion: convertAvailable
+            ? _firstLine(convert.stdout)
+            : null,
         airmonAvailable: airmonAvailable,
         airodumpAvailable: airodumpAvailable,
         availableBackends: List<HandshakeBackend>.unmodifiable(backends),
@@ -319,39 +311,30 @@ final class HandshakeRepository implements IHandshakeRepository {
     StartHandshakeScanQuery query,
   ) async {
     try {
-      final result = await _processRunner.run('iw', [
-        'dev',
-        query.interfaceName,
-        'scan',
-      ]);
-      if (!result.isSuccess) {
-        return _failure(
-          'handshake.scan_start_failed',
-          CouldNotExecute(
-            'airmon_scan_failed',
-            details: result.stderrTrimmed.isEmpty
-                ? result.stdoutTrimmed
-                : result.stderrTrimmed,
-          ),
-        );
-      }
-      final accessPoints = _parser.parseIwScan(result.stdout);
+      final handle = await _start(
+        HcxCommand(
+          executable: 'sh',
+          arguments: ['-c', airmonScanLoop(query.interfaceName)],
+          summary:
+              'Escucha de forma continua en modo gestionado y lista las '
+              'redes cercanas sin detener NetworkManager.',
+        ),
+      );
       _logger.info(
         'handshake.scan_started',
-        'Búsqueda de redes iniciada.',
+        'Búsqueda continua de redes iniciada.',
         data: <String, Object?>{
           'interface': query.interfaceName,
           'backend': query.backend.name,
-          'accessPoints': accessPoints.length,
+          'continuous': true,
         },
       );
       return Success(
         HandshakeScanSession(
-          stdoutLines: Stream<String>.empty(),
-          stderrLines: Stream<String>.empty(),
-          exitCode: Future<int>.value(0),
-          stop: _noop,
-          accessPoints: accessPoints,
+          stdoutLines: handle.stdoutLines,
+          stderrLines: handle.stderrLines,
+          exitCode: handle.exitCode,
+          stop: handle.interrupt,
           mode: WirelessInterfaceMode.managed,
         ),
       );
@@ -382,45 +365,106 @@ final class HandshakeRepository implements IHandshakeRepository {
     try {
       await _releaseInterface(interfaceName);
       await _runQuietly('airmon-ng', const ['check', 'kill']);
+      _logger.info(
+        'handshake.airmon_starting',
+        'Iniciando airmon-ng.',
+        data: <String, Object?>{'interface': interfaceName},
+      );
       final start = await _processRunner.run('airmon-ng', [
         'start',
         interfaceName,
       ]);
+      String? monitorName;
       if (!start.isSuccess) {
-        await _deleteQuietly(paths.hashPath);
-        await _restoreNetworkManager(interfaceName);
-        return _failure(
-          'handshake.capture_start_failed',
-          CouldNotExecute(
-            'airmon_capture_start_failed',
-            details: start.stderrTrimmed.isEmpty
-                ? start.stdoutTrimmed
-                : start.stderrTrimmed,
-          ),
+        // A previous run can leave `wlan0mon` behind. airmon-ng then refuses
+        // to create another monitor interface with EOPNOTSUPP (-95). Reuse
+        // the existing monitor instead of failing the whole capture.
+        final existing = await _findExistingMonitor(interfaceName);
+        _logger.warning(
+          'handshake.airmon_start_failed',
+          'airmon-ng no pudo crear el monitor; se buscará uno existente.',
+          data: <String, Object?>{
+            'exitCode': start.exitCode,
+            'stdout': start.stdoutTrimmed,
+            'stderr': start.stderrTrimmed,
+            'existingMonitor': existing,
+          },
+        );
+        if (existing == null) {
+          await _deleteQuietly(paths.hashPath);
+          await _restoreNetworkManager(interfaceName);
+          return _failure(
+            'handshake.capture_start_failed',
+            CouldNotExecute(
+              'airmon_capture_start_failed',
+              details: start.stderrTrimmed.isEmpty
+                  ? start.stdoutTrimmed
+                  : start.stderrTrimmed,
+            ),
+          );
+        }
+        monitorName = existing;
+        _logger.warning(
+          'handshake.monitor_reused',
+          'Se reutiliza una interfaz monitor existente.',
+          data: <String, Object?>{
+            'interface': interfaceName,
+            'monitor': existing,
+          },
+        );
+      } else {
+        monitorName = await _resolveMonitorInterface(
+          _parseMonitorInterface(start.stdout) ?? '${interfaceName}mon',
+          interfaceName,
         );
       }
-      final monitorName = await _resolveMonitorInterface(
-        _parseMonitorInterface(start.stdout) ?? '${interfaceName}mon',
-        interfaceName,
-      );
       monitor = monitorName;
+      _logger.info(
+        'handshake.monitor_ready',
+        'Interfaz monitor lista para la captura.',
+        data: <String, Object?>{
+          'interface': interfaceName,
+          'monitor': monitorName,
+          'airmonStdout': start.stdoutTrimmed,
+          'airmonStderr': start.stderrTrimmed,
+        },
+      );
       final builder = _builderResolver.resolve(HandshakeBackend.airmon)!;
       final command = builder.buildCapture(
         query.config.copyWith(interfaceName: monitorName),
         prefix,
       );
       final handle = await _start(command);
-      IProcessHandle? deauthHandle;
-      final deauthCommand = const AirMonCommandBuilder().buildDeauth(
-        query.config,
-        monitorName,
-      );
-      if (deauthCommand != null) {
+      final deauthHandles = <IProcessHandle>[];
+      for (final target in query.config.targets) {
+        final deauthCommand = const AirMonCommandBuilder().buildDeauth(
+          query.config,
+          monitorName,
+          target: target,
+        );
+        if (deauthCommand == null) continue;
         try {
-          deauthHandle = await _start(deauthCommand);
+          final deauthHandle = await _start(deauthCommand);
+          deauthHandles.add(deauthHandle);
           deauthHandle.stdoutLines.listen((_) {});
           deauthHandle.stderrLines.listen((_) {});
-        } catch (_) {
+          _logger.info(
+            'handshake.deauth_started',
+            'Desautenticación activa iniciada.',
+            data: <String, Object?>{
+              'monitor': monitorName,
+              'target': target.bssid,
+            },
+          );
+        } catch (error) {
+          _logger.warning(
+            'handshake.deauth_failed',
+            'No se pudo iniciar la desautenticación de un objetivo.',
+            data: <String, Object?>{'target': target.bssid, 'error': '$error'},
+          );
+          for (final started in deauthHandles) {
+            started.kill();
+          }
           handle.kill();
           rethrow;
         }
@@ -432,6 +476,7 @@ final class HandshakeRepository implements IHandshakeRepository {
           'interface': interfaceName,
           'monitor': monitor,
           'target': query.config.target?.bssid,
+          'targets': query.config.targets.length,
           'passive': query.config.passive,
           'backend': query.backend.name,
         },
@@ -445,8 +490,19 @@ final class HandshakeRepository implements IHandshakeRepository {
           stderrLines: handle.stderrLines,
           exitCode: handle.exitCode,
           stop: () {
+            _logger.info(
+              'handshake.capture_stop_requested',
+              'Detención de captura solicitada.',
+              data: <String, Object?>{
+                'monitor': monitor,
+                'targets': query.config.targets.length,
+                'backend': query.backend.name,
+              },
+            );
             handle.interrupt();
-            deauthHandle?.interrupt();
+            for (final deauth in deauthHandles) {
+              deauth.interrupt();
+            }
           },
         ),
       );
@@ -471,13 +527,26 @@ final class HandshakeRepository implements IHandshakeRepository {
   ) async {
     final monitor = query.monitorInterface;
     if (monitor != null && monitor.isNotEmpty) {
-      final stopped = await _runQuietly('airmon-ng', ['stop', monitor]);
-      if (!stopped) {
-        await _runQuietly('iw', ['dev', monitor, 'del']);
-      }
+      _logger.info(
+        'handshake.monitor_stopping',
+        'Deteniendo la interfaz monitor.',
+        data: <String, Object?>{'monitor': monitor},
+      );
+      await _runQuietly('airmon-ng', ['stop', monitor]);
+      // airmon-ng can report success but leave wlan0mon behind; delete it
+      // defensively so the next capture does not hit EOPNOTSUPP (-95).
+      await _runQuietly('iw', ['dev', monitor, 'del']);
     }
     if (query.interfaceName.isNotEmpty) {
       await _restoreNetworkManager(query.interfaceName);
+    }
+    if (!query.canConvert) {
+      _logger.warning(
+        'handshake.conversion_skipped',
+        'hcxpcapngtool no está instalado; se conserva el .cap.',
+        data: <String, Object?>{'capture': query.pcapngPath},
+      );
+      return Success(HandshakeConversion.empty(capturePath: query.pcapngPath));
     }
     return _convertCapture(query, failureCode: 'airmon_conversion_failed');
   }
@@ -643,6 +712,28 @@ final class HandshakeRepository implements IHandshakeRepository {
     }
   }
 
+  /// Finds an already existing monitor interface, preferring `<iface>mon`.
+  Future<String?> _findExistingMonitor(String interfaceName) async {
+    final result = await _processRunner.run('iw', ['dev']);
+    if (!result.isSuccess) return null;
+    final preferred = '${interfaceName}mon';
+    final monitors = <String>[];
+    String? current;
+    for (final line in result.stdout.split('\n')) {
+      final iface = RegExp(r'^\s*Interface\s+(\S+)\s*$').firstMatch(line);
+      if (iface != null) {
+        current = iface.group(1);
+        continue;
+      }
+      if (current != null && line.trim() == 'type monitor') {
+        monitors.add(current);
+        current = null;
+      }
+    }
+    if (monitors.contains(preferred)) return preferred;
+    return monitors.isEmpty ? null : monitors.first;
+  }
+
   /// Extracts the monitor interface reported by `airmon-ng start`.
   String? _parseMonitorInterface(String output) {
     const patterns = <String>[
@@ -688,8 +779,6 @@ final class HandshakeRepository implements IHandshakeRepository {
         ? path.substring(0, path.length - extension.length)
         : path;
   }
-
-  static void _noop() {}
 
   Future<IProcessHandle> _start(HcxCommand command) {
     return _processRunner.start(_lineBufferExecutable, [

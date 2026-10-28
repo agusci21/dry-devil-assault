@@ -44,7 +44,7 @@ RUN flutter build linux --release
 # Package: monta la estructura del .deb y lo genera
 # ---------------------------------------------------------------------------
 FROM debian:bookworm-slim AS package
-ARG VERSION=0.1.0
+ARG VERSION=0.1.2
 ARG TARGETARCH
 
 RUN apt-get update && apt-get install -y --no-install-recommends dpkg-dev \
@@ -63,6 +63,6 @@ RUN sed -i "s/__VERSION__/${VERSION}/g; s/__ARCH__/${TARGETARCH}/g" \
 # Export: stage mínimo que expone únicamente el .deb
 # ---------------------------------------------------------------------------
 FROM scratch AS export
-ARG VERSION=0.1.0
+ARG VERSION=0.1.2
 ARG TARGETARCH
 COPY --from=package "/dry_devil_${VERSION}_${TARGETARCH}.deb" /

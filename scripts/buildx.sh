@@ -3,13 +3,13 @@
 # Construye el .deb para las arquitecturas objetivo usando Docker Buildx.
 #
 # Variables de entorno:
-#   VERSION    versión del paquete (por defecto 0.1.0)
+#   VERSION    versión del paquete (por defecto 0.1.2)
 #   PLATFORMS  lista de plataformas (por defecto linux/amd64,linux/arm64)
 #   OUTPUT_DIR directorio de salida (por defecto dist)
 #
 set -euo pipefail
 
-VERSION="${VERSION:-0.1.0}"
+VERSION="${VERSION:-0.1.2}"
 PLATFORMS="${PLATFORMS:-linux/amd64,linux/arm64}"
 OUTPUT_DIR="${OUTPUT_DIR:-dist}"
 

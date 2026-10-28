@@ -17,7 +17,10 @@ final class HandshakeToolInfo extends Equatable {
   });
 
   final HcxToolInfo? hcx;
-  final String convertToolVersion;
+
+  /// `null` when `hcxpcapngtool` is not installed; airmon can still capture
+  /// a raw `.cap`, but it cannot produce a `.22000` hash file.
+  final String? convertToolVersion;
   final bool airmonAvailable;
   final bool airodumpAvailable;
 

@@ -31,6 +31,7 @@ final class HandshakeRecord extends Equatable {
     this.channel,
     this.exitCode,
     this.hashPath,
+    this.capturePath,
     this.hashCount = 0,
     this.eapolCount = 0,
     this.pmkidCount = 0,
@@ -52,6 +53,9 @@ final class HandshakeRecord extends Equatable {
   final int? channel;
   final int? exitCode;
   final String? hashPath;
+
+  /// Raw `.cap` kept when no `.22000` converter is available.
+  final String? capturePath;
   final int hashCount;
   final int eapolCount;
   final int pmkidCount;
@@ -87,6 +91,7 @@ final class HandshakeRecord extends Equatable {
       'channel': channel,
       'exitCode': exitCode,
       'hashPath': hashPath,
+      'capturePath': capturePath,
       'hashCount': hashCount,
       'eapolCount': eapolCount,
       'pmkidCount': pmkidCount,
@@ -148,6 +153,7 @@ final class HandshakeRecord extends Equatable {
       channel: _int(map['channel']),
       exitCode: _int(map['exitCode']),
       hashPath: _string(map['hashPath']),
+      capturePath: _string(map['capturePath']),
       hashCount: _int(map['hashCount']) ?? 0,
       eapolCount: _int(map['eapolCount']) ?? 0,
       pmkidCount: _int(map['pmkidCount']) ?? 0,
@@ -172,6 +178,7 @@ final class HandshakeRecord extends Equatable {
     channel,
     exitCode,
     hashPath,
+    capturePath,
     hashCount,
     eapolCount,
     pmkidCount,

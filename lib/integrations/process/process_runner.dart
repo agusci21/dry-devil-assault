@@ -18,12 +18,37 @@ typedef ProcessStart = Future<IProcessHandle> Function(
 
 /// `IProcessRunner` implementation backed by `dart:io`.
 final class ProcessRunner implements IProcessRunner {
-  ProcessRunner({ProcessRun? processRun, ProcessStart? processStart})
-    : _processRun = processRun ?? Process.run,
-      _processStart = processStart ?? _startDartProcess;
+  ProcessRunner({
+    ProcessRun? processRun,
+    ProcessStart? processStart,
+    this.workingDirectory = '/',
+  }) : _processRun = processRun ?? _defaultProcessRun(workingDirectory),
+       _processStart = processStart ?? _defaultProcessStart(workingDirectory);
+
+  /// Every external process starts in this directory. A deleted inherited cwd
+  /// makes shell scripts fail with `getcwd() failed`, so `/` is the safe
+  /// default.
+  final String workingDirectory;
 
   final ProcessRun _processRun;
   final ProcessStart _processStart;
+
+  static ProcessRun _defaultProcessRun(String workingDirectory) =>
+      (executable, arguments) => Process.run(
+        executable,
+        arguments,
+        workingDirectory: workingDirectory,
+      );
+
+  static ProcessStart _defaultProcessStart(String workingDirectory) =>
+      (executable, arguments) async {
+        final process = await Process.start(
+          executable,
+          arguments,
+          workingDirectory: workingDirectory,
+        );
+        return _DartProcessHandle(process);
+      };
 
   @override
   Future<CommandResult> run(String executable, List<String> arguments) async {
@@ -38,14 +63,6 @@ final class ProcessRunner implements IProcessRunner {
   @override
   Future<IProcessHandle> start(String executable, List<String> arguments) {
     return _processStart(executable, arguments);
-  }
-
-  static Future<IProcessHandle> _startDartProcess(
-    String executable,
-    List<String> arguments,
-  ) async {
-    final process = await Process.start(executable, arguments);
-    return _DartProcessHandle(process);
   }
 
   String _asString(dynamic output) {

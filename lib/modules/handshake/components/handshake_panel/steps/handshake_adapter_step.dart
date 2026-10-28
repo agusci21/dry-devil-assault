@@ -59,7 +59,9 @@ final class HandshakeAdapterStep extends StatelessWidget {
                   ),
                 DdInfoRow(
                   label: 'hcxpcapngtool',
-                  value: info.convertToolVersion,
+                  value:
+                      info.convertToolVersion ??
+                      'no instalado (solo captura .cap)',
                   mono: true,
                 ),
                 if (info.airmonAvailable)
@@ -158,8 +160,8 @@ final class HandshakeAdapterStep extends StatelessWidget {
               ),
               const SizedBox(height: DdSpacing.xs),
               const DdText(
-                'La búsqueda usa hcxdumptool rcascan o iw scan según el '
-                'backend. No ataca ninguna red.',
+                'La búsqueda usa rcascan (HCX) o nmcli continuo (airmon) '
+                'según el backend. No ataca ninguna red.',
                 variant: DdTextVariant.caption,
                 color: AppColors.textSecondary,
               ),

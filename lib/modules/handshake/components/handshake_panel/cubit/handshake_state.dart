@@ -145,11 +145,11 @@ final class HandshakeState extends Equatable {
           (toolInfo?.availableBackends.contains(backend) ?? false));
 
   bool get canGoNext {
-    if (phase != HandshakePhase.configuring || scanning) return false;
+    if (phase != HandshakePhase.configuring) return false;
     if (environmentKnown && toolInfo == null) return false;
     return switch (step) {
       HandshakeStep.adapter => _backendReady && config.hasInterface,
-      HandshakeStep.target => config.hasTarget,
+      HandshakeStep.target => _backendReady && config.hasInterface,
       HandshakeStep.options => true,
       HandshakeStep.confirm => false,
     };
@@ -164,7 +164,6 @@ final class HandshakeState extends Equatable {
       _backendReady &&
       isRoot &&
       config.hasInterface &&
-      config.hasTarget &&
       !scanning;
 
   /// Non-blocking warning shown on the confirmation step.

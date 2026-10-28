@@ -5,6 +5,7 @@ import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/han
 import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_state.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/steps/handshake_adapter_step.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/steps/handshake_confirm_step.dart';
+import 'package:dry_devil/modules/handshake/components/handshake_panel/steps/handshake_options_step.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/steps/handshake_target_step.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/widgets/handshake_option_tile.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_backend.dart';
@@ -24,6 +25,14 @@ const _target = WifiAccessPoint(
   channel: 6,
   frequencyMhz: 2437,
   signalDbm: -45,
+);
+
+const _second = WifiAccessPoint(
+  bssid: 'aa:bb:cc:dd:ee:02',
+  ssid: 'Otra',
+  channel: 36,
+  frequencyMhz: 5180,
+  signalDbm: -60,
 );
 
 Future<HandshakeCubit> _cubit(FakeHandshakeService service) async {
@@ -169,7 +178,7 @@ void main() {
             isRoot: false,
             config: const HandshakeConfig(
               interfaceName: 'wlan1',
-              target: _target,
+              targets: [_target],
             ),
             command: const HcxCommand(
               executable: 'hcxdumptool',
@@ -213,14 +222,84 @@ void main() {
     await tester.pumpWidget(
       _wrap(HandshakeTargetStep(state: state, cubit: cubit)),
     );
-    expect(find.text('Redes nuevas'), findsOneWidget);
+    expect(find.text('Redes nuevas'), findsNothing);
     expect(find.text('NUEVA'), findsWidgets);
 
     setViewport(tester, const Size(360, 600));
     await tester.pumpWidget(
       _wrap(HandshakeTargetStep(state: state, cubit: cubit)),
     );
-    expect(find.text('Redes nuevas'), findsOneWidget);
+    expect(find.text('Redes nuevas'), findsNothing);
+  });
+
+  testWidgets('target step supports multiple selection and global capture', (
+    tester,
+  ) async {
+    final cubit = await _cubit(FakeHandshakeService());
+    cubit.selectAccessPoint(_target);
+    cubit.selectAccessPoint(_second);
+    final state = cubit.state.copyWith(
+      step: HandshakeStep.target,
+      accessPoints: const [_target, _second],
+    );
+    await tester.pumpWidget(
+      _wrap(HandshakeTargetStep(state: state, cubit: cubit)),
+    );
+    expect(find.text('2 seleccionadas'), findsOneWidget);
+    expect(find.text('MiRed'), findsWidgets);
+    expect(find.text('Otra'), findsWidgets);
+    await tester.tap(find.text('Todas las redes'));
+    await tester.pump();
+    expect(cubit.state.config.targets, isEmpty);
+  });
+
+  testWidgets('confirm and options render multi-target summaries', (
+    tester,
+  ) async {
+    final cubit = await _cubit(FakeHandshakeService());
+    const command = HcxCommand(
+      executable: 'airodump-ng',
+      arguments: [],
+      summary: 'resumen global',
+    );
+    final state = HandshakeState.initial().copyWith(
+      step: HandshakeStep.confirm,
+      environmentKnown: true,
+      isRoot: true,
+      config: const HandshakeConfig(
+        interfaceName: 'wlan1',
+        targets: [_target, _second],
+      ),
+      command: command,
+    );
+    await tester.pumpWidget(
+      _wrap(HandshakeConfirmStep(state: state, cubit: cubit)),
+    );
+    expect(find.text('2 redes'), findsWidgets);
+    expect(find.textContaining('MiRed'), findsOneWidget);
+    expect(find.textContaining('Otra'), findsOneWidget);
+
+    final options = state.copyWith(step: HandshakeStep.options);
+    await tester.pumpWidget(
+      _wrap(HandshakeOptionsStep(state: options, cubit: cubit)),
+    );
+    expect(find.text('Redes seleccionadas'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
+  });
+
+  testWidgets('options render a global capture without target rows', (
+    tester,
+  ) async {
+    final cubit = await _cubit(FakeHandshakeService());
+    final state = HandshakeState.initial().copyWith(
+      step: HandshakeStep.options,
+      config: const HandshakeConfig(interfaceName: 'wlan1'),
+    );
+    await tester.pumpWidget(
+      _wrap(HandshakeOptionsStep(state: state, cubit: cubit)),
+    );
+    expect(find.text('Todas las redes'), findsOneWidget);
+    expect(find.text('BSSID'), findsNothing);
   });
 
   testWidgets('target step shows discovered networks while scanning', (

@@ -36,14 +36,12 @@ void main() {
     expect(service.installCalls, 0);
 
     service.checkOutput = CheckSoftwareSuccess(
-      reportWith(
-        missing: {SoftwareToolId.nmap, SoftwareToolId.hcxpcapngtool},
-      ),
+      reportWith(missing: {SoftwareToolId.nmap, SoftwareToolId.hcxpcapngtool}),
     );
     await cubit.load();
     await cubit.install();
     expect(service.installCalls, 1);
-    expect(service.lastInstallInput?.packages, ['hcxtools', 'nmap']);
+    expect(service.lastInstallInput?.packages, ['nmap']);
     final state = cubit.state as SoftwareRequirementsLoaded;
     expect(state.installing, isFalse);
     expect(state.message, contains('correctamente'));
@@ -84,15 +82,10 @@ void main() {
     await cubit.load();
     final first = cubit.install();
     await pumpEventQueue();
-    expect(
-      (cubit.state as SoftwareRequirementsLoaded).installing,
-      isTrue,
-    );
+    expect((cubit.state as SoftwareRequirementsLoaded).installing, isTrue);
     await cubit.install();
     expect(service.installCalls, 1);
-    service.installCompleter!.complete(
-      InstallSoftwareSuccess(reportWith()),
-    );
+    service.installCompleter!.complete(InstallSoftwareSuccess(reportWith()));
     await first;
   });
 
@@ -112,14 +105,7 @@ void main() {
       SoftwareRequirementsFailed(failure),
       SoftwareRequirementsFailed(failure),
     );
-    expect(
-      SoftwareRequirementsInitial(),
-      SoftwareRequirementsInitial(),
-    );
-    expect(
-      SoftwareRequirementsLoading(),
-      SoftwareRequirementsLoading(),
-    );
+    expect(SoftwareRequirementsInitial(), SoftwareRequirementsInitial());
+    expect(SoftwareRequirementsLoading(), SoftwareRequirementsLoading());
   });
 }
-

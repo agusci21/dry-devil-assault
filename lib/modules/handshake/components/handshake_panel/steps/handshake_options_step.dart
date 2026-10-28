@@ -8,6 +8,7 @@ import 'package:dry_devil/core/widgets/dd_number_stepper.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_cubit.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_state.dart';
+import 'package:dry_devil/modules/handshake/entities/wifi_access_point.dart';
 
 /// Step 3: aggressiveness, auto-stop and time limit.
 final class HandshakeOptionsStep extends StatelessWidget {
@@ -23,7 +24,9 @@ final class HandshakeOptionsStep extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final config = state.config;
+    final targets = config.targets;
     final target = config.target;
+    final scope = _targetLabel(targets);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -49,8 +52,12 @@ final class HandshakeOptionsStep extends StatelessWidget {
                 config.passive
                     ? 'Escucha y salta de canal. No asocia, no desautentica y '
                           'no responde a clientes.'
-                    : 'Puede asociarse al AP y desautenticar clientes para '
-                          'forzar el handshake.',
+                    : targets.isEmpty
+                    ? 'Modo activo sin red seleccionada: no se enviarán '
+                          'desautenticaciones; solo se capturará el tráfico '
+                          'visible.'
+                    : 'Puede desautenticar clientes de las redes seleccionadas '
+                          'para forzar el handshake.',
                 variant: DdTextVariant.caption,
                 color: AppColors.textSecondary,
               ),
@@ -74,12 +81,8 @@ final class HandshakeOptionsStep extends StatelessWidget {
                 display: config.durationMinutes == 0
                     ? 'Sin límite'
                     : '${config.durationMinutes} min',
-                decrementKey: const ValueKey<String>(
-                  'handshake-duration-dec',
-                ),
-                incrementKey: const ValueKey<String>(
-                  'handshake-duration-inc',
-                ),
+                decrementKey: const ValueKey<String>('handshake-duration-dec'),
+                incrementKey: const ValueKey<String>('handshake-duration-inc'),
                 onStep: (delta) {
                   final current = config.durationMinutes;
                   var next = current + delta;
@@ -100,19 +103,15 @@ final class HandshakeOptionsStep extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               DdInfoRow(label: 'Adaptador', value: config.interfaceName),
-              DdInfoRow(
-                label: 'Objetivo',
-                value: target == null ? '—' : target.displayName,
-              ),
-              DdInfoRow(
-                label: 'BSSID',
-                value: target?.bssid ?? '—',
-                mono: true,
-              ),
-              DdInfoRow(
-                label: 'Canal',
-                value: target == null ? '—' : '${target.channel}',
-              ),
+              DdInfoRow(label: 'Objetivo', value: scope),
+              if (target != null) ...[
+                DdInfoRow(label: 'BSSID', value: target.bssid, mono: true),
+                DdInfoRow(label: 'Canal', value: '${target.channel}'),
+              ] else if (targets.length > 1)
+                DdInfoRow(
+                  label: 'Redes seleccionadas',
+                  value: '${targets.length}',
+                ),
               DdInfoRow(
                 label: 'Modo',
                 value: config.passive ? 'Pasivo' : 'Activo',
@@ -128,5 +127,13 @@ final class HandshakeOptionsStep extends StatelessWidget {
         ),
       ],
     );
+  }
+
+  String _targetLabel(List<WifiAccessPoint> targets) {
+    return switch (targets.length) {
+      0 => 'Todas las redes',
+      1 => targets.first.displayName,
+      _ => '${targets.length} redes',
+    };
   }
 }

@@ -9,7 +9,7 @@ const Object _unset = Object();
 final class HandshakeConfig extends Equatable {
   const HandshakeConfig({
     this.interfaceName = '',
-    this.target,
+    this.targets = const [],
     this.passive = true,
     this.stopAfterFirstHandshake = false,
     this.durationMinutes = 0,
@@ -17,7 +17,9 @@ final class HandshakeConfig extends Equatable {
   });
 
   final String interfaceName;
-  final WifiAccessPoint? target;
+
+  /// Selected access points. An empty list means a global capture.
+  final List<WifiAccessPoint> targets;
 
   /// Passive listens without associating, disassociating or answering clients.
   final bool passive;
@@ -29,26 +31,39 @@ final class HandshakeConfig extends Equatable {
   /// version-specific timeout flag.
   final int durationMinutes;
 
-  /// Only used when [target] is `null`; targeted captures lock the AP channel.
+  /// Only used when there is no single target; targeted captures lock the AP
+  /// channel.
   final HandshakeBand band;
 
   bool get hasInterface => interfaceName.trim().isNotEmpty;
 
-  bool get hasTarget => target != null;
+  /// Legacy single-target view used by backends that only support one AP.
+  WifiAccessPoint? get target => targets.length == 1 ? targets.first : null;
+
+  bool get hasTarget => targets.isNotEmpty;
 
   HandshakeConfig copyWith({
     String? interfaceName,
     Object? target = _unset,
+    List<WifiAccessPoint>? targets,
     bool? passive,
     bool? stopAfterFirstHandshake,
     int? durationMinutes,
     HandshakeBand? band,
   }) {
+    final List<WifiAccessPoint> nextTargets;
+    if (targets != null) {
+      nextTargets = targets;
+    } else if (identical(target, _unset)) {
+      nextTargets = this.targets;
+    } else if (target == null) {
+      nextTargets = const [];
+    } else {
+      nextTargets = <WifiAccessPoint>[target as WifiAccessPoint];
+    }
     return HandshakeConfig(
       interfaceName: interfaceName ?? this.interfaceName,
-      target: identical(target, _unset)
-          ? this.target
-          : target as WifiAccessPoint?,
+      targets: nextTargets,
       passive: passive ?? this.passive,
       stopAfterFirstHandshake:
           stopAfterFirstHandshake ?? this.stopAfterFirstHandshake,
@@ -60,7 +75,7 @@ final class HandshakeConfig extends Equatable {
   @override
   List<Object?> get props => [
     interfaceName,
-    target,
+    ...targets,
     passive,
     stopAfterFirstHandshake,
     durationMinutes,

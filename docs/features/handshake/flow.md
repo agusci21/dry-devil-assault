@@ -4,11 +4,13 @@
 
 Capturar handshakes WPA/WPA2 (EAPOL y PMKID) desde la pantalla táctil de 3,5"
 (480x320) con uno de **tres backends seleccionables**, convertirlos a `.22000`
-con `hcxpcapngtool` y guardar los metadatos en Hive:
+con `hcxpcapngtool` cuando esté instalado y guardar los metadatos en Hive. Si
+falta `hcxpcapngtool`, airmon conserva el `.cap` para convertirlo después.
 
 - **HCX 6.x**: `hcxdumptool` 6 + `hcxpcapngtool`.
 - **HCX 7.x**: `hcxdumptool` 7+ + `hcxpcapngtool`.
-- **airmon**: `airmon-ng` + `airodump-ng` + `hcxpcapngtool`.
+- **airmon**: `airmon-ng` + `airodump-ng` (+ `hcxpcapngtool` opcional para
+  convertir).
 
 El backend se elige en el paso **Adaptador**, solo se ofrecen los instalados y
 **no se persiste**: cada sesión arranca con el primero disponible. Si no hay
@@ -25,33 +27,37 @@ avisa si no declara monitor mode.
 
 La detección se hace al arrancar el módulo:
 
-- `hcxpcapngtool -v` es obligatorio para todos los backends; si falta, el
-  entorno falla con `hcxpcapngtool_not_found`.
-- **HCX** requiere `hcxdumptool -v` y una versión reconocida (6.x o 7.x). Si
-  `hcxdumptool` falta o la versión no se reconoce, no se ofrece ningún tile
-  HCX, pero airmon puede seguir funcionando.
-- **airmon** requiere `which airmon-ng`, `which airodump-ng` y el
-  `hcxpcapngtool` anterior.
+- `hcxpcapngtool -v` es **opcional**. Si está, se convierte a `.22000`; si
+  falta, airmon conserva el `.cap` y avisa en el resultado.
+- **HCX** requiere `hcxdumptool -v`, `hcxpcapngtool -v` y una versión
+  reconocida (6.x o 7.x). Sin converter no se ofrece HCX.
+- **airmon** requiere `which airmon-ng` y `which airodump-ng`; no exige
+  `hcxdumptool`. `nmcli` se usa para el descubrimiento continuo.
 
 | Backend | Descubrimiento | Captura | Conversión |
 |---|---|---|---|
 | HCX 6.x (Raspberry Pi OS bookworm) | `hcxdumptool -i <iface> --do_rcascan -s 4` | `hcxdumptool -i <iface> -o <tmp>.pcapng --enable_status=65` | `hcxpcapngtool -o <id>.hc22000 <tmp>.pcapng` |
 | HCX 7.x (prioritaria) | `hcxdumptool -i <iface> --rcascan=active --rds=3 --rdt -F` | `hcxdumptool -i <iface> -w <tmp>.pcapng --rds=4 --rdt` | `hcxpcapngtool -o <id>.hc22000 <tmp>.pcapng` |
-| airmon | `iw dev <iface> scan` (modo gestionado) | `airmon-ng check kill` + `airmon-ng start <iface>` + `airodump-ng` | `hcxpcapngtool -o <id>.hc22000 <tmp>-01.cap` |
+| airmon | `nmcli -t -f BSSID,SSID,CHAN,SIGNAL,SECURITY device wifi list ifname <iface> --rescan yes` en bucle (modo gestionado) | `airmon-ng check kill` + `airmon-ng start <iface>` + `airodump-ng` | `hcxpcapngtool -o <id>.hc22000 <tmp>-01.cap` si está; si no, se conserva el `.cap` |
 
 Detalles de captura:
 
 - HCX 6.x añade `--disable_deauthentication --disable_ap_attacks
   --disable_client_attacks` en modo pasivo; HCX 7.x usa
   `--m2max=0 --associationmax=0 --disable_disassociation --proberesponsetx=0`.
-- airmon fija el objetivo con `--bssid <aa:bb:cc:dd:ee:ff> --channel <ch>`,
-  escribe con `--write <prefix> --output-format pcap --write-interval 1`. La
-  interfaz es la `…mon` creada por `airmon-ng start`. `airodump-ng` es pasivo y
-  no tiene `--deauth`; en modo activo el repositorio lanza en paralelo
-  `aireplay-ng --deauth 5 -a <bssid> <mon>` y lo detiene al terminar.
+- airmon fija objetivos con un `--bssid` por cada red seleccionada y un único
+  `--channel` con los canales únicos separados por coma. Sin redes
+  seleccionadas no envía `--bssid`/`--channel`: captura global con `--band`
+  (`abg`, `bg` o `a`). Escribe con `--write <prefix> --output-format pcap
+  --write-interval 1`. La interfaz es la `…mon` creada por `airmon-ng start`.
+  `airodump-ng` es pasivo y no tiene `--deauth`; en modo activo el repositorio
+  lanza un `aireplay-ng --deauth 5 -a <bssid> <mon>` por objetivo y los detiene
+  al terminar.
 - Los procesos hcx y airmon se lanzan como `stdbuf -oL -eL …` para que la salida
   llegue línea a línea al parser. Sin `stdbuf`, la consola se queda congelada
-  hasta que el proceso termina.
+  hasta que el proceso termina. Todos los procesos externos arrancan con
+  `workingDirectory: /`; si el cwd heredado de la app fue borrado, scripts como
+  `airmon-ng` fallan con `getcwd() failed: No such file or directory`.
 - Al detener una captura se envía **SIGINT** para que `hcxdumptool`/`airodump-ng`
   cierren el volcado; si el proceso sigue vivo 5 s después, se escala a
   SIGKILL. Cerrar el panel espera (con timeout) a que termine la conversión
@@ -72,13 +78,15 @@ Detalles de captura:
      Antes de arrancar, el repositorio desconecta la interfaz de NetworkManager
      y **detiene NetworkManager y wpa_supplicant** (`nmcli …` + `systemctl
      stop`, best-effort) para que no la reclamen durante la búsqueda/captura.
-   - Con **airmon**, la búsqueda es `iw dev <iface> scan` en modo gestionado:
-     no cambia a monitor, no detiene NetworkManager y devuelve los APs ya
-     parseados al terminar.
+   - Con **airmon**, la búsqueda es un bucle continuo de `nmcli … device wifi
+     list ifname <iface> --rescan yes` cada 4 s en modo gestionado: no cambia a
+     monitor, no detiene NetworkManager y sigue recibiendo APs hasta que el
+     operador detiene o vence la duración de búsqueda.
    La lista se actualiza con los APs detectados. Las que no aparecían en
-   búsquedas anteriores se marcan como **NUEVA** y se agrupan en una card
-   «Redes nuevas» (a la derecha en pantallas anchas, debajo en la LCD). El
-   operador elige una red; la captura queda fijada a su BSSID/canal.
+   búsquedas anteriores se marcan con el badge **NUEVA** dentro de la misma
+   lista; ya no hay un panel duplicado «Redes nuevas». El operador puede marcar
+   **varias redes** o dejar «Todas las redes» para una captura global. La
+   selección vacía no fija BSSID/canal.
 4. **Opciones**:
    - **Modo pasivo** (por defecto): no asocia, no desautentica y no responde a
      clientes. Se puede desactivar para usar el modo activo: HCX lo hace con
@@ -102,10 +110,11 @@ Detalles de captura:
      y el `.pcapng` temporal se borra.
    - **airmon**: se detiene la interfaz monitor (`airmon-ng stop`, con
      `iw dev <mon> del` como respaldo), se restaura NetworkManager,
-     `wpa_supplicant` y `avahi-daemon`, y se convierte el `.cap` generado por
-     `airodump-ng` (`<prefix>-01.cap`) con `hcxpcapngtool`. El `.cap` temporal
-     se borra; los auxiliares de `airodump-ng` (`*.csv`, `*.kismet.netxml`)
-     quedan ignorados en `tmp/` y el `.hc22000` se conserva.
+     `wpa_supplicant` y `avahi-daemon`. Si `hcxpcapngtool` está instalado, el
+     `.cap` (`<prefix>-01.cap`) se convierte a `.22000` y el temporal se borra.
+     Si no está, **el `.cap` se conserva** y el resultado muestra la ruta con el
+     aviso de que falta el conversor. Los auxiliares de `airodump-ng` (`*.csv`,
+     `*.kismet.netxml`) quedan ignorados en `tmp/`.
    - Los hashes se filtran por el BSSID objetivo (si lo hay) y se reescribe el
      `.22000` para que no contenga redes ajenas.
    - Si no hubo hashes, se borra el `.22000`; si los hubo, se conserva.
@@ -134,13 +143,13 @@ flowchart TD
   Resolver -->|airmon| BA[AirMonCommandBuilder]
   Cubit -->|checkEnvironment / listInterfaces| Service[HandshakeService]
   Cubit -->|scanAccessPoints / startCapture / finishCapture| Service
-  Cubit -->|parseCaptureLine / parseAirmonCaptureLine| Parser[HandshakeParser]
+  Cubit -->|parseCaptureLine / parseAirmonCaptureLine / parseNmcliScanLine| Parser[HandshakeParser]
   Cubit -->|save record| History[HandshakeHistoryService]
   Service -->|detectEnvironment / start / finish| Repo[HandshakeRepository]
   Repo -->|rama hcx: stdbuf + hcxdumptool| Runner[IProcessRunner]
-  Repo -->|rama airmon: airmon-ng + airodump-ng + iw scan| Runner
+  Repo -->|rama airmon: nmcli loop + airmon-ng + airodump-ng| Runner
   Repo -->|hcxpcapngtool| Runner
-  Repo -->|parseIwScan| Parser
+  Repo -->|parseIwScan / parseNmcliScanLine| Parser
   Repo -->|pcapng/.cap temporal + .hc22000| Files[HcxCaptureFiles]
   History -->|save/load| HistoryRepo[HandshakeHistoryRepository]
   HistoryRepo -->|HiveBox handshake_captures| Hive[(Hive)]
@@ -151,9 +160,10 @@ flowchart TD
   `null` si no hay backend. Los builders son puros: `buildScan` y
   `buildCapture`, con argumentos distintos por backend.
 - El **parser** es puro: convierte rcascan, eventos v6/v7, `parseIwScan`
-  (bloques `BSS`/`freq`/`signal`/`SSID`/`RSN`), líneas de `airodump-ng`
+  (bloques `BSS`/`freq`/`signal`/`SSID`/`RSN`), líneas `nmcli -t`
+  (`BSSID:SSID:CHAN:SIGNAL:SECURITY`), líneas de `airodump-ng`
   (`WPA handshake:`), versiones, interfaces y líneas `WPA*01/02` en entidades.
-  También filtra hashes por BSSID.
+  También filtra hashes por BSSID cuando hay un único objetivo.
 - El **repositorio** es el único que toca procesos y archivos, con ramas
   explícitas: hcx en `startScan`/`startCapture` (más `_convertCapture`) y
   airmon (`_startAirmonScan`, `_startAirmonCapture`, `_finishAirmonCapture`).
@@ -176,8 +186,9 @@ stateDiagram-v2
   Finished --> Configuring: edit / newCapture
 ```
 
-- Durante `Scanning` el paso sigue siendo `target`; la navegación se bloquea.
-- `Finishing` muestra «Procesando hashes…» mientras corre `hcxpcapngtool`.
+- Durante `Scanning` el paso sigue siendo `target`; avanzar o cambiar de paso detiene la búsqueda y conserva los APs ya vistos.
+- `Finishing` muestra «Procesando hashes…» mientras corre `hcxpcapngtool`; si
+  no está, pasa directamente a guardar el `.cap`.
 - `Finished` abre el resumen; el speed-dial permite volver a los eventos,
   abrir el historial, editar o crear una captura nueva.
 - Cambiar de backend en **Adaptador** detiene cualquier búsqueda y limpia APs,
@@ -187,14 +198,14 @@ stateDiagram-v2
 
 | Falla | `AppError` | UI |
 |---|---|---|
-| Falta `hcxpcapngtool` | `CouldNotExecute('hcxpcapngtool_not_found')` | `DdAlert` + reintentar entorno |
+| Falta `hcxpcapngtool` | — (airmon conserva el `.cap`; HCX no se ofrece) | Resultado con ruta `.cap` y aviso |
 | Ningún backend instalado | `CouldNotExecute('no_capture_backend')` | `DdAlert` + reintentar entorno |
 | `hcxdumptool` ausente o versión no reconocida | Sin error si hay airmon (el tile HCX no se muestra); si no, `no_capture_backend` | — |
 | Sin `iw` / interfaces | `CouldNotExecute('wireless_interfaces_failed')` | `DdAlert` + actualizar adaptadores |
 | Fallo al lanzar rcascan | `CouldNotExecute('hcx_scan_start_failed')` | `DdAlert` en el paso 2 |
 | Fallo al lanzar captura hcx | `CouldNotExecute('hcx_capture_start_failed')` | evento de error + Editar/Nuevo |
 | Fallo de conversión hcx | `CouldNotExecute('hcx_conversion_failed')` | `DdAlert`; la sesión se guarda con error |
-| Fallo de `iw … scan` (airmon) | `CouldNotExecute('airmon_scan_failed')` | `DdAlert` en el paso 2 |
+| Fallo del bucle `nmcli` (airmon) | `CouldNotExecute('airmon_scan_failed')` | `DdAlert` en el paso 2 |
 | Fallo de `airmon-ng start` (airmon) | `CouldNotExecute('airmon_capture_start_failed')` | evento de error + Editar/Nuevo |
 | Fallo de conversión airmon | `CouldNotExecute('airmon_conversion_failed')` | `DdAlert`; la sesión se guarda con error |
 | Fallo al preparar la salida | `CouldNotExecute('hcx_output_prepare_failed')` | `DdAlert` |
@@ -207,11 +218,13 @@ stateDiagram-v2
 ## Rendimiento y límites
 
 - Máximo 200 eventos en memoria y 100 APs en la lista; el resto se descarta.
-- El volcado temporal vive en un directorio temporal de la app y se borra al
-  convertir: `tmp/<id>.pcapng` para HCX y `tmp/<id>-01.cap` para airmon.
+- El volcado temporal vive en un directorio temporal de la app: `tmp/<id>.pcapng`
+  para HCX y `tmp/<id>-01.cap` para airmon. Se borra al convertir; si no hay
+  `hcxpcapngtool`, el `.cap` de airmon se conserva como resultado.
   `airodump-ng` deja además auxiliares (`*.csv`, `*.kismet.netxml`) que la app
   ignora y no forman parte del modelo.
-- Solo se conserva el `.22000` (texto pequeño) y el documento Hive.
+- Se conserva el `.22000` (texto pequeño) cuando hay conversión, o el `.cap` de
+  airmon cuando falta el conversor, más el documento Hive.
 - La conversión lee el `.22000` completo; es un archivo de texto acotado por la
   duración de la captura.
 - No hay purga automática del historial todavía; el operador puede borrar la
@@ -219,18 +232,19 @@ stateDiagram-v2
 
 ## Dependencias binarias
 
-- `hcxtools` (`hcxpcapngtool`): **obligatorio** para los tres backends; realiza
-  toda conversión a `.22000`.
+- `hcxtools` (`hcxpcapngtool`): **opcional**; si está, realiza la conversión a
+  `.22000`. Sin él airmon conserva el `.cap`; HCX no se ofrece.
 - `hcxdumptool` 6.x o 7.x (paquete separado de hcxtools): necesario solo para
   los backends HCX. Se recomienda 7.x compilado desde upstream; 6.x funciona
   con el builder v6. Si falta y airmon está instalado, la app sigue operativa.
 - `aircrack-ng` (aporta `airmon-ng` y `airodump-ng`): necesario para el backend
   airmon. La app los localiza con `which`.
-- `iw` para listar interfaces y capacidades, para `iw dev <iface> scan` y para
-  verificar/eliminar la interfaz monitor.
-- `nmcli` (NetworkManager, best-effort) para liberar la interfaz antes de
-  rcascan/captura hcx y de la captura airmon, y reconectarla después. Si no
-  existe, la app no falla.
+- `iw` para listar interfaces y capacidades y para verificar/eliminar la
+  interfaz monitor.
+- `nmcli` (NetworkManager) para el descubrimiento continuo de airmon con
+  `device wifi list ifname … --rescan yes`, para liberar la interfaz antes de
+  rcascan/captura hcx y de la captura airmon, y para reconectarla después. Si
+  no existe, la app no falla.
 - `systemctl` (systemd) para detener NetworkManager/wpa_supplicant mientras el
   módulo usa el adaptador y volver a arrancar NetworkManager, wpa_supplicant y
   **`avahi-daemon`** al restaurar (mDNS). También best-effort.

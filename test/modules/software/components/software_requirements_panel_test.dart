@@ -14,12 +14,8 @@ import 'package:dry_devil/modules/software/services/software/input_output/instal
 import '../../../test_helpers.dart';
 import '../software_test_helpers.dart';
 
-Widget panel(SoftwareRequirementsCubit cubit) => wrap(
-  SizedBox(
-    height: 600,
-    child: SoftwareRequirementsPanel(cubit: cubit),
-  ),
-);
+Widget panel(SoftwareRequirementsCubit cubit) =>
+    wrap(SizedBox(height: 600, child: SoftwareRequirementsPanel(cubit: cubit)));
 
 void main() {
   testWidgets('shows loading, then every installed tool', (tester) async {
@@ -31,12 +27,13 @@ void main() {
     await tester.pump();
     expect(find.text('Comprobando software…'), findsOneWidget);
 
-    service.checkCompleter!.complete(
-      CheckSoftwareSuccess(reportWith()),
+    service.checkCompleter!.complete(CheckSoftwareSuccess(reportWith()));
+    await tester.pump();
+    await tester.pump();
+    expect(
+      find.text('Todo el software requerido está instalado.'),
+      findsOneWidget,
     );
-    await tester.pump();
-    await tester.pump();
-    expect(find.text('Todo el software está instalado.'), findsOneWidget);
     expect(find.text('Nmap'), findsOneWidget);
     expect(find.text('Nmap version 7.95'), findsOneWidget);
     expect(find.text('Instalar software faltante'), findsNothing);
@@ -45,15 +42,13 @@ void main() {
   testWidgets('shows missing tools and installs them', (tester) async {
     final service = FakeSoftwareService()
       ..checkOutput = CheckSoftwareSuccess(
-        reportWith(
-          missing: {SoftwareToolId.nmap, SoftwareToolId.hashcat},
-        ),
+        reportWith(missing: {SoftwareToolId.nmap, SoftwareToolId.hashcat}),
       );
     final cubit = SoftwareRequirementsCubit(service: service);
     addTearDown(cubit.close);
     await tester.pumpWidget(panel(cubit));
     await tester.pump();
-    expect(find.text('Faltan 2 herramientas.'), findsOneWidget);
+    expect(find.text('Faltan 2 herramientas requeridas.'), findsOneWidget);
     expect(find.text('Paquetes: hashcat, nmap'), findsOneWidget);
     await tester.ensureVisible(find.text('Instalar software faltante'));
     await tester.tap(find.text('Instalar software faltante'));
@@ -63,8 +58,9 @@ void main() {
     expect(find.text('Software instalado correctamente.'), findsOneWidget);
   });
 
-  testWidgets('shows install progress, errors and version mismatch',
-      (tester) async {
+  testWidgets('shows install progress, errors and version mismatch', (
+    tester,
+  ) async {
     final service = FakeSoftwareService()
       ..checkOutput = CheckSoftwareSuccess(
         reportWith(
@@ -91,10 +87,7 @@ void main() {
     );
     await tester.pump();
     expect(find.textContaining('No se pudo instalar'), findsOneWidget);
-    expect(
-      (cubit.state as SoftwareRequirementsLoaded).installError,
-      isNotNull,
-    );
+    expect((cubit.state as SoftwareRequirementsLoaded).installError, isNotNull);
   });
 
   testWidgets('shows check failures with retry', (tester) async {

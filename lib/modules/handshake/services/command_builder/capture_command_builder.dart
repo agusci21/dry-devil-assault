@@ -1,6 +1,8 @@
 import 'package:dry_devil/modules/handshake/entities/handshake_backend.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_band.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_config.dart';
 import 'package:dry_devil/modules/handshake/entities/hcx_command.dart';
+import 'package:dry_devil/modules/handshake/entities/wifi_access_point.dart';
 import 'package:dry_devil/modules/handshake/services/command_builder/hcx_command_builder.dart';
 
 /// Builds the CLI dialect of one capture backend.
@@ -25,11 +27,20 @@ final class CaptureCommandBuilderResolver {
       };
 }
 
+/// Continuous managed-mode discovery loop used by both the command preview
+/// and the repository.
+String airmonScanLoop(String interfaceName) =>
+    'while :; do\n'
+    '  nmcli -t -f BSSID,SSID,CHAN,SIGNAL,SECURITY device wifi list '
+    'ifname $interfaceName --rescan yes\n'
+    '  sleep 4\n'
+    'done';
+
 /// `airmon-ng` + `airodump-ng` dialect.
 ///
-/// Discovery uses `iw dev <iface> scan`, which works in managed mode and does
-/// not require NetworkManager to be stopped. The capture runs `airodump-ng`
-/// on the monitor interface created by `airmon-ng`.
+/// Discovery uses a continuous `nmcli` loop in managed mode and does not
+/// require NetworkManager to be stopped. The capture runs `airodump-ng` on the
+/// monitor interface created by `airmon-ng`.
 final class AirMonCommandBuilder implements ICaptureCommandBuilder {
   const AirMonCommandBuilder();
 
@@ -39,20 +50,29 @@ final class AirMonCommandBuilder implements ICaptureCommandBuilder {
   @override
   HcxCommand buildScan(HandshakeConfig config) {
     return HcxCommand(
-      executable: 'iw',
-      arguments: ['dev', config.interfaceName, 'scan'],
+      executable: 'sh',
+      arguments: ['-c', airmonScanLoop(config.interfaceName)],
       summary:
-          'Escucha los canales y lista las redes cercanas sin cambiar el '
-          'adaptador a modo monitor ni atacar clientes.',
+          'Búsqueda continua en modo gestionado con nmcli: no cambia a '
+          'monitor, no detiene NetworkManager y no ataca redes.',
     );
   }
 
   @override
   HcxCommand buildCapture(HandshakeConfig config, String outputPath) {
-    final target = config.target;
+    final targets = config.targets;
+    final channels = _channels(targets);
     final arguments = <String>[
-      if (target != null) ...['--bssid', target.bssid],
-      if (target != null) ...['--channel', '${target.channel}'],
+      for (final target in targets) ...['--bssid', target.bssid],
+      if (channels.isNotEmpty) ...['--channel', channels.join(',')],
+      if (targets.isEmpty) ...[
+        '--band',
+        switch (config.band) {
+          HandshakeBand.auto => 'abg',
+          HandshakeBand.only24 => 'bg',
+          HandshakeBand.only5 => 'a',
+        },
+      ],
       '--write',
       outputPath,
       '--output-format',
@@ -71,9 +91,13 @@ final class AirMonCommandBuilder implements ICaptureCommandBuilder {
   /// Optional active companion for the airmon backend.
   ///
   /// `airodump-ng` is passive and has no `--deauth` option; in active mode the
-  /// repository launches `aireplay-ng` beside it to force a handshake.
-  HcxCommand? buildDeauth(HandshakeConfig config, String monitorInterface) {
-    final target = config.target;
+  /// repository launches one `aireplay-ng` per target beside it to force a
+  /// handshake.
+  HcxCommand? buildDeauth(
+    HandshakeConfig config,
+    String monitorInterface, {
+    WifiAccessPoint? target,
+  }) {
     if (config.passive || target == null) return null;
     return HcxCommand(
       executable: 'aireplay-ng',
@@ -97,15 +121,28 @@ final class AirMonCommandBuilder implements ICaptureCommandBuilder {
     return trimmed.toLowerCase().endsWith('mon') ? trimmed : '${trimmed}mon';
   }
 
+  List<int> _channels(List<WifiAccessPoint> targets) {
+    final channels = <int>{};
+    for (final target in targets) {
+      channels.add(target.channel);
+    }
+    return channels.toList();
+  }
+
   String _summary(HandshakeConfig config) {
     final mode = config.passive
         ? 'Pasivo: no desautentica ni responde a clientes.'
         : 'Activo: puede desautenticar clientes para forzar el handshake.';
-    final target = config.target;
-    final scope = target == null
-        ? 'Sin objetivo: todas las redes del canal.'
-        : 'Objetivo: «${target.displayName}» (${target.bssid}), '
-              'canal ${target.channel}.';
+    final targets = config.targets;
+    final scope = switch (targets.length) {
+      0 => 'Sin objetivo: todas las redes del canal.',
+      1 =>
+        'Objetivo: «${targets.first.displayName}» (${targets.first.bssid}), '
+            'canal ${targets.first.channel}.',
+      _ =>
+        '${targets.length} objetivos: canales '
+            '${_channels(targets).join(', ')}.',
+    };
     return '$scope $mode La captura se convierte a .22000 al terminar.';
   }
 }

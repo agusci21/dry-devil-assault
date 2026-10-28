@@ -12,8 +12,9 @@ import '../../../test_helpers.dart';
 import '../../software/software_test_helpers.dart';
 
 void main() {
-  testWidgets('shows software requirements and system information',
-      (tester) async {
+  testWidgets('shows software requirements and system information', (
+    tester,
+  ) async {
     final systemCubit = SystemInfoCubit(
       service: FakeSystemInfoService(GetSystemInfoSuccess(buildSystemInfo())),
     );
@@ -37,13 +38,17 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.text('Software requerido'), findsOneWidget);
-    expect(find.text('Todo el software está instalado.'), findsOneWidget);
+    expect(
+      find.text('Todo el software requerido está instalado.'),
+      findsOneWidget,
+    );
     expect(find.text('Sistema operativo'), findsOneWidget);
     expect(find.text('Raspbian GNU/Linux 12'), findsOneWidget);
   });
 
-  testWidgets('renders while system information is still loading',
-      (tester) async {
+  testWidgets('renders while system information is still loading', (
+    tester,
+  ) async {
     final systemCompleter = Completer<GetSystemInfoOutput>();
     final systemCubit = SystemInfoCubit(
       service: CompleterSystemInfoService(systemCompleter),
@@ -71,4 +76,3 @@ void main() {
     await tester.pump();
   });
 }
-

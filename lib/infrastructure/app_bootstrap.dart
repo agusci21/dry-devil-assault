@@ -56,7 +56,7 @@ final class AppBootstrap {
     _logger.info(
       'app.start',
       'Iniciando Dry Devil.',
-      data: <String, Object?>{'version': '0.1.1'},
+      data: <String, Object?>{'version': '0.1.2'},
     );
     _logger.info(
       'app.settings',

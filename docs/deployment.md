@@ -14,7 +14,8 @@
 PLATFORMS=linux/arm64 ./scripts/buildx.sh
 ```
 
-Salida: `dist/linux_arm64/dry_devil_0.1.0_arm64.deb`.
+Salida: el `.deb` arm64 más reciente bajo `dist/` (Buildx puede dejarlo en
+`dist/` o en `dist/linux_arm64/`).
 
 > El build arm64 usa emulación QEMU (lento). Alternativa: compilar nativamente en
 > la Pi con `flutter build linux --release` y empaquetar con `dpkg-deb`.
@@ -22,10 +23,22 @@ Salida: `dist/linux_arm64/dry_devil_0.1.0_arm64.deb`.
 ## Instalar
 
 ```bash
-sudo dpkg -i dry_devil_0.1.0_arm64.deb
+sudo dpkg -i dry_devil_0.1.2_arm64.deb
 ```
 
 Esto instala en `/opt/dry_devil/`, registra el servicio systemd y un `.desktop`.
+
+### Recompilar, desinstalar, instalar y ver logs en un paso
+
+```bash
+./scripts/redeploy_raspi.sh
+RASPI_HOST=faci@192.168.1.50 ./scripts/redeploy_raspi.sh
+SKIP_BUILD=1 ./scripts/redeploy_raspi.sh   # reutiliza el .deb más reciente
+```
+
+El script compila el `.deb` arm64, detiene y purga la versión anterior en la
+Pi, copia e instala el paquete nuevo, reinicia el servicio y muestra los últimos
+ochenta logs. Pide la contraseña de `sudo` en la Pi.
 
 ### Copiar e instalar desde el portátil
 
@@ -35,7 +48,7 @@ Esto instala en `/opt/dry_devil/`, registra el servicio systemd y un `.desktop`.
 RASPI_HOST=faci@faci-pi-zero ./scripts/copy_and_install_in_raspi.sh
 ```
 
-El script coge el `.deb` **arm64** más reciente de `dist/linux_arm64/`, lo copia
+El script coge el `.deb` **arm64** más reciente bajo `dist/`, lo copia
 a `/tmp` en la Pi y lo instala con `apt-get install` (resuelve
 `libgtk-3-0`/`liblzma5`). Antes comprueba que la Pi sea `arm64`; si el nombre no
 resuelve por mDNS, usa el sufijo `.local`.
@@ -148,22 +161,29 @@ Las features de auditoría ejecutarán herramientas nativas. Instalar en el
 dispositivo:
 
 ```bash
-sudo apt-get install -y nmap hcxtools hcxdumptool aircrack-ng iw
+sudo apt-get install -y nmap aircrack-ng iw
+# opcional para HCX y conversión .22000:
+sudo apt-get install -y hcxtools hcxdumptool
 ```
 
+El `.deb` instala `aircrack-ng`/`iw` como dependencias; `hcxtools` y
+`hcxdumptool` quedan como `Suggests` para que una instalación limpia no los
+fuerce.
+
 La captura de handshakes ofrece tres backends: **HCX 6.x** y **HCX 7.x**
-(`hcxdumptool` + `hcxpcapngtool`) y **airmon** (`airmon-ng` + `airodump-ng` +
-`hcxpcapngtool`). `hcxpcapngtool` (paquete `hcxtools`) es obligatorio para los
-tres; `airmon-ng` y `airodump-ng` vienen en `aircrack-ng`. La app detecta los
+(`hcxdumptool` + `hcxpcapngtool`) y **airmon** (`airmon-ng` + `airodump-ng`).
+`hcxpcapngtool` (paquete `hcxtools`) es opcional: si está, convierte a
+`.22000`; si falta, airmon conserva el `.cap`. `airmon-ng` y `airodump-ng`
+vienen en `aircrack-ng`. La app detecta los
 backends instalados y solo muestra esos. Usa además `stdbuf` (paquete
 `coreutils`, ya presente en Raspberry Pi OS) para recibir la salida de
 `hcxdumptool`/`airodump-ng` línea a línea. Se recomienda compilar
 hcxdumptool/hcxpcapngtool 7.x desde upstream; la app detecta la versión en
 runtime y también soporta el 6.x de los repositorios.
 
-La tarjeta **Software requerido** del Home detecta Nmap, Hashcat,
-hcxdumptool, hcxpcapngtool e `iw`, muestra sus versiones y ofrece
-**Instalar software faltante**. La instalación ejecuta `apt-get update` y
+La tarjeta **Software requerido** del Home detecta Nmap, Hashcat e `iw`;
+`hcxdumptool` y `hcxpcapngtool` se muestran como **opcionales**. Ofrece
+**Instalar software faltante** para los requeridos. La instalación ejecuta `apt-get update` y
 `apt-get install -y --no-install-recommends` con los paquetes que falten;
 requiere root y conexión a Internet. Si la app no corre como root intenta
 `sudo -n`. Para hcxdumptool 7.x compilado desde upstream, usa la instalación
@@ -192,7 +212,8 @@ cd hcxtools && make && sudo make install
 ```
 
 El módulo ejecuta `hcxdumptool -v`, `hcxpcapngtool -v` y `which airmon-ng` /
-`which airodump-ng` al arrancar. Si detecta hcxdumptool 7.x usa
+`which airodump-ng` al arrancar. `hcxpcapngtool` es opcional; airmon funciona
+sin él. Si detecta hcxdumptool 7.x usa
 `--rcascan=active`, `--rds` y `--rds=4`; si detecta 6.x usa `--do_rcascan` y
 `--enable_status`. El backend se elige en el paso **Adaptador** y no se
 persiste; si solo está airmon, la app no necesita `hcxdumptool`.

@@ -20,6 +20,7 @@ Widget result({
   HandshakeStats stats = const HandshakeStats(eapol: 2, pmkid: 1),
   String? hashPath = '/tmp/a.hc22000',
   String? conversionError,
+  String? capturePath,
   String? warning,
   bool saved = true,
   VoidCallback? onBack,
@@ -36,6 +37,7 @@ Widget result({
         conversion: conversion,
         hashPath: hashPath,
         conversionError: conversionError,
+        capturePath: capturePath,
         saved: saved,
         warning: warning,
         onBack: onBack,
@@ -87,10 +89,31 @@ void main() {
     expect(back, 1);
   });
 
+  testWidgets('shows the preserved .cap when conversion is unavailable', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      result(
+        conversion: const HandshakeConversion.empty(
+          capturePath: '/tmp/capture-01.cap',
+        ),
+        hashPath: null,
+        capturePath: '/tmp/capture-01.cap',
+      ),
+    );
+    expect(find.text('Captura guardada (.cap)'), findsOneWidget);
+    expect(find.text('/tmp/capture-01.cap'), findsOneWidget);
+  });
+
   testWidgets('explains missing hashes with and without EAPOL', (tester) async {
-    await tester.pumpWidget(result(conversion: null, saved: false, stats: const HandshakeStats()));
+    await tester.pumpWidget(
+      result(conversion: null, saved: false, stats: const HandshakeStats()),
+    );
     expect(find.text('Sin hashes capturados'), findsOneWidget);
-    expect(find.textContaining('No se capturó ningún handshake'), findsOneWidget);
+    expect(
+      find.textContaining('No se capturó ningún handshake'),
+      findsOneWidget,
+    );
     expect(find.text('Guardado en el historial.'), findsNothing);
 
     await tester.pumpWidget(

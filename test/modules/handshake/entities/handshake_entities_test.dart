@@ -120,10 +120,12 @@ void main() {
   });
 
   group('HandshakeConfig', () {
-    test('copies, keeps and clears the nullable target', () {
+    test('copies, keeps and clears targets', () {
       const config = HandshakeConfig(interfaceName: 'wlan1');
       expect(config.hasInterface, isTrue);
       expect(config.hasTarget, isFalse);
+      expect(config.targets, isEmpty);
+      expect(config.target, isNull);
       final withTarget = config.copyWith(
         target: accessPoint,
         passive: false,
@@ -131,6 +133,7 @@ void main() {
         durationMinutes: 12,
         band: HandshakeBand.only5,
       );
+      expect(withTarget.targets, [accessPoint]);
       expect(withTarget.target, accessPoint);
       expect(withTarget.passive, isFalse);
       expect(withTarget.stopAfterFirstHandshake, isFalse);
@@ -138,8 +141,34 @@ void main() {
       expect(withTarget.band, HandshakeBand.only5);
       expect(withTarget.copyWith().target, accessPoint);
       expect(withTarget.copyWith(target: null).hasTarget, isFalse);
+      expect(withTarget.copyWith(targets: const []).targets, isEmpty);
       expect(const HandshakeConfig().hasInterface, isFalse);
       expect(const HandshakeConfig().stopAfterFirstHandshake, isFalse);
+    });
+
+    test('supports multi-target selections', () {
+      const second = WifiAccessPoint(
+        bssid: 'aa:bb:cc:dd:ee:02',
+        ssid: 'MiRed 5G',
+        channel: 36,
+        frequencyMhz: 5180,
+        signalDbm: -60,
+      );
+      const config = HandshakeConfig(
+        interfaceName: 'wlan1',
+        targets: [accessPoint, second],
+      );
+      expect(config.hasTarget, isTrue);
+      expect(config.target, isNull);
+      expect(config.targets, [accessPoint, second]);
+      expect(
+        config,
+        const HandshakeConfig(
+          interfaceName: 'wlan1',
+          targets: [accessPoint, second],
+        ),
+      );
+      expect(config.copyWith(target: second).targets, [second]);
     });
   });
 

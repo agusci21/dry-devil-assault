@@ -89,6 +89,30 @@ void main() {
       expect(result.isSuccess, isTrue);
       expect(result.stdoutTrimmed, 'hi');
     });
+
+    test('default executor runs with "/" as working directory', () async {
+      final runner = ProcessRunner();
+      final result = await runner.run('pwd', const []);
+      expect(result.isSuccess, isTrue);
+      expect(result.stdoutTrimmed, '/');
+    });
+
+    test('injected executor still receives exactly two arguments', () async {
+      String? executable;
+      List<String>? arguments;
+      final runner = ProcessRunner(
+        processRun: (e, a) async {
+          executable = e;
+          arguments = a;
+          return ProcessResult(0, 0, '', '');
+        },
+      );
+
+      await runner.run('nmap', const ['-sS', 'x']);
+
+      expect(executable, 'nmap');
+      expect(arguments, ['-sS', 'x']);
+    });
   });
 
   group('ProcessRunner.start', () {
@@ -125,6 +149,18 @@ void main() {
       expect(await handle.exitCode, 0);
       handle.kill();
     });
+
+    test(
+      'default streaming executor runs with "/" as working directory',
+      () async {
+        final runner = ProcessRunner();
+        final handle = await runner.start('pwd', const []);
+
+        expect(await handle.stdoutLines.toList(), ['/']);
+        expect(await handle.exitCode, 0);
+        handle.kill();
+      },
+    );
 
     test('kill terminates a real process', () async {
       final runner = ProcessRunner();

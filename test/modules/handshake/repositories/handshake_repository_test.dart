@@ -17,20 +17,12 @@ const _hashLine =
     'WPA*01*00112233445566778899aabbccddeeff*'
     'aabbccddeeff*112233445566*4d69526564***';
 
-const _iwScanOutput = '''
-BSS aa:bb:cc:dd:ee:01(on wlan0)
-	freq: 2412
-	signal: -45 dBm
-	SSID: MiRed
-	RSN:
-		* Version: 1
-BSS aa:bb:cc:dd:ee:02(on wlan0)
-	freq: 5180
-	signal: -70 dBm
-	SSID: MiRed 5G
-	WPA:
-		* Version: 1
-''';
+const _scanLoop =
+    'while :; do\n'
+    '  nmcli -t -f BSSID,SSID,CHAN,SIGNAL,SECURITY device wifi list '
+    'ifname wlan1 --rescan yes\n'
+    '  sleep 4\n'
+    'done';
 
 void main() {
   group('environment detection', () {
@@ -108,21 +100,23 @@ void main() {
       );
     });
 
-    test('fails when hcxpcapngtool is missing even if airmon exists', () async {
+    test('keeps airmon available when hcxpcapngtool is missing', () async {
       final runner = detectionRunner(convert: failed(stderr: 'no'));
       final result = await repositoryWith(runner).detectEnvironment();
-      expect(result.errorOrNull?.code, 'hcxpcapngtool_not_found');
-      expect((result.errorOrNull as CouldNotExecute).details, 'no');
+      final info = result.valueOrNull!;
+      expect(info.availableBackends, [HandshakeBackend.airmon]);
+      expect(info.convertToolVersion, isNull);
+      expect(info.hcx, isNull);
     });
 
-    test('reports missing hcxpcapngtool without stderr details', () async {
-      final runner = detectionRunner(convert: failed(stderr: ''));
-      final result = await repositoryWith(runner).detectEnvironment();
-      expect(result.errorOrNull?.code, 'hcxpcapngtool_not_found');
-      expect(
-        (result.errorOrNull as CouldNotExecute).details,
-        contains('No se encontró'),
+    test('fails when neither converter nor airmon is available', () async {
+      final runner = detectionRunner(
+        convert: failed(stderr: 'no'),
+        airmon: false,
+        airodump: false,
       );
+      final result = await repositoryWith(runner).detectEnvironment();
+      expect(result.errorOrNull?.code, 'no_capture_backend');
     });
 
     test('maps unexpected parser exceptions', () async {
@@ -332,72 +326,40 @@ Wiphy phy0
   });
 
   group('airmon scan', () {
-    test(
-      'runs iw dev scan without releasing and parses the access points',
-      () async {
-        final runner = QueuedProcessRunner()..runResults.add(ok(_iwScanOutput));
-        final result = await repositoryWith(runner).startScan(
-          const StartHandshakeScanQuery(
-            backend: HandshakeBackend.airmon,
-            interfaceName: 'wlan1',
-          ),
-        );
-        final session = result.valueOrNull!;
-        expect(runner.called('iw').single.arguments, ['dev', 'wlan1', 'scan']);
-        expect(runner.called('nmcli'), isEmpty);
-        expect(runner.called('systemctl'), isEmpty);
-        expect(session.mode, WirelessInterfaceMode.managed);
-        expect(session.accessPoints, hasLength(2));
-        expect(session.accessPoints.first.bssid, 'aa:bb:cc:dd:ee:01');
-        expect(session.accessPoints.first.security, 'WPA2');
-        expect(session.accessPoints.last.channel, 36);
-        expect(await session.exitCode, 0);
-        session.stop();
-      },
-    );
+    test('starts the continuous nmcli loop without releasing', () async {
+      final handle = FakeProcessHandle();
+      final runner = QueuedProcessRunner()..startHandles.add(handle);
+      final result = await repositoryWith(runner).startScan(
+        const StartHandshakeScanQuery(
+          backend: HandshakeBackend.airmon,
+          interfaceName: 'wlan1',
+        ),
+      );
+      final session = result.valueOrNull!;
+      expect(runner.called('iw'), isEmpty);
+      expect(runner.called('nmcli'), isEmpty);
+      expect(runner.called('systemctl'), isEmpty);
+      expect(runner.lastExecutable, 'stdbuf');
+      expect(runner.lastArguments, ['-oL', '-eL', 'sh', '-c', _scanLoop]);
+      expect(session.mode, WirelessInterfaceMode.managed);
+      expect(session.accessPoints, isEmpty);
+      expect(session.stdoutLines, handle.stdoutLines);
+      session.stop();
+      expect(handle.killCalls, 1);
+    });
 
-    test('maps iw failures and exceptions', () async {
-      final failedRepository = repositoryWith(
-        QueuedProcessRunner()..runResults.add(failed(stderr: 'bad')),
-      );
-      expect(
-        (await failedRepository.startScan(
-          const StartHandshakeScanQuery(
-            backend: HandshakeBackend.airmon,
-            interfaceName: 'wlan1',
-          ),
-        )).errorOrNull?.code,
-        'airmon_scan_failed',
-      );
-
-      final emptyStderr = repositoryWith(
-        QueuedProcessRunner()
-          ..runResults.add(failed(stdout: 'sin iw', stderr: '')),
-      );
-      expect(
-        ((await emptyStderr.startScan(
-                  const StartHandshakeScanQuery(
-                    backend: HandshakeBackend.airmon,
-                    interfaceName: 'wlan1',
-                  ),
-                )).errorOrNull
-                as CouldNotExecute)
-            .details,
-        'sin iw',
-      );
-
+    test('maps loop start failures', () async {
       final throwing = repositoryWith(
-        QueuedProcessRunner()..runError = StateError('boom'),
+        QueuedProcessRunner()..startError = StateError('boom'),
       );
-      expect(
-        (await throwing.startScan(
-          const StartHandshakeScanQuery(
-            backend: HandshakeBackend.airmon,
-            interfaceName: 'wlan1',
-          ),
-        )).errorOrNull?.code,
-        'airmon_scan_failed',
+      final result = await throwing.startScan(
+        const StartHandshakeScanQuery(
+          backend: HandshakeBackend.airmon,
+          interfaceName: 'wlan1',
+        ),
       );
+      expect(result.errorOrNull?.code, 'airmon_scan_failed');
+      expect((result.errorOrNull as CouldNotExecute).details, contains('boom'));
     });
   });
 
@@ -456,6 +418,49 @@ Wiphy phy0
       },
     );
 
+    test('reuses an existing monitor when airmon-ng gets EOPNOTSUPP', () async {
+      final handle = FakeProcessHandle();
+      final runner = QueuedProcessRunner()
+        ..runResults.addAll([
+          ...List<CommandResult>.filled(4, ok()),
+          ok(),
+          failed(stderr: 'ERROR adding monitor mode interface: -95'),
+          ok(
+            'phy#0\n'
+            '\tInterface wlan1\n'
+            '\t\ttype managed\n'
+            '\tInterface wlan1mon\n'
+            '\t\ttype monitor\n',
+          ),
+        ])
+        ..startHandles.add(handle);
+      final result = await repositoryWith(runner).startCapture(
+        StartHandshakeCaptureQuery(
+          backend: HandshakeBackend.airmon,
+          config: targetedConfig(),
+          captureId: 'abc',
+        ),
+      );
+
+      final session = result.valueOrNull!;
+      expect(session.monitorInterface, 'wlan1mon');
+      expect(
+        runner.called('airmon-ng').map((call) => call.arguments).toList(),
+        containsAllInOrder([
+          ['check', 'kill'],
+          ['start', 'wlan1'],
+        ]),
+      );
+      expect(
+        runner.called('iw').map((call) => call.arguments).toList(),
+        containsAllInOrder([
+          ['dev'],
+        ]),
+      );
+      final started = runner.invocations.last;
+      expect(started.arguments, contains('wlan1mon'));
+    });
+
     test('starts aireplay-ng beside airodump-ng in active mode', () async {
       final airodump = FakeProcessHandle();
       final deauth = FakeProcessHandle();
@@ -493,6 +498,122 @@ Wiphy phy0
       result.valueOrNull!.stop();
       expect(airodump.killCalls, 1);
       expect(deauth.killCalls, 1);
+    });
+
+    test('starts one aireplay-ng per target and stops them all', () async {
+      final airodump = FakeProcessHandle();
+      final firstDeauth = FakeProcessHandle();
+      final secondDeauth = FakeProcessHandle();
+      final runner = QueuedProcessRunner()
+        ..runResults.addAll([
+          ...List<CommandResult>.filled(4, ok()),
+          ok(),
+          ok(),
+          ok('Interface wlan1mon\n\ttype monitor\n'),
+        ])
+        ..startHandles.addAll([airodump, firstDeauth, secondDeauth]);
+      final result = await repositoryWith(runner).startCapture(
+        StartHandshakeCaptureQuery(
+          backend: HandshakeBackend.airmon,
+          config: multiTargetConfig(passive: false),
+          captureId: 'abc',
+        ),
+      );
+
+      final started = runner.invocations.where((item) => item.started).toList();
+      expect(started, hasLength(3));
+      expect(started[0].arguments, contains('airodump-ng'));
+      expect(
+        started[0].arguments,
+        containsAllInOrder([
+          '--bssid',
+          'aa:bb:cc:dd:ee:ff',
+          '--bssid',
+          'aa:bb:cc:dd:ee:02',
+          '--channel',
+          '6,36',
+        ]),
+      );
+      expect(
+        started[1].arguments,
+        containsAllInOrder([
+          'aireplay-ng',
+          '--deauth',
+          '5',
+          '-a',
+          'aa:bb:cc:dd:ee:ff',
+          'wlan1mon',
+        ]),
+      );
+      expect(
+        started[2].arguments,
+        containsAllInOrder([
+          'aireplay-ng',
+          '--deauth',
+          '5',
+          '-a',
+          'aa:bb:cc:dd:ee:02',
+          'wlan1mon',
+        ]),
+      );
+
+      result.valueOrNull!.stop();
+      expect(airodump.killCalls, 1);
+      expect(firstDeauth.killCalls, 1);
+      expect(secondDeauth.killCalls, 1);
+    });
+
+    test('skips deauth entirely for a global capture', () async {
+      final airodump = FakeProcessHandle();
+      final runner = QueuedProcessRunner()
+        ..runResults.addAll([
+          ...List<CommandResult>.filled(4, ok()),
+          ok(),
+          ok(),
+          ok('Interface wlan1mon\n\ttype monitor\n'),
+        ])
+        ..startHandles.add(airodump);
+      final result = await repositoryWith(runner).startCapture(
+        StartHandshakeCaptureQuery(
+          backend: HandshakeBackend.airmon,
+          config: globalConfig(passive: false),
+          captureId: 'abc',
+        ),
+      );
+
+      final started = runner.invocations.where((item) => item.started).toList();
+      expect(started, hasLength(1));
+      expect(started.single.arguments, contains('airodump-ng'));
+      expect(started.single.arguments, isNot(contains('--bssid')));
+      result.valueOrNull!.stop();
+      expect(airodump.killCalls, 1);
+    });
+
+    test('rolls back every deauth when one target fails to start', () async {
+      final airodump = FakeProcessHandle();
+      final firstDeauth = FakeProcessHandle();
+      final files = FakeHcxCaptureFiles();
+      final runner = QueuedProcessRunner()
+        ..runResults.addAll([
+          ...List<CommandResult>.filled(4, ok()),
+          ok(),
+          ok(),
+          ok('Interface wlan1mon\n\ttype monitor\n'),
+        ])
+        ..startHandles.addAll([airodump, firstDeauth])
+        ..startErrors.addAll([null, null, StateError('no aireplay')]);
+      final result = await repositoryWith(runner, files: files).startCapture(
+        StartHandshakeCaptureQuery(
+          backend: HandshakeBackend.airmon,
+          config: multiTargetConfig(passive: false),
+          captureId: 'abc',
+        ),
+      );
+
+      expect(result.errorOrNull?.code, 'airmon_capture_start_failed');
+      expect(airodump.killCalls, 1);
+      expect(firstDeauth.killCalls, 1);
+      expect(files.deleted, contains('/tmp/capture-01.cap'));
     });
 
     test('fails and rolls back when aireplay-ng cannot start', () async {
@@ -851,6 +972,30 @@ Wiphy phy0
       expect(runner.called('iw').single.arguments, ['dev', 'wlan1mon', 'del']);
     });
 
+    test('deletes the monitor even when airmon stop succeeds', () async {
+      final files = FakeHcxCaptureFiles();
+      files.files[files.paths.hashPath] = [_hashLine];
+      final runner = QueuedProcessRunner()
+        ..runResults.addAll([
+          ok(),
+          ok(),
+          ...List<CommandResult>.filled(5, ok()),
+          ok('ok'),
+        ]);
+      final result = await repositoryWith(runner, files: files).finishCapture(
+        const FinishHandshakeCaptureQuery(
+          backend: HandshakeBackend.airmon,
+          interfaceName: 'wlan1',
+          monitorInterface: 'wlan1mon',
+          pcapngPath: '/tmp/capture-01.cap',
+          hashPath: '/tmp/capture.hc22000',
+        ),
+      );
+
+      expect(result.isSuccess, isTrue);
+      expect(runner.called('iw').single.arguments, ['dev', 'wlan1mon', 'del']);
+    });
+
     test('skips stop and restore when the airmon state is missing', () async {
       final files = FakeHcxCaptureFiles();
       files.files[files.paths.hashPath] = [_hashLine];
@@ -868,6 +1013,24 @@ Wiphy phy0
       expect(runner.called('airmon-ng'), isEmpty);
       expect(runner.called('systemctl'), isEmpty);
       expect(files.deleted, contains('/tmp/capture-01.cap'));
+    });
+
+    test('keeps the .cap when hcxpcapngtool is not installed', () async {
+      final files = FakeHcxCaptureFiles();
+      final result = await repositoryWith(QueuedProcessRunner(), files: files)
+          .finishCapture(
+            const FinishHandshakeCaptureQuery(
+              backend: HandshakeBackend.airmon,
+              interfaceName: '',
+              pcapngPath: '/tmp/capture-01.cap',
+              hashPath: '/tmp/capture.hc22000',
+              canConvert: false,
+            ),
+          );
+
+      expect(result.valueOrNull?.capturePath, '/tmp/capture-01.cap');
+      expect(result.valueOrNull?.hasHashes, isFalse);
+      expect(files.deleted, isNot(contains('/tmp/capture-01.cap')));
     });
 
     test('maps airmon conversion failures', () async {

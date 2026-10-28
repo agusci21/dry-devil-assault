@@ -19,10 +19,7 @@ void main() {
         parser.parseVersion('hcxdumptool 6.2.7 (C) ZeroBeat'),
         HcxVersion.v6,
       );
-      expect(
-        parser.parseVersion('hcxpcapngtool 7.0.1\n'),
-        HcxVersion.v7,
-      );
+      expect(parser.parseVersion('hcxpcapngtool 7.0.1\n'), HcxVersion.v7);
       expect(parser.parseVersion('no version'), isNull);
       expect(parser.parseVersion('hcxdumptool x.y'), isNull);
     });
@@ -123,10 +120,12 @@ Wiphy phy1
       );
       expect(fiveGhz!.frequencyMhz, 5180);
       expect(
-        parser.parseScanLine(
-          ' 14|08:43:02|08:43:02| -45|aabbccddeeff|Canal14',
-          HcxVersion.v7,
-        )!.frequencyMhz,
+        parser
+            .parseScanLine(
+              ' 14|08:43:02|08:43:02| -45|aabbccddeeff|Canal14',
+              HcxVersion.v7,
+            )!
+            .frequencyMhz,
         2484,
       );
       expect(
@@ -148,10 +147,7 @@ Wiphy phy1
       expect(ap.frequencyMhz, 5180);
       expect(ap.ssid, 'MiRed 5G');
       expect(ap.isFiveGhz, isTrue);
-      expect(
-        parser.parseScanLine('sin formato', HcxVersion.v6),
-        isNull,
-      );
+      expect(parser.parseScanLine('sin formato', HcxVersion.v6), isNull);
     });
   });
 
@@ -220,9 +216,10 @@ BSS aa:bb:cc:dd:ee:02(on wlan0)
       expect(accessPoints.last.signalDbm, -55);
     });
 
-    test('ignores hidden, frequency-less, unknown-channel and orphan blocks',
-        () {
-      final accessPoints = parser.parseIwScan('''
+    test(
+      'ignores hidden, frequency-less, unknown-channel and orphan blocks',
+      () {
+        final accessPoints = parser.parseIwScan('''
 	freq: 2412
 	SSID: Antes de BSS
 BSS aa:bb:cc:dd:ee:01(on wlan0)
@@ -242,11 +239,96 @@ BSS aa:bb:cc:dd:ee:04(on wlan0)
 	SSID: Canal 14
 ''');
 
-      expect(accessPoints, hasLength(1));
-      expect(accessPoints.single.bssid, 'aa:bb:cc:dd:ee:04');
-      expect(accessPoints.single.channel, 14);
-      expect(accessPoints.single.frequencyMhz, 2484);
-      expect(parser.parseIwScan(''), isEmpty);
+        expect(accessPoints, hasLength(1));
+        expect(accessPoints.single.bssid, 'aa:bb:cc:dd:ee:04');
+        expect(accessPoints.single.channel, 14);
+        expect(accessPoints.single.frequencyMhz, 2484);
+        expect(parser.parseIwScan(''), isEmpty);
+      },
+    );
+  });
+
+  group('nmcli terse scan rows', () {
+    test('parses BSSID, SSID, channel, signal and security', () {
+      final ap = parser.parseNmcliScanLine(
+        r'AA\:BB\:CC\:DD\:EE\:FF:MiRed:6:70:WPA2',
+      );
+      expect(ap, isNotNull);
+      expect(ap!.bssid, 'aa:bb:cc:dd:ee:ff');
+      expect(ap.ssid, 'MiRed');
+      expect(ap.channel, 6);
+      expect(ap.frequencyMhz, 2437);
+      expect(ap.signalDbm, -65);
+      expect(ap.security, 'WPA2');
+    });
+
+    test('maps 5 GHz channels and accepts colons inside the SSID', () {
+      final five = parser.parseNmcliScanLine(
+        r'AA\:BB\:CC\:DD\:EE\:02:Mi\:Red:36:80:WPA2',
+      );
+      expect(five!.ssid, 'Mi:Red');
+      expect(five.channel, 36);
+      expect(five.frequencyMhz, 5180);
+      expect(five.signalDbm, -60);
+      expect(five.isFiveGhz, isTrue);
+
+      final plain = parser.parseNmcliScanLine(
+        'AA:BB:CC:DD:EE:03:MiRed:1:50:WPA2',
+      );
+      expect(plain!.ssid, 'MiRed');
+      expect(plain.channel, 1);
+    });
+
+    test('parses the escaped row produced by nmcli on the Pi', () {
+      final ap = parser.parseNmcliScanLine(
+        r'7C\:D9\:A0\:8A\:70\:A0:WIBER_AGOSTINI:6:80:WPA1 WPA2',
+      );
+      expect(ap, isNotNull);
+      expect(ap!.bssid, '7c:d9:a0:8a:70:a0');
+      expect(ap.ssid, 'WIBER_AGOSTINI');
+      expect(ap.channel, 6);
+      expect(ap.signalDbm, -60);
+      expect(ap.security, 'WPA1 WPA2');
+    });
+
+    test('keeps hidden and open networks', () {
+      final hidden = parser.parseNmcliScanLine(
+        r'AA\:BB\:CC\:DD\:EE\:04::6:40:WPA2',
+      );
+      expect(hidden!.ssid, isEmpty);
+      expect(hidden.isHidden, isTrue);
+
+      final open = parser.parseNmcliScanLine(
+        'AA:BB:CC:DD:EE:05:Abierta:11:90:--',
+      );
+      expect(open!.security, 'abierta');
+    });
+
+    test('ignores empty, placeholder and malformed rows', () {
+      expect(parser.parseNmcliScanLine(''), isNull);
+      expect(parser.parseNmcliScanLine('--'), isNull);
+      expect(parser.parseNmcliScanLine('--\\'), isNull);
+      expect(parser.parseNmcliScanLine('AA:BB:CC:DD:EE:FF'), isNull);
+      expect(
+        parser.parseNmcliScanLine('zz:bb:cc:dd:ee:ff:MiRed:6:70:WPA2'),
+        isNull,
+      );
+      expect(
+        parser.parseNmcliScanLine('AA:BB:CC:DD:EE:FF:MiRed:x:70:WPA2'),
+        isNull,
+      );
+      expect(
+        parser.parseNmcliScanLine('AA:BB:CC:DD:EE:FF:MiRed:6:150:WPA2'),
+        isNull,
+      );
+      expect(
+        parser.parseNmcliScanLine('AA:BB:CC:DD:EE:FF:MiRed:0:70:WPA2'),
+        isNull,
+      );
+      expect(
+        parser.parseNmcliScanLine('AA:BB:CC:DD:EE:FF:MiRed:200:70:WPA2'),
+        isNull,
+      );
     });
   });
 
@@ -328,10 +410,7 @@ BSS aa:bb:cc:dd:ee:04(on wlan0)
       );
       expect(pmkid!.kind, HandshakeEventKind.pmkid);
       expect(pmkid.text, contains('PMKID capturado'));
-      expect(
-        parser.parseCaptureLine('basura', HcxVersion.v7, now),
-        isNull,
-      );
+      expect(parser.parseCaptureLine('basura', HcxVersion.v7, now), isNull);
     });
 
     test('parses v6 EAPOL, complete, PMKID and unknown ESSID', () {
@@ -384,10 +463,7 @@ BSS aa:bb:cc:dd:ee:04(on wlan0)
       );
       expect(hidden!.ssid, isNull);
       expect(hidden.text, contains('red oculta'));
-      expect(
-        parser.parseCaptureLine('basura', HcxVersion.v6, now),
-        isNull,
-      );
+      expect(parser.parseCaptureLine('basura', HcxVersion.v6, now), isNull);
     });
 
     test('surfaces receive timeouts and wrong-channel warnings', () {
@@ -412,10 +488,7 @@ BSS aa:bb:cc:dd:ee:04(on wlan0)
   group('stderr', () {
     test('keeps only actionable warnings and errors', () {
       expect(
-        parser.parseStderrLine(
-          'failed to set monitor mode',
-          now,
-        )!.kind,
+        parser.parseStderrLine('failed to set monitor mode', now)!.kind,
         HandshakeEventKind.error,
       );
       expect(
@@ -487,10 +560,11 @@ BSS aa:bb:cc:dd:ee:04(on wlan0)
         hasLength(2),
       );
       expect(
-        parser.filterHashLines(
-          ['', '# comment', 'WPA*03*x*$ap*$client*$essid***'],
-          targetBssid: 'aa:bb:cc:dd:ee:ff',
-        ),
+        parser.filterHashLines([
+          '',
+          '# comment',
+          'WPA*03*x*$ap*$client*$essid***',
+        ], targetBssid: 'aa:bb:cc:dd:ee:ff'),
         isEmpty,
       );
     });

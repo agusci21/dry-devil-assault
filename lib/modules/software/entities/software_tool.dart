@@ -25,6 +25,11 @@ extension SoftwareToolInfo on SoftwareToolId {
     _ => const ['--version'],
   };
 
+  /// HCX tools are optional: airmon works without them and can keep a `.cap`.
+  bool get isOptional =>
+      this == SoftwareToolId.hcxdumptool ||
+      this == SoftwareToolId.hcxpcapngtool;
+
   /// Debian/Raspberry Pi OS package that provides the tool.
   String get packageName => switch (this) {
     SoftwareToolId.hcxpcapngtool => 'hcxtools',
@@ -34,15 +39,9 @@ extension SoftwareToolInfo on SoftwareToolId {
 
 /// Result of probing one native tool.
 final class SoftwareTool extends Equatable {
-  const SoftwareTool({
-    required this.id,
-    required this.installed,
-    this.version,
-  });
+  const SoftwareTool({required this.id, required this.installed, this.version});
 
-  const SoftwareTool.missing(this.id)
-    : installed = false,
-      version = null;
+  const SoftwareTool.missing(this.id) : installed = false, version = null;
 
   final SoftwareToolId id;
   final bool installed;
@@ -62,18 +61,23 @@ final class SoftwareReport extends Equatable {
 
   final List<SoftwareTool> tools;
 
-  bool get allInstalled => tools.every((tool) => tool.installed);
+  bool get allInstalled => tools
+      .where((tool) => !tool.id.isOptional)
+      .every((tool) => tool.installed);
 
   List<SoftwareTool> get missing => [
     for (final tool in tools)
-      if (tool.isMissing) tool,
+      if (tool.isMissing && !tool.id.isOptional) tool,
+  ];
+
+  List<SoftwareTool> get optionalMissing => [
+    for (final tool in tools)
+      if (tool.isMissing && tool.id.isOptional) tool,
   ];
 
   /// Unique package names required to install everything that is missing.
   List<String> get missingPackages {
-    final packages = <String>{
-      for (final tool in missing) tool.id.packageName,
-    };
+    final packages = <String>{for (final tool in missing) tool.id.packageName};
     final sorted = packages.toList()..sort();
     return sorted;
   }

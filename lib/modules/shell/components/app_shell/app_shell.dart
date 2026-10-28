@@ -207,7 +207,7 @@ class _AppShellState extends State<AppShell> {
     if (conversion == null || !conversion.hasHashes) return;
     setState(() {
       _hashcatData = HashcatLaunchData(
-        targetLabel: state.config.target?.displayName ?? 'Captura',
+        targetLabel: _handshakeTargetLabel(state),
         hashPath: state.hashPath,
         hashCount: conversion.hashCount,
         networks: conversion.networks,
@@ -535,11 +535,20 @@ class _AppShellState extends State<AppShell> {
             '${state.scanning ? ' · Buscando…' : ''}',
       HandshakePhase.capturing =>
         'Capturando · ${Format.uptime(state.elapsed?.inSeconds ?? 0)} · '
-            '${state.config.target?.displayName ?? 'todas'}',
+            '${_handshakeTargetLabel(state)}',
       HandshakePhase.finishing => 'Procesando hashes…',
       HandshakePhase.finished =>
         '${state.conversion?.hashCount ?? 0} hashes · '
             '${state.autoStopped ? 'Handshake detectado' : handshakeOutcomeLabel(state.outcome)}',
+    };
+  }
+
+  String _handshakeTargetLabel(HandshakeState state) {
+    final targets = state.config.targets;
+    return switch (targets.length) {
+      0 => 'Todas las redes',
+      1 => targets.first.displayName,
+      _ => '${targets.length} redes',
     };
   }
 

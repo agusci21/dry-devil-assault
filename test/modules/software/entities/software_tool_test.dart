@@ -26,13 +26,10 @@ void main() {
       },
     );
     expect(report.allInstalled, isFalse);
-    expect(report.missing, hasLength(4));
-    expect(report.missingPackages, [
-      'hashcat',
-      'hcxdumptool',
-      'hcxtools',
-      'nmap',
-    ]);
+    expect(report.missing, hasLength(2));
+    expect(report.optionalMissing, hasLength(2));
+    expect(report.missingPackages, ['hashcat', 'nmap']);
+    expect(report.tool(SoftwareToolId.hcxdumptool)?.id.isOptional, isTrue);
     expect(report.tool(SoftwareToolId.iw)?.installed, isTrue);
     expect(report.tool(SoftwareToolId.nmap)?.isMissing, isTrue);
   });

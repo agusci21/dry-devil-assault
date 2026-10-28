@@ -100,6 +100,10 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
   bool _scanStopped = false;
   bool _captureActive = false;
   Completer<void>? _closeCompleter;
+  Completer<void>? _captureOutputDone;
+  bool _captureStdoutDone = false;
+  bool _captureStderrDone = false;
+  bool _captureStreamError = false;
 
   static String _defaultCaptureId() =>
       DateTime.now().microsecondsSinceEpoch.toString();
@@ -210,7 +214,7 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
   }
 
   void selectInterface(String name) {
-    updateConfig(state.config.copyWith(interfaceName: name, target: null));
+    updateConfig(state.config.copyWith(interfaceName: name, targets: const []));
   }
 
   /// Switches the capture backend and discards the results of the previous one.
@@ -225,7 +229,7 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
       _withCommand(
         state.copyWith(
           backend: backend,
-          config: state.config.copyWith(target: null),
+          config: state.config.copyWith(targets: const []),
           accessPoints: const [],
           newAccessPointBssids: const {},
           scanning: false,
@@ -236,9 +240,30 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
     );
   }
 
+  /// Adds or removes [accessPoint] from the current selection.
+  ///
+  /// An empty selection is the global capture; a non-empty one is a
+  /// multi-target capture. The BSSID is the identity used to avoid duplicates.
   void selectAccessPoint(WifiAccessPoint accessPoint) {
-    updateConfig(state.config.copyWith(target: accessPoint));
+    final targets = [...state.config.targets];
+    final index = targets.indexWhere(
+      (target) => target.bssid == accessPoint.bssid,
+    );
+    if (index >= 0) {
+      targets.removeAt(index);
+    } else {
+      targets.add(accessPoint);
+    }
+    updateConfig(state.config.copyWith(targets: targets));
   }
+
+  /// Selects every network (global capture) by clearing the target list.
+  void clearTargets() {
+    updateConfig(state.config.copyWith(targets: const []));
+  }
+
+  bool isTargetSelected(String bssid) =>
+      state.config.targets.any((target) => target.bssid == bssid);
 
   void setPassive(bool passive) {
     updateConfig(state.config.copyWith(passive: passive));
@@ -258,18 +283,17 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
   }
 
   void goToStep(HandshakeStep step) {
-    if (state.phase != HandshakePhase.configuring || state.scanning) return;
-    if (step != HandshakeStep.target &&
-        state.phase == HandshakePhase.configuring) {
-      _stopScanSession();
-    }
+    if (state.phase != HandshakePhase.configuring) return;
+    if (state.scanning) _stopScanSession();
+    if (step != HandshakeStep.target) _stopScanSession();
     emit(state.copyWith(step: step, scanning: false));
   }
 
   void nextStep() {
     if (!state.canGoNext) return;
+    if (state.scanning) _stopScanSession();
     final next = HandshakeStep.values[state.step.index + 1];
-    emit(state.copyWith(step: next));
+    emit(state.copyWith(step: next, scanning: false));
     if (next == HandshakeStep.target &&
         state.accessPoints.isEmpty &&
         state.config.hasInterface) {
@@ -317,7 +341,12 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
         interfaceName: state.config.interfaceName,
       ),
     );
-    if (isClosed) return;
+    if (isClosed) {
+      if (output case ScanAccessPointsSuccess(:final session)) {
+        session.stop();
+      }
+      return;
+    }
     switch (output) {
       case ScanAccessPointsSuccess(:final session):
         if (_scanStopped) {
@@ -344,18 +373,32 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
         _scanTimer = Timer(scanDuration, () {
           if (state.scanning) _scanSession?.stop();
         });
-        unawaited(
-          Future.wait<void>([
-                _scanStdoutSubscription!.asFuture<void>(),
-                _scanStderrSubscription!.asFuture<void>(),
-              ])
-              .timeout(const Duration(seconds: 2))
-              .then((_) => session.exitCode)
-              .then(_finishScan)
-              .catchError((Object _) {
-                _finishScan(-1);
-              }),
-        );
+        // The airmon discovery process is a continuous loop: its stdout does
+        // not close until the session is stopped. Waiting for the streams with
+        // a timeout would mark the scan as finished after two seconds and
+        // leave the loop orphaned. Wait for the process exit instead.
+        if (backend == HandshakeBackend.airmon) {
+          unawaited(
+            session.exitCode.then((exitCode) {
+              if (!isClosed && state.scanning) {
+                _finishScan(exitCode, session);
+              }
+            }),
+          );
+        } else {
+          unawaited(
+            Future.wait<void>([
+                  _scanStdoutSubscription!.asFuture<void>(),
+                  _scanStderrSubscription!.asFuture<void>(),
+                ])
+                .timeout(const Duration(seconds: 2))
+                .then((_) => session.exitCode)
+                .then((exitCode) => _finishScan(exitCode, session))
+                .catchError((Object _) {
+                  _finishScan(-1, session);
+                }),
+          );
+        }
       case ScanAccessPointsFailed(:final error):
         emit(state.copyWith(scanning: false, scanError: _message(error)));
     }
@@ -423,20 +466,39 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
         _seenAccessPoints.clear();
         _seenClients.clear();
         _startElapsedTimer();
-        _stdoutSubscription = session.stdoutLines.listen(_onCaptureLine);
-        _stderrSubscription = session.stderrLines.listen(_onCaptureStderr);
-        unawaited(
-          Future.wait<void>([
-                _stdoutSubscription!.asFuture<void>(),
-                _stderrSubscription!.asFuture<void>(),
-              ])
-              .timeout(const Duration(seconds: 2))
-              .then((_) => session.exitCode)
-              .then(_onCaptureExit)
-              .catchError((Object _) {
-                _onCaptureExit(-1);
-              }),
+        _captureOutputDone = Completer<void>();
+        _captureStdoutDone = false;
+        _captureStderrDone = false;
+        _captureStreamError = false;
+        _stdoutSubscription = session.stdoutLines.listen(
+          _onCaptureLine,
+          onError: (Object _) {
+            _captureStreamError = true;
+          },
+          onDone: _markCaptureStdoutDone,
         );
+        _stderrSubscription = session.stderrLines.listen(
+          _onCaptureStderr,
+          onError: (Object _) {
+            _captureStreamError = true;
+          },
+          onDone: _markCaptureStderrDone,
+        );
+        // Wait for the capture process to exit, not for its pipes to close.
+        // airodump-ng/hcxdumptool keep stdout/stderr open while capturing; a
+        // timeout on the streams would finish the capture after two seconds.
+        unawaited(() async {
+          try {
+            final exitCode = await session.exitCode;
+            await _captureOutputDone?.future.timeout(
+              const Duration(seconds: 2),
+              onTimeout: () {},
+            );
+            await _onCaptureExit(_captureStreamError ? -1 : exitCode);
+          } on Object {
+            await _onCaptureExit(-1);
+          }
+        }());
       case StartHandshakeCaptureFailed(:final error):
         final now = _clock();
         emit(
@@ -577,9 +639,12 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
   }
 
   void _onScanLine(String line) {
-    final version = state.backend?.hcxVersion;
-    if (version == null || !state.scanning) return;
-    final accessPoint = _parser.parseScanLine(line, version);
+    if (!state.scanning) return;
+    final backend = state.backend;
+    if (backend == null) return;
+    final accessPoint = backend == HandshakeBackend.airmon
+        ? _parser.parseNmcliScanLine(line)
+        : _parser.parseScanLine(line, backend.hcxVersion!);
     if (accessPoint == null) return;
     final isNew = !_knownAccessPoints.contains(accessPoint.bssid);
     if (isNew) _knownAccessPoints.add(accessPoint.bssid);
@@ -613,12 +678,15 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
     _scanLastError = event.text;
   }
 
-  void _finishScan(int exitCode) {
-    if (isClosed) return;
+  void _finishScan(int exitCode, [HandshakeScanSession? session]) {
+    if (isClosed || !state.scanning) return;
+    if (session != null && !identical(_scanSession, session)) return;
     _scanTimer?.cancel();
     _scanTimer = null;
-    _stopScanSubscriptions();
+    final current = _scanSession;
     _scanSession = null;
+    _stopScanSubscriptions();
+    current?.stop();
     String? error;
     if (!_scanStopped && state.accessPoints.isEmpty) {
       error = exitCode == 0
@@ -692,6 +760,27 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
     });
   }
 
+  void _markCaptureStdoutDone() {
+    _captureStdoutDone = true;
+    _completeCaptureOutput();
+  }
+
+  void _markCaptureStderrDone() {
+    _captureStderrDone = true;
+    _completeCaptureOutput();
+  }
+
+  void _completeCaptureOutput() {
+    final completer = _captureOutputDone;
+    if (completer == null ||
+        completer.isCompleted ||
+        !_captureStdoutDone ||
+        !_captureStderrDone) {
+      return;
+    }
+    completer.complete();
+  }
+
   Future<void> _onCaptureExit(int exitCode) async {
     if (isClosed || _finishing || !_captureActive) {
       _closeCompleter?.complete();
@@ -730,6 +819,8 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
       ),
     );
 
+    final targets = state.config.targets;
+    final singleTarget = targets.length == 1 ? targets.first : null;
     final output = await _service.finishCapture(
       FinishHandshakeCaptureInput(
         backend: state.backend!,
@@ -737,7 +828,8 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
         pcapngPath: session.pcapngPath,
         hashPath: session.hashPath,
         monitorInterface: session.monitorInterface,
-        targetBssid: state.config.target?.bssid,
+        targetBssid: singleTarget?.bssid,
+        canConvert: state.toolInfo?.convertToolVersion != null,
       ),
     );
     if (isClosed) return;
@@ -772,13 +864,14 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
       startedAt: state.startedAt ?? finishedAt,
       finishedAt: finishedAt,
       duration: elapsed,
-      targetBssid: state.config.target?.bssid,
-      targetSsid: state.config.target?.ssid,
-      channel: state.config.target?.channel,
+      targetBssid: singleTarget?.bssid,
+      targetSsid: _targetLabel(targets),
+      channel: singleTarget?.channel,
       exitCode: exitCode,
       hashPath: conversion != null && conversion.hasHashes
           ? session.hashPath
           : null,
+      capturePath: conversion?.capturePath,
       hashCount: conversion?.hashCount ?? 0,
       eapolCount: conversion?.eapolCount ?? 0,
       pmkidCount: conversion?.pmkidCount ?? 0,
@@ -867,8 +960,7 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
 
   HandshakeState _withCommand(HandshakeState base) {
     final builder = _builders.resolve(base.backend);
-    final command =
-        builder != null && base.config.hasInterface && base.config.hasTarget
+    final command = builder != null && base.config.hasInterface
         ? builder.buildCapture(base.config, _previewPath)
         : null;
     return base.copyWith(command: command);
@@ -876,10 +968,16 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
 
   HcxCommand? _buildCommand(HandshakeConfig config, String path) {
     final builder = _builders.resolve(state.backend);
-    if (builder == null || !config.hasInterface || !config.hasTarget) {
-      return null;
-    }
+    if (builder == null || !config.hasInterface) return null;
     return builder.buildCapture(config, path);
+  }
+
+  String _targetLabel(List<WifiAccessPoint> targets) {
+    return switch (targets.length) {
+      0 => 'Todas las redes',
+      1 => targets.first.displayName,
+      _ => '${targets.length} redes',
+    };
   }
 
   String _message(AppError error) {

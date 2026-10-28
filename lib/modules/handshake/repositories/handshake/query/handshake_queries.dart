@@ -34,6 +34,7 @@ final class FinishHandshakeCaptureQuery {
     required this.hashPath,
     this.monitorInterface,
     this.targetBssid,
+    this.canConvert = true,
   });
 
   final HandshakeBackend backend;
@@ -42,6 +43,9 @@ final class FinishHandshakeCaptureQuery {
   final String hashPath;
   final String? monitorInterface;
   final String? targetBssid;
+
+  /// `false` when `hcxpcapngtool` is missing; the raw `.cap` must be kept.
+  final bool canConvert;
 }
 
 /// Restores a monitor-mode interface to managed mode and asks the network

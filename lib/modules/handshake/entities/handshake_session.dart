@@ -28,8 +28,8 @@ final class HandshakeSession {
 
 /// A running discovery phase.
 ///
-/// hcx backends stream `rcascan` output; the airmon backend runs
-/// `iw dev <iface> scan` to completion and returns the parsed APs.
+/// hcx backends stream `rcascan` output; the airmon backend streams the
+/// continuous `nmcli` discovery loop and exposes its lines to the cubit.
 final class HandshakeScanSession {
   const HandshakeScanSession({
     required this.stdoutLines,
@@ -60,9 +60,10 @@ final class HandshakeConversion extends Equatable {
     required this.pmkidCount,
     required this.essidCount,
     required this.networks,
+    this.capturePath,
   });
 
-  const HandshakeConversion.empty()
+  const HandshakeConversion.empty({this.capturePath})
     : hashCount = 0,
       eapolCount = 0,
       pmkidCount = 0,
@@ -75,6 +76,9 @@ final class HandshakeConversion extends Equatable {
   final int essidCount;
   final List<HandshakeNetwork> networks;
 
+  /// Raw capture kept when no converter is installed (airmon `.cap`).
+  final String? capturePath;
+
   bool get hasHashes => hashCount > 0;
 
   @override
@@ -84,6 +88,7 @@ final class HandshakeConversion extends Equatable {
     pmkidCount,
     essidCount,
     networks,
+    capturePath,
   ];
 }
 

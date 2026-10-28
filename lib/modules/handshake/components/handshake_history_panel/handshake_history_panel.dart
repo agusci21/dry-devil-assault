@@ -81,9 +81,8 @@ class _HandshakeHistoryPanelState extends State<HandshakeHistoryPanel> {
             hashCount: record.hashCount,
             eapolCount: record.eapolCount,
             pmkidCount: record.pmkidCount,
-            essidCount: {
-              for (final network in record.networks) network.ssid,
-            }.length,
+            essidCount: {for (final network in record.networks) network.ssid}
+                .length,
             networks: record.networks,
           )
         : null;
@@ -103,6 +102,7 @@ class _HandshakeHistoryPanelState extends State<HandshakeHistoryPanel> {
       conversion: conversion,
       hashPath: record.hashPath,
       conversionError: record.error,
+      capturePath: record.capturePath,
       saved: true,
       onBack: () {
         setState(() => _selected = null);

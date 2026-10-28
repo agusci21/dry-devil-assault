@@ -11,10 +11,8 @@ import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/han
 import 'package:dry_devil/modules/handshake/components/handshake_panel/widgets/handshake_option_tile.dart';
 import 'package:dry_devil/modules/handshake/entities/wifi_access_point.dart';
 
-/// Step 2: choose one discovered access point.
-///
-/// On wide screens the networks discovered for the first time are shown in a
-/// card on the right; on the 480x320 LCD the card is stacked below the list.
+/// Step 2: choose the target networks, or leave the selection empty for a
+/// global capture.
 final class HandshakeTargetStep extends StatelessWidget {
   const HandshakeTargetStep({
     super.key,
@@ -27,62 +25,41 @@ final class HandshakeTargetStep extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final target = state.config.target;
+    final targets = state.config.targets;
     final newAccessPoints = [
       for (final accessPoint in state.accessPoints)
-        if (state.newAccessPointBssids.contains(accessPoint.bssid))
-          accessPoint,
+        if (state.newAccessPointBssids.contains(accessPoint.bssid)) accessPoint,
     ];
-    final showNewPanel = state.accessPoints.isNotEmpty;
-    final left = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _buildTargetPanel(target, newAccessPoints),
-        if (target != null) ...[
-          const SizedBox(height: DdSpacing.sm),
-          _buildSelectedPanel(target),
-        ],
-      ],
-    );
-    if (!showNewPanel) return left;
-
-    final right = _buildNewNetworksPanel(newAccessPoints, target);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth < 560) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              left,
-              const SizedBox(height: DdSpacing.sm),
-              right,
-            ],
-          );
-        }
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(flex: 5, child: left),
-            const SizedBox(width: DdSpacing.md),
-            Expanded(flex: 4, child: right),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _buildTargetPanel(
-    WifiAccessPoint? target,
-    List<WifiAccessPoint> newAccessPoints,
-  ) {
+    final selectionLabel = _selectionLabel(targets);
     return DdExpansionPanel(
       title: 'Red objetivo',
-      subtitle: target == null ? 'Sin seleccionar' : target.displayName,
+      subtitle: selectionLabel,
       icon: Icons.wifi_lock,
       initiallyExpanded: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          HandshakeOptionTile(
+            icon: Icons.public,
+            title: 'Todas las redes',
+            subtitle:
+                'Captura global: todos los canales/redes que permita el '
+                'backend',
+            selected: targets.isEmpty,
+            onTap: cubit.clearTargets,
+          ),
+          const SizedBox(height: DdSpacing.xs),
+          if (targets.isNotEmpty) ...[
+            DdText(
+              'Seleccionadas: '
+              '${targets.map((target) => target.displayName).join(', ')}',
+              variant: DdTextVariant.caption,
+              color: AppColors.textSecondary,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: DdSpacing.sm),
+          ],
           if (state.scanning) ...[
             const DdProgress(label: 'Buscando redes cercanas…'),
             const SizedBox(height: DdSpacing.sm),
@@ -104,10 +81,7 @@ final class HandshakeTargetStep extends StatelessWidget {
             const SizedBox(height: DdSpacing.sm),
           ],
           if (state.scanError != null) ...[
-            DdAlert(
-              message: state.scanError!,
-              onRetry: cubit.startScan,
-            ),
+            DdAlert(message: state.scanError!, onRetry: cubit.startScan),
             const SizedBox(height: DdSpacing.sm),
           ],
           if (state.accessPoints.isEmpty)
@@ -140,7 +114,7 @@ final class HandshakeTargetStep extends StatelessWidget {
           else ...[
             DdText(
               '${state.accessPoints.length} redes · '
-              '${newAccessPoints.length} nuevas · elige una',
+              '${newAccessPoints.length} nuevas · $selectionLabel',
               variant: DdTextVariant.label,
               color: AppColors.textSecondary,
             ),
@@ -148,7 +122,9 @@ final class HandshakeTargetStep extends StatelessWidget {
             for (final accessPoint in state.accessPoints) ...[
               _accessPointTile(
                 accessPoint,
-                target,
+                selected: targets.any(
+                  (target) => target.bssid == accessPoint.bssid,
+                ),
                 isNew: state.newAccessPointBssids.contains(accessPoint.bssid),
               ),
               const SizedBox(height: DdSpacing.xs),
@@ -168,36 +144,15 @@ final class HandshakeTargetStep extends StatelessWidget {
     );
   }
 
-  Widget _buildNewNetworksPanel(
-    List<WifiAccessPoint> newAccessPoints,
-    WifiAccessPoint? target,
-  ) {
-    return DdExpansionPanel(
-      title: 'Redes nuevas',
-      subtitle: '${newAccessPoints.length}',
-      icon: Icons.fiber_new,
-      initiallyExpanded: true,
-      child: newAccessPoints.isEmpty
-          ? const DdText(
-              'Sin redes nuevas en esta búsqueda.',
-              variant: DdTextVariant.caption,
-              color: AppColors.textSecondary,
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final accessPoint in newAccessPoints) ...[
-                  _accessPointTile(accessPoint, target, isNew: true),
-                  const SizedBox(height: DdSpacing.xs),
-                ],
-              ],
-            ),
-    );
+  String _selectionLabel(List<WifiAccessPoint> targets) {
+    return targets.isEmpty
+        ? 'Todas las redes'
+        : '${targets.length} seleccionadas';
   }
 
   Widget _accessPointTile(
-    WifiAccessPoint accessPoint,
-    WifiAccessPoint? target, {
+    WifiAccessPoint accessPoint, {
+    required bool selected,
     required bool isNew,
   }) {
     return HandshakeOptionTile(
@@ -205,36 +160,8 @@ final class HandshakeTargetStep extends StatelessWidget {
       title: accessPoint.displayName,
       subtitle: '${accessPoint.bssid} · ${accessPoint.summary}',
       badge: isNew ? 'NUEVA' : null,
-      selected: accessPoint.bssid == target?.bssid,
+      selected: selected,
       onTap: () => cubit.selectAccessPoint(accessPoint),
-    );
-  }
-
-  Widget _buildSelectedPanel(WifiAccessPoint target) {
-    return DdExpansionPanel(
-      title: 'Objetivo seleccionado',
-      subtitle: target.ssid.isEmpty ? target.bssid : target.ssid,
-      icon: Icons.check_circle_outline,
-      initiallyExpanded: true,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          DdText(target.displayName, variant: DdTextVariant.label),
-          const SizedBox(height: DdSpacing.xs),
-          DdText(
-            '${target.bssid}\n${target.summary} · ${target.security}',
-            variant: DdTextVariant.body,
-            color: AppColors.textSecondary,
-          ),
-          const SizedBox(height: DdSpacing.xs),
-          const DdText(
-            'La captura se fijará al canal de esta red. En modo pasivo no se '
-            'enviarán tramas de ataque.',
-            variant: DdTextVariant.caption,
-            color: AppColors.textSecondary,
-          ),
-        ],
-      ),
     );
   }
 

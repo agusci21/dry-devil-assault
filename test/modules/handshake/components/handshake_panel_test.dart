@@ -24,10 +24,7 @@ const target = WifiAccessPoint(
 );
 
 Widget panel(HandshakeCubit cubit) => wrap(
-  SizedBox(
-    height: 600,
-    child: HandshakePanel(cubit: cubit, ownsCubit: false),
-  ),
+  SizedBox(height: 600, child: HandshakePanel(cubit: cubit, ownsCubit: false)),
 );
 
 HandshakeCubit cubitWith(FakeHandshakeService service) {
@@ -94,7 +91,7 @@ void main() {
     await tester.tap(find.text('MiRed').first);
     await tester.pump();
     expect(cubit.state.config.target, target);
-    expect(find.text('Objetivo seleccionado'), findsOneWidget);
+    expect(find.text('MiRed'), findsWidgets);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 20));
   });
@@ -163,15 +160,18 @@ void main() {
     expect(find.text('Reintentar'), findsWidgets);
   });
 
-  testWidgets('shows the managed-mode notice after reconnecting',
-      (tester) async {
+  testWidgets('shows the managed-mode notice after reconnecting', (
+    tester,
+  ) async {
     final cubit = cubitWith(FakeHandshakeService());
     await cubit.initialize();
     await cubit.reconnectInterface();
     await tester.pumpWidget(panel(cubit));
     await tester.pump();
-    expect(find.textContaining('Adaptador restaurado a modo gestionado'),
-        findsOneWidget);
+    expect(
+      find.textContaining('Adaptador restaurado a modo gestionado'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('shows global environment and privilege alerts', (tester) async {

@@ -7,7 +7,7 @@
 #
 # Variables de entorno:
 #   RASPI_HOST  usuario@host destino   (por defecto faci@faci-pi-zero.local)
-#   DEB_DIR  directorio de los .deb (por defecto dist/linux_arm64)
+#   DEB_DIR  directorio de los .deb (por defecto dist)
 #
 # Ejemplos:
 #   ./scripts/copy_and_install_in_raspi.sh
@@ -19,7 +19,7 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 
 RASPI_HOST="${1:-${RASPI_HOST:-faci@faci-pi-zero.local}}"
-DEB_DIR="${DEB_DIR:-${REPO_ROOT}/dist/linux_arm64}"
+DEB_DIR="${DEB_DIR:-${REPO_ROOT}/dist}"
 
 if [[ ! -d "$DEB_DIR" ]]; then
   echo "No existe el directorio ${DEB_DIR}." >&2
@@ -27,16 +27,13 @@ if [[ ! -d "$DEB_DIR" ]]; then
   exit 1
 fi
 
-# Coge el .deb arm64 más reciente (evita instalar restos de versiones viejas).
-DEB=""
-for candidate in "$DEB_DIR"/dry_devil_*_arm64.deb; do
-  [[ -e "$candidate" ]] || continue
-  if [[ -z "$DEB" || "$candidate" -nt "$DEB" ]]; then
-    DEB="$candidate"
-  fi
-done
+# Coge el .deb arm64 más reciente, incluso si Buildx lo dejó en dist/ o en
+# dist/linux_arm64/. Antes se miraba solo dist/linux_arm64 y podía instalar un
+# paquete viejo.
+DEB="$(find "$DEB_DIR" -type f -name 'dry_devil_*_arm64.deb' -printf '%T@ %p\n' \
+  | sort -nr | head -n 1 | cut -d' ' -f2- || true)"
 
-if [[ -z "$DEB" ]]; then
+if [[ -z "$DEB" || ! -f "$DEB" ]]; then
   echo "No se encontró ningún dry_devil_*_arm64.deb en ${DEB_DIR}." >&2
   echo "Genera el paquete con: PLATFORMS=linux/arm64 ./scripts/buildx.sh" >&2
   exit 1

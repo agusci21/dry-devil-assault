@@ -3,8 +3,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_history_panel/cubit/handshake_history_state.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_state.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_backend.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_config.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_record.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_step.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_tool_info.dart';
+import 'package:dry_devil/modules/handshake/entities/hcx_command.dart';
 import 'package:dry_devil/modules/handshake/entities/wifi_access_point.dart';
 
 const _target = WifiAccessPoint(
@@ -26,10 +30,7 @@ void main() {
 
     final confirm = initial.copyWith(
       step: HandshakeStep.confirm,
-      config: initial.config.copyWith(
-        interfaceName: 'wlan1',
-        target: _target,
-      ),
+      config: initial.config.copyWith(interfaceName: 'wlan1', target: _target),
     );
     expect(confirm.hasPrevious, isTrue);
     expect(confirm.canGoNext, isFalse);
@@ -39,12 +40,38 @@ void main() {
 
     final target = confirm.copyWith(
       step: HandshakeStep.target,
+      backend: HandshakeBackend.airmon,
       config: confirm.config.copyWith(target: null),
     );
-    expect(target.canGoNext, isFalse);
+    expect(target.config.hasTarget, isFalse);
+    expect(target.canGoNext, isTrue);
     expect(target.canExecute, isFalse);
     expect(confirm, isNot(initial));
     expect(confirm, isNot(options));
+  });
+
+  test('allows executing a global capture without a target', () {
+    const toolInfo = HandshakeToolInfo(
+      convertToolVersion: 'hcxpcapngtool 7.0.1',
+      airmonAvailable: true,
+      airodumpAvailable: true,
+      availableBackends: [HandshakeBackend.airmon],
+    );
+    final state = HandshakeState.initial().copyWith(
+      environmentKnown: true,
+      toolInfo: toolInfo,
+      backend: HandshakeBackend.airmon,
+      isRoot: true,
+      step: HandshakeStep.confirm,
+      command: const HcxCommand(
+        executable: 'airodump-ng',
+        arguments: [],
+        summary: 'global',
+      ),
+      config: const HandshakeConfig(interfaceName: 'wlan1'),
+    );
+    expect(state.config.hasTarget, isFalse);
+    expect(state.canExecute, isTrue);
   });
 
   test('root warning and execution requirements', () {
@@ -59,14 +86,8 @@ void main() {
 
   test('history states compare by value', () {
     expect(HandshakeHistoryInitial(), HandshakeHistoryInitial());
-    expect(
-      HandshakeHistoryLoading(),
-      HandshakeHistoryLoading(),
-    );
-    expect(
-      const HandshakeHistoryLoaded([]),
-      const HandshakeHistoryLoaded([]),
-    );
+    expect(HandshakeHistoryLoading(), HandshakeHistoryLoading());
+    expect(const HandshakeHistoryLoaded([]), const HandshakeHistoryLoaded([]));
     expect(
       HandshakeHistoryLoaded([
         HandshakeRecord(

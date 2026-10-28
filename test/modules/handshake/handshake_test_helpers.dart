@@ -507,6 +507,22 @@ HandshakeSession captureSessionFrom(
   monitorInterface: monitorInterface,
 );
 
+const WifiAccessPoint targetAccessPoint = WifiAccessPoint(
+  bssid: 'aa:bb:cc:dd:ee:ff',
+  ssid: 'MiRed',
+  channel: 6,
+  frequencyMhz: 2437,
+  signalDbm: -45,
+);
+
+const WifiAccessPoint secondTargetAccessPoint = WifiAccessPoint(
+  bssid: 'aa:bb:cc:dd:ee:02',
+  ssid: 'MiRed 5G',
+  channel: 36,
+  frequencyMhz: 5180,
+  signalDbm: -60,
+);
+
 HandshakeConfig targetedConfig({
   String interfaceName = 'wlan1',
   bool passive = true,
@@ -514,13 +530,34 @@ HandshakeConfig targetedConfig({
   int durationMinutes = 0,
 }) => HandshakeConfig(
   interfaceName: interfaceName,
-  target: const WifiAccessPoint(
-    bssid: 'aa:bb:cc:dd:ee:ff',
-    ssid: 'MiRed',
-    channel: 6,
-    frequencyMhz: 2437,
-    signalDbm: -45,
-  ),
+  targets: const [targetAccessPoint],
+  passive: passive,
+  stopAfterFirstHandshake: stopAfterFirstHandshake,
+  durationMinutes: durationMinutes,
+);
+
+/// Multi-target capture used to exercise the airmon global/multi paths.
+HandshakeConfig multiTargetConfig({
+  String interfaceName = 'wlan1',
+  bool passive = true,
+  bool stopAfterFirstHandshake = true,
+  int durationMinutes = 0,
+}) => HandshakeConfig(
+  interfaceName: interfaceName,
+  targets: const [targetAccessPoint, secondTargetAccessPoint],
+  passive: passive,
+  stopAfterFirstHandshake: stopAfterFirstHandshake,
+  durationMinutes: durationMinutes,
+);
+
+/// Global capture: no selected access point.
+HandshakeConfig globalConfig({
+  String interfaceName = 'wlan1',
+  bool passive = true,
+  bool stopAfterFirstHandshake = true,
+  int durationMinutes = 0,
+}) => HandshakeConfig(
+  interfaceName: interfaceName,
   passive: passive,
   stopAfterFirstHandshake: stopAfterFirstHandshake,
   durationMinutes: durationMinutes,

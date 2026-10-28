@@ -24,17 +24,33 @@ final class HandshakeExecutionView extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocBuilder<HandshakeCubit, HandshakeState>(
       bloc: cubit,
-      buildWhen: (previous, current) => previous.phase != current.phase || previous.outcome != current.outcome || previous.autoStopped != current.autoStopped || previous.view != current.view || previous.events.length != current.events.length || previous.events != current.events || previous.eventsTruncated != current.eventsTruncated || previous.stats != current.stats || previous.elapsed != current.elapsed || previous.conversion != current.conversion || previous.conversionError != current.conversionError || previous.hashPath != current.hashPath || previous.finishing != current.finishing || previous.historySaved != current.historySaved || previous.historyError != current.historyError,
+      buildWhen: (previous, current) =>
+          previous.phase != current.phase ||
+          previous.outcome != current.outcome ||
+          previous.autoStopped != current.autoStopped ||
+          previous.view != current.view ||
+          previous.events.length != current.events.length ||
+          previous.events != current.events ||
+          previous.eventsTruncated != current.eventsTruncated ||
+          previous.stats != current.stats ||
+          previous.elapsed != current.elapsed ||
+          previous.conversion != current.conversion ||
+          previous.conversionError != current.conversionError ||
+          previous.hashPath != current.hashPath ||
+          previous.finishing != current.finishing ||
+          previous.historySaved != current.historySaved ||
+          previous.historyError != current.historyError,
       builder: (context, state) {
         if (state.phase == HandshakePhase.finished &&
             state.view == HandshakeResultView.summary) {
           return HandshakeResultScreen(
-            title: state.config.target?.displayName ?? 'Captura de handshakes',
+            title: _targetLabel(state),
             subtitle: _resultSubtitle(state),
             stats: state.stats,
             conversion: state.conversion,
             hashPath: state.hashPath,
             conversionError: state.conversionError,
+            capturePath: state.conversion?.capturePath,
             saved: state.historySaved,
             warning: state.historyError,
             onNew: cubit.newCapture,
@@ -53,8 +69,16 @@ final class HandshakeExecutionView extends StatelessWidget {
     final outcome = state.autoStopped
         ? 'Handshake detectado'
         : handshakeOutcomeLabel(state.outcome);
-    final target = state.config.target;
-    return '$outcome · $duration · ${target?.bssid ?? ''}'.trim();
+    return '$outcome · $duration · ${_targetLabel(state)}'.trim();
+  }
+
+  String _targetLabel(HandshakeState state) {
+    final targets = state.config.targets;
+    return switch (targets.length) {
+      0 => 'Todas las redes',
+      1 => targets.first.displayName,
+      _ => '${targets.length} redes',
+    };
   }
 }
 

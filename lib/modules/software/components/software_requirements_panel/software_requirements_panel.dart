@@ -90,8 +90,8 @@ class _LoadedView extends StatelessWidget {
             Expanded(
               child: DdText(
                 report.allInstalled
-                    ? 'Todo el software está instalado.'
-                    : 'Faltan ${missing.length} herramientas.',
+                    ? 'Todo el software requerido está instalado.'
+                    : 'Faltan ${missing.length} herramientas requeridas.',
                 variant: DdTextVariant.label,
                 color: report.allInstalled
                     ? AppColors.success
@@ -111,7 +111,8 @@ class _LoadedView extends StatelessWidget {
         if (!report.hcxtoolsVersionsMatch) ...[
           const SizedBox(height: DdSpacing.sm),
           const DdAlert(
-            message: 'hcxdumptool y hcxpcapngtool tienen versiones distintas; '
+            message:
+                'hcxdumptool y hcxpcapngtool tienen versiones distintas; '
                 'conviene instalar versiones emparejadas.',
           ),
         ],
@@ -126,9 +127,7 @@ class _LoadedView extends StatelessWidget {
           DdText(
             state.message!,
             variant: DdTextVariant.caption,
-            color: report.allInstalled
-                ? AppColors.success
-                : AppColors.warning,
+            color: report.allInstalled ? AppColors.success : AppColors.warning,
           ),
         ],
         if (missing.isNotEmpty) ...[
@@ -194,9 +193,7 @@ class _ToolRow extends StatelessWidget {
           const SizedBox(width: DdSpacing.xs),
           Expanded(
             child: DdText(
-              tool.installed
-                  ? (tool.version ?? 'Instalado')
-                  : 'No instalado',
+              tool.installed ? (tool.version ?? 'Instalado') : 'No instalado',
               variant: DdTextVariant.caption,
               color: tool.installed
                   ? AppColors.textSecondary

@@ -43,20 +43,16 @@ Future<HandshakeCubit> capturing(
   cubit.goToStep(HandshakeStep.confirm);
   await cubit.start();
   await tester.pumpWidget(
-    wrap(
-      SizedBox(
-        height: 600,
-        child: HandshakeExecutionView(cubit: cubit),
-      ),
-    ),
+    wrap(SizedBox(height: 600, child: HandshakeExecutionView(cubit: cubit))),
   );
   await tester.pump();
   return cubit;
 }
 
 void main() {
-  testWidgets('shows live metrics/events, stops and renders the result',
-      (tester) async {
+  testWidgets('shows live metrics/events, stops and renders the result', (
+    tester,
+  ) async {
     final handle = FakeProcessHandle();
     final service = FakeHandshakeService()
       ..captureOutput = StartHandshakeCaptureSuccess(
@@ -100,6 +96,40 @@ void main() {
     expect(find.text('Editar y repetir'), findsOneWidget);
   });
 
+  testWidgets('shows a multi-target result label', (tester) async {
+    final handle = FakeProcessHandle();
+    final service = FakeHandshakeService()
+      ..captureOutput = StartHandshakeCaptureSuccess(
+        captureSessionFrom(handle),
+      );
+    final cubit = HandshakeCubit(
+      service: service,
+      historyService: FakeHandshakeHistoryService(),
+      parser: const HandshakeParser(),
+    );
+    addTearDown(cubit.close);
+    await cubit.initialize();
+    cubit.selectAccessPoint(target);
+    cubit.selectAccessPoint(
+      const WifiAccessPoint(
+        bssid: 'aa:bb:cc:dd:ee:02',
+        ssid: 'Otra',
+        channel: 36,
+        frequencyMhz: 5180,
+        signalDbm: -60,
+      ),
+    );
+    cubit.goToStep(HandshakeStep.confirm);
+    await cubit.start();
+    await tester.pumpWidget(
+      wrap(SizedBox(height: 600, child: HandshakeExecutionView(cubit: cubit))),
+    );
+    await tester.pump();
+    await handle.finish(0);
+    await tester.pumpAndSettle();
+    expect(find.text('2 redes'), findsOneWidget);
+  });
+
   testWidgets('shows the empty-hash explanation', (tester) async {
     final handle = FakeProcessHandle();
     final service = FakeHandshakeService()
@@ -112,13 +142,12 @@ void main() {
     expect(find.text('Sin hashes capturados'), findsOneWidget);
   });
 
-  testWidgets('shows conversion and history warnings in the event view',
-      (tester) async {
+  testWidgets('shows conversion and history warnings in the event view', (
+    tester,
+  ) async {
     final handle = FakeProcessHandle();
     final service = FakeHandshakeService()
-      ..captureOutput = StartHandshakeCaptureSuccess(
-        captureSessionFrom(handle),
-      )
+      ..captureOutput = StartHandshakeCaptureSuccess(captureSessionFrom(handle))
       ..finishOutput = const FinishHandshakeCaptureFailed(
         CouldNotExecute('hcx_conversion_failed'),
       );
@@ -137,12 +166,7 @@ void main() {
     cubit.goToStep(HandshakeStep.confirm);
     await cubit.start();
     await tester.pumpWidget(
-      wrap(
-        SizedBox(
-          height: 600,
-          child: HandshakeExecutionView(cubit: cubit),
-        ),
-      ),
+      wrap(SizedBox(height: 600, child: HandshakeExecutionView(cubit: cubit))),
     );
     await handle.finish(0);
     await tester.pump();
@@ -153,8 +177,9 @@ void main() {
     expect(find.textContaining('guardar en el historial'), findsOneWidget);
   });
 
-  testWidgets('labels an automatic stop as a detected handshake',
-      (tester) async {
+  testWidgets('labels an automatic stop as a detected handshake', (
+    tester,
+  ) async {
     final handle = FakeProcessHandle();
     final service = FakeHandshakeService()
       ..captureOutput = StartHandshakeCaptureSuccess(
@@ -172,12 +197,7 @@ void main() {
     cubit.goToStep(HandshakeStep.confirm);
     await cubit.start();
     await tester.pumpWidget(
-      wrap(
-        SizedBox(
-          height: 600,
-          child: HandshakeExecutionView(cubit: cubit),
-        ),
-      ),
+      wrap(SizedBox(height: 600, child: HandshakeExecutionView(cubit: cubit))),
     );
     handle.emitStdout('14:22:02 M123  aabbccddeeff 112233445566 MiRed');
     await tester.pump();
@@ -203,29 +223,24 @@ void main() {
     cubit.goToStep(HandshakeStep.confirm);
     await cubit.start();
     await tester.pumpWidget(
-      wrap(
-        SizedBox(
-          height: 600,
-          child: HandshakeExecutionView(cubit: cubit),
-        ),
-      ),
+      wrap(SizedBox(height: 600, child: HandshakeExecutionView(cubit: cubit))),
     );
     await tester.pump();
-    expect(find.textContaining('No se pudo iniciar la captura'), findsOneWidget);
+    expect(
+      find.textContaining('No se pudo iniciar la captura'),
+      findsOneWidget,
+    );
     cubit.edit();
     expect(cubit.state.step, HandshakeStep.confirm);
   });
 
-  testWidgets('event console follows, pauses and shows all event styles',
-      (tester) async {
+  testWidgets('event console follows, pauses and shows all event styles', (
+    tester,
+  ) async {
     final now = DateTime.utc(2026);
     final events = <HandshakeEvent>[
       for (final kind in HandshakeEventKind.values)
-        HandshakeEvent(
-          text: 'Evento ${kind.name}',
-          kind: kind,
-          timestamp: now,
-        ),
+        HandshakeEvent(text: 'Evento ${kind.name}', kind: kind, timestamp: now),
       for (var index = 0; index < 30; index++)
         HandshakeEvent(
           text: 'Relleno $index',
@@ -242,8 +257,10 @@ void main() {
       ),
     );
     expect(find.text('Evento complete'), findsOneWidget);
-    expect(find.text('Eventos antiguos recortados para ahorrar memoria.'),
-        findsOneWidget);
+    expect(
+      find.text('Eventos antiguos recortados para ahorrar memoria.'),
+      findsOneWidget,
+    );
     expect(find.byIcon(Icons.vertical_align_bottom), findsOneWidget);
 
     await tester.drag(
