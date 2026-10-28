@@ -25,6 +25,9 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
 
+      - name: Test version helper
+        run: ./scripts/test_version.sh
+
       - name: Unit + widget tests with coverage
         run: flutter test --coverage
 

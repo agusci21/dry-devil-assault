@@ -8,11 +8,25 @@
 
 ## Compilar el .deb
 
+La versión del paquete se autogenera: no hace falta subir el `version` del
+`pubspec.yaml` para que la Pi reinstale. Cada build lleva un timestamp UTC, así
+que la versión siempre crece.
+
 ```bash
-./scripts/buildx.sh                    # amd64 + arm64
+./scripts/buildx.sh                    # amd64 + arm64, VERSION autogenerada
 # o solo arm64:
 PLATFORMS=linux/arm64 ./scripts/buildx.sh
+
+# fijando la versión a mano (sin timestamp ni hash):
+VERSION=0.1.2 ./scripts/buildx.sh
 ```
+
+Con `VERSION` sin definir, el script compone
+`<base pubspec>+<UTC stamp>.g<hash12>`, por ejemplo
+`0.1.2+20261028T111148Z.gad6bf0b9af9d`, y el paquete se llama
+`dry_devil_0.1.2+20261028T111148Z.gad6bf0b9af9d_arm64.deb`. Si defines
+`VERSION`, se usa literal (sin timestamp ni hash) y el deploy reinstalará
+siempre, porque no hay sufijo `.g<hash>` que comparar.
 
 Salida: el `.deb` arm64 más reciente bajo `dist/` (Buildx puede dejarlo en
 `dist/` o en `dist/linux_arm64/`).
@@ -20,25 +34,31 @@ Salida: el `.deb` arm64 más reciente bajo `dist/` (Buildx puede dejarlo en
 > El build arm64 usa emulación QEMU (lento). Alternativa: compilar nativamente en
 > la Pi con `flutter build linux --release` y empaquetar con `dpkg-deb`.
 
+### Qué cubre el hash
+
+El hash de 12 caracteres se calcula sobre el contenido de `lib/`,
+`pubspec.yaml` y `pubspec.lock` (rutas relativas, sin `mtime`). Los scripts de
+despliegue comparan el sufijo `.g<hash12>` de la versión instalada en la Pi con
+el del `.deb`; **no** comparan el número de versión completo. Por eso:
+
+- un cambio en `lib/` o en cualquiera de los dos pubspec cambia el hash y
+  fuerza la reinstalación;
+- un cambio solo en `docs/` o `test/` no cambia el hash y el deploy se salta.
+
+> El hash **no** cubre `Dockerfile`, la versión de Flutter ni `packaging/`
+> (systemd, postinst, control). Si cambias solo eso, el deploy se saltará
+> (`status=skipped`); usa `FORCE=1` para reconstruir/reinstalar.
+
 ## Instalar
 
 ```bash
-sudo dpkg -i dry_devil_0.1.2_arm64.deb
+sudo dpkg -i "$(ls -t dist/dry_devil_*_arm64.deb | head -n1)"
 ```
 
-Esto instala en `/opt/dry_devil/`, registra el servicio systemd y un `.desktop`.
-
-### Recompilar, desinstalar, instalar y ver logs en un paso
-
-```bash
-./scripts/redeploy_raspi.sh
-RASPI_HOST=faci@192.168.1.50 ./scripts/redeploy_raspi.sh
-SKIP_BUILD=1 ./scripts/redeploy_raspi.sh   # reutiliza el .deb más reciente
-```
-
-El script compila el `.deb` arm64, detiene y purga la versión anterior en la
-Pi, copia e instala el paquete nuevo, reinicia el servicio y muestra los últimos
-ochenta logs. Pide la contraseña de `sudo` en la Pi.
+Esto instala **el `.deb` arm64 más reciente** en `/opt/dry_devil/`, registra el
+servicio systemd y un `.desktop`. El nombre incluye timestamp y hash; el glob
+puede expandir a varios paquetes (`dist/` suele acumular builds antiguos), así
+que se elige el más nuevo con `ls -t` para que `dpkg` reciba un solo archivo.
 
 ### Copiar e instalar desde el portátil
 
@@ -46,12 +66,45 @@ ochenta logs. Pide la contraseña de `sudo` en la Pi.
 ./scripts/copy_and_install_in_raspi.sh                      # faci@faci-pi-zero.local
 ./scripts/copy_and_install_in_raspi.sh faci@192.168.1.50    # otro host
 RASPI_HOST=faci@faci-pi-zero ./scripts/copy_and_install_in_raspi.sh
+FORCE=1 ./scripts/copy_and_install_in_raspi.sh              # reinstala aunque no haya cambios
 ```
 
-El script coge el `.deb` **arm64** más reciente bajo `dist/`, lo copia
-a `/tmp` en la Pi y lo instala con `apt-get install` (resuelve
-`libgtk-3-0`/`liblzma5`). Antes comprueba que la Pi sea `arm64`; si el nombre no
-resuelve por mDNS, usa el sufijo `.local`.
+El script coge el `.deb` **arm64** más reciente bajo `dist/` y consulta en la Pi
+la versión instalada (`dpkg-query -W -f='${Version}' dry-devil`). Si el sufijo
+`.g<hash12>` coincide con el del `.deb`, imprime `status=skipped` y **no copia
+ni instala**. Si no coincide, copia a `/tmp`, instala con `apt-get install`
+(resuelve `libgtk-3-0`/`liblzma5`) e imprime `status=installed`. Los `.deb`
+antiguos sin `.g<hash>` se instalan siempre. Antes comprueba que la Pi sea
+`arm64`; si el nombre no resuelve por mDNS, usa el sufijo `.local`.
+
+### Recompilar, desinstalar, instalar y ver logs en un paso
+
+```bash
+./scripts/redeploy_raspi.sh
+RASPI_HOST=faci@192.168.1.50 ./scripts/redeploy_raspi.sh
+FORCE=1 ./scripts/redeploy_raspi.sh        # recompila y reinstala aunque no haya cambios
+SKIP_BUILD=1 ./scripts/redeploy_raspi.sh   # reutiliza el .deb más reciente de dist/
+```
+
+El script calcula el hash local y consulta la versión instalada en la Pi. Si
+coinciden y `FORCE!=1`, termina con `status=skipped` **antes** de compilar,
+purgar o reiniciar. Si hay cambios: compila el `.deb` arm64 (salvo
+`SKIP_BUILD=1`), detiene y purga la versión anterior, copia e instala el paquete
+nuevo, reinicia el servicio y muestra los últimos ochenta logs. Pide la
+contraseña de `sudo` en la Pi.
+
+`SKIP_BUILD=1` solo tiene sentido si el `.deb` más reciente de `dist/`
+corresponde a las fuentes actuales; si no hay cambios tampoco instala.
+
+### Probar el helper de versionado
+
+```bash
+./scripts/test_version.sh
+```
+
+Test bash autónomo de `scripts/lib/version.sh` (hash, versión y selección del
+`.deb`). No usa red, Docker, SSH ni Flutter, así que corre en CI y en local sin
+dependencias.
 
 ## Arrancar en modo kiosk
 
