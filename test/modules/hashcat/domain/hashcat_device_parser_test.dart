@@ -78,6 +78,54 @@ CUDA Info:
     expect(devices.last.backendName, 'OpenCL');
   });
 
+  test('parsea CPU OpenCL y GPU CUDA con sus flags -D', () {
+    const output = '''
+hashcat (v6.2.6) starting in backend information mode
+
+OpenCL Info:
+============
+
+OpenCL Platform ID #1
+  Vendor..: The pocl project
+  Name....: Portable Computing Language
+  Version.: OpenCL 3.0 PoCL
+
+  Backend Device ID #1
+    Type...........: CPU
+    Vendor ID......: 10005
+    Vendor.........: The pocl project
+    Name...........: cpu-haswell-AMD Ryzen 7
+    Version........: OpenCL 3.0 PoCL
+    Processor(s)...: 16
+    Memory.Total...: 8192 MB (of 16000 MB)
+
+CUDA Info:
+==========
+
+CUDA Device ID #1
+  Name...........: NVIDIA GeForce RTX 3060
+  Vendor ID......: 10de
+  Memory.Total...: 12288 MB
+
+  Backend Device ID #2
+    Type...........: GPU
+    Vendor ID......: 10de
+    Vendor.........: NVIDIA Corporation
+    Name...........: NVIDIA GeForce RTX 3060
+    Version........: 12.0
+    Memory.Total...: 12288 MB (of 12288 MB)
+''';
+    final devices = HashcatDeviceParser.parse(output);
+    expect(devices, hasLength(2));
+    final cpu = devices.firstWhere((device) => device.backendName == 'OpenCL');
+    final gpu = devices.firstWhere((device) => device.backendName == 'CUDA');
+    expect(cpu.type, HashcatDeviceType.cpu);
+    expect(cpu.backendFlag, 1);
+    expect(gpu.type, HashcatDeviceType.gpu);
+    expect(gpu.backendFlag, 2);
+    expect(gpu.name, 'NVIDIA GeForce RTX 3060');
+  });
+
   test('deduplica por backend e índice y gana el último', () {
     const output = '''
 OpenCL Info:
@@ -143,7 +191,8 @@ OpenCL Info:
     final crlf = _gpuOutput.replaceAll('\n', '\r\n');
     expect(HashcatDeviceParser.parse(crlf), hasLength(1));
 
-    const onlyCr = 'OpenCL Info:\r  Backend Device ID #1\r'
+    const onlyCr =
+        'OpenCL Info:\r  Backend Device ID #1\r'
         '    Type: CPU\r    Name: CPU local\r';
     final device = HashcatDeviceParser.parse(onlyCr).single;
     expect(device.type, HashcatDeviceType.cpu);

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import 'package:dry_devil/application/theme/app_theme.dart';
 import 'package:dry_devil/core/widgets/dd_alert.dart';
+import 'package:dry_devil/core/widgets/dd_button.dart';
+import 'package:dry_devil/core/widgets/dd_expansion_panel.dart';
 import 'package:dry_devil/core/widgets/dd_info_row.dart';
 import 'package:dry_devil/core/widgets/dd_panel.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
@@ -41,7 +43,7 @@ final class DeviceStep extends StatelessWidget {
           const SizedBox(height: DdSpacing.sm),
           _modeRow(),
           const SizedBox(height: DdSpacing.sm),
-          if (state.devicesLoading)
+          if (state.devicesLoading && state.devices.isEmpty)
             DdText(
               'Detectando dispositivos…',
               variant: DdTextVariant.caption,
@@ -49,20 +51,35 @@ final class DeviceStep extends StatelessWidget {
             )
           else ...[
             if (state.devicesError != null)
-              DdAlert(message: state.devicesError!.message, onRetry: cubit.load)
+              DdAlert(
+                message: state.devicesError!.message,
+                onRetry: cubit.refreshDevices,
+              )
             else if (state.devices.isEmpty)
               DdAlert(
                 message:
-                    'hashcat no detectó dispositivos. Verificá que hashcat y '
-                    'el driver OpenCL estén instalados y reintentá la '
-                    'detección.',
-                onRetry: cubit.load,
-              )
-            else
+                    'hashcat no ve dispositivos OpenCL. Sin un ICD cargado no '
+                    'puede usar la CPU ni la GPU; instalá el driver y '
+                    'reintentá la detección.',
+                onRetry: cubit.refreshDevices,
+              ),
+            if (state.devices.isEmpty) ...[
+              const SizedBox(height: DdSpacing.sm),
+              _deviceHelp(),
+            ] else ...[
+              _deviceSummary(),
+              const SizedBox(height: DdSpacing.sm),
               for (var index = 0; index < state.devices.length; index++) ...[
                 if (index > 0) const SizedBox(height: DdSpacing.sm),
                 _deviceCard(state.devices[index], index),
               ],
+              const SizedBox(height: DdSpacing.sm),
+              DdButton(
+                label: 'Reintentar detección',
+                onPressed: state.devicesLoading ? null : cubit.refreshDevices,
+                dense: true,
+              ),
+            ],
           ],
         ],
       ),
@@ -84,6 +101,72 @@ final class DeviceStep extends StatelessWidget {
     final path = state.selectedHash?.hashPath;
     if (path == null || path.trim().isEmpty) return null;
     return HashcatModeDetector.detect(path, forced: state.hashModeOverride);
+  }
+
+  /// Contador y aviso de GPU para que el operador confirme la detección.
+  Widget _deviceSummary() {
+    final count = state.devices.length;
+    final hasGpu = state.devices.any(
+      (device) => device.type == HashcatDeviceType.gpu,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        DdText(
+          '$count dispositivo${count == 1 ? '' : 's'}',
+          variant: DdTextVariant.label,
+        ),
+        if (hasGpu)
+          DdText(
+            'GPU disponible',
+            variant: DdTextVariant.caption,
+            color: AppColors.primary,
+          ),
+      ],
+    );
+  }
+
+  /// Ayuda accionable cuando no hay ningún dispositivo OpenCL.
+  Widget _deviceHelp() {
+    return DdExpansionPanel(
+      title: 'Cómo habilitar la GPU/CPU',
+      initiallyExpanded: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: const [
+          DdText(
+            'AMD (Rusticl): sudo apt install mesa-opencl-icd clinfo',
+            variant: DdTextVariant.mono,
+          ),
+          DdText(
+            'o el runtime ROCm: sudo apt install rocm-opencl-runtime',
+            variant: DdTextVariant.mono,
+          ),
+          SizedBox(height: DdSpacing.xs),
+          DdText(
+            'NVIDIA: instalá el driver propietario (incluye su ICD OpenCL).',
+            variant: DdTextVariant.caption,
+          ),
+          DdText(
+            'Intel: sudo apt install intel-opencl-icd',
+            variant: DdTextVariant.mono,
+          ),
+          DdText(
+            'Raspberry Pi: sudo apt install pocl-opencl-icd',
+            variant: DdTextVariant.mono,
+          ),
+          SizedBox(height: DdSpacing.xs),
+          DdText(
+            'Verificá con: clinfo -l (debe listar dispositivos) y luego '
+            'hashcat -I (debe mostrar Backend Device ID).',
+            variant: DdTextVariant.caption,
+            color: AppColors.textSecondary,
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _deviceCard(HashcatDevice device, int index) {

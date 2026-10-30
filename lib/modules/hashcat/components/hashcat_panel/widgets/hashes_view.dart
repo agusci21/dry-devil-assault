@@ -7,8 +7,8 @@ import 'package:dry_devil/core/formatters/format.dart';
 import 'package:dry_devil/core/widgets/dd_alert.dart';
 import 'package:dry_devil/core/widgets/dd_button.dart';
 import 'package:dry_devil/core/widgets/dd_expansion_panel.dart';
+import 'package:dry_devil/core/widgets/dd_icon_button.dart';
 import 'package:dry_devil/core/widgets/dd_info_row.dart';
-import 'package:dry_devil/core/widgets/dd_panel.dart';
 import 'package:dry_devil/core/widgets/dd_progress.dart';
 import 'package:dry_devil/core/widgets/dd_status_indicator.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
@@ -62,12 +62,10 @@ class _HashesViewState extends State<HashesView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        DdPanel(
-          title: 'Hashes capturados',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Wrap(
+        Row(
+          children: [
+            Expanded(
+              child: Wrap(
                 spacing: DdSpacing.sm,
                 runSpacing: DdSpacing.xs,
                 children: [
@@ -98,15 +96,19 @@ class _HashesViewState extends State<HashesView> {
                   ),
                 ],
               ),
-              const SizedBox(height: DdSpacing.sm),
-              DdButton(
+            ),
+            const SizedBox(width: DdSpacing.sm),
+            Semantics(
+              label: 'Actualizar hashes',
+              button: true,
+              child: DdIconButton(
                 key: const ValueKey<String>('hashes-refresh'),
-                label: 'Actualizar',
                 icon: Icons.refresh,
+                size: 40,
                 onPressed: loading ? null : () => unawaited(_refresh()),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
         if (error != null) ...[
           const SizedBox(height: DdSpacing.sm),
@@ -216,6 +218,7 @@ final class _HashCard extends StatelessWidget {
         ? 'Fecha desconocida'
         : Format.dateTime(capture.captureAt);
     final networks = _visibleNetworks(capture);
+    final unsuccessful = capture.attempts.where(_isUnsuccessful).length;
 
     return Container(
       key: ValueKey<String>('hash-card-$index'),
@@ -231,48 +234,73 @@ final class _HashCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Row(
+            children: [
+              Expanded(
+                child: DdText(
+                  ssid,
+                  variant: DdTextVariant.heading,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: DdSpacing.sm),
+              Semantics(
+                label: 'Estado: ${capture.status.label}',
+                container: true,
+                excludeSemantics: true,
+                child: DdStatusIndicator(
+                  key: ValueKey<String>('hash-status-$index'),
+                  color: statusColor,
+                  label: capture.status.label,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: DdSpacing.xs),
           DdText(
-            ssid,
-            variant: DdTextVariant.heading,
+            '$bssid · $date · ${capture.hashCount} hashes',
+            variant: DdTextVariant.caption,
+            color: AppColors.textSecondary,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
-          const SizedBox(height: DdSpacing.xs),
-          Semantics(
-            label: 'Estado: ${capture.status.label}',
-            container: true,
-            excludeSemantics: true,
-            child: DdStatusIndicator(
-              key: ValueKey<String>('hash-status-$index'),
-              color: statusColor,
-              label: capture.status.label,
-            ),
-          ),
-          const SizedBox(height: DdSpacing.xs),
-          DdInfoRow(label: 'BSSID', value: bssid),
-          DdInfoRow(label: 'Captura', value: date),
-          DdInfoRow(label: 'Hashes', value: '${capture.hashCount}'),
-          if (capture.channel != null)
-            DdInfoRow(label: 'Canal', value: '${capture.channel}'),
-          DdInfoRow(
-            label: 'Archivo',
-            value: _fileName(capture.hashPath),
-            mono: true,
-          ),
-          if (networks.isNotEmpty) ...[
-            const SizedBox(height: DdSpacing.xs),
-            const DdText(
-              'Redes',
-              variant: DdTextVariant.label,
-              color: AppColors.textSecondary,
-            ),
-            for (final network in networks)
-              DdInfoRow(
-                label: _textOrNull(network.ssid) ?? 'Red',
-                value: '${network.bssid} · ${network.hashCount} hashes',
-              ),
-          ],
           if (capture.isCracked) _findingsBlock(),
+          const SizedBox(height: DdSpacing.sm),
+          DdExpansionPanel(
+            key: ValueKey<String>('hash-details-$index'),
+            title: 'Detalles de la captura',
+            subtitle: 'Archivo, canal y redes',
+            icon: Icons.info_outline,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DdInfoRow(label: 'BSSID', value: bssid),
+                DdInfoRow(label: 'Captura', value: date),
+                DdInfoRow(label: 'Hashes', value: '${capture.hashCount}'),
+                if (capture.channel != null)
+                  DdInfoRow(label: 'Canal', value: '${capture.channel}'),
+                DdInfoRow(
+                  label: 'Archivo',
+                  value: _fileName(capture.hashPath),
+                  mono: true,
+                ),
+                if (networks.isNotEmpty) ...[
+                  const SizedBox(height: DdSpacing.xs),
+                  const DdText(
+                    'Redes',
+                    variant: DdTextVariant.label,
+                    color: AppColors.textSecondary,
+                  ),
+                  for (final network in networks)
+                    DdInfoRow(
+                      label: _textOrNull(network.ssid) ?? 'Red',
+                      value: '${network.bssid} · ${network.hashCount} hashes',
+                    ),
+                ],
+              ],
+            ),
+          ),
           const SizedBox(height: DdSpacing.sm),
           if (capture.attempts.isEmpty)
             DdText(
@@ -285,6 +313,10 @@ final class _HashCard extends StatelessWidget {
             DdExpansionPanel(
               key: ValueKey<String>('hash-attempts-$index'),
               title: 'Intentos (${capture.attempts.length})',
+              subtitle: unsuccessful == 0
+                  ? null
+                  : '${capture.attempts.length} intentos · '
+                        '$unsuccessful sin éxito',
               icon: Icons.history,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -372,6 +404,16 @@ final class _HashCard extends StatelessWidget {
     const max = 12;
     final prefix = hash.length > max ? hash.substring(0, max) : hash;
     return '$prefix…';
+  }
+
+  /// Attempts that finished without recovering a password.
+  static bool _isUnsuccessful(HashcatHashAttempt attempt) {
+    return switch (attempt.outcome) {
+      HashcatAttemptOutcome.exhausted ||
+      HashcatAttemptOutcome.stopped ||
+      HashcatAttemptOutcome.failed => true,
+      _ => false,
+    };
   }
 
   /// Only the file name is shown: absolute target paths stay off the LCD.

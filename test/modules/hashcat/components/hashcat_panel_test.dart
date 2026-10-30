@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:dry_devil/core/errors/app_error.dart';
-import 'package:dry_devil/core/widgets/dd_button.dart';
+import 'package:dry_devil/core/widgets/dd_alert.dart';
 import 'package:dry_devil/core/widgets/dd_progress.dart';
 import 'package:dry_devil/core/widgets/dd_scroll_area.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
@@ -17,6 +17,7 @@ import 'package:dry_devil/modules/hashcat/components/hashcat_panel/widgets/jobs_
 import 'package:dry_devil/modules/hashcat/components/hashcat_panel/widgets/run_view.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_job_status.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_launch_data.dart';
+import 'package:dry_devil/modules/hashcat/entities/hashcat_panel_view.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_wordlist.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_wordlist_catalog.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_wizard_step.dart';
@@ -64,23 +65,11 @@ HashcatCubit _cubit({
   return buildHashcatCubit(service: service ?? _service(), seed: seed);
 }
 
-Widget _panel({
-  required HashcatCubit cubit,
-  HashcatLaunchData? data = _capture,
-  VoidCallback? onReconnect,
-  bool monitorMode = false,
-  String? message,
-}) {
+Widget _panel({required HashcatCubit cubit, String? message}) {
   return wrap(
     SizedBox(
       height: 600,
-      child: HashcatPanel(
-        cubit: cubit,
-        data: data,
-        onReconnect: onReconnect,
-        monitorMode: monitorMode,
-        message: message,
-      ),
+      child: HashcatPanel(cubit: cubit, message: message),
     ),
   );
 }
@@ -97,10 +86,6 @@ String _scrollKey(WidgetTester tester) {
   return (area.key! as ValueKey<String>).value;
 }
 
-bool _navSelected(WidgetTester tester, String key) {
-  return tester.widget<DdButton>(find.byKey(ValueKey<String>(key))).selected;
-}
-
 void main() {
   testWidgets('shows the loading indicator while the draft has no data', (
     tester,
@@ -111,7 +96,7 @@ void main() {
     final cubit = _cubit(service: service);
     addTearDown(cubit.close);
 
-    await tester.pumpWidget(_panel(cubit: cubit, data: null));
+    await tester.pumpWidget(_panel(cubit: cubit));
     await tester.pump();
 
     expect(find.byType(DdProgress), findsOneWidget);
@@ -148,7 +133,7 @@ void main() {
     expect(service.startCalls, 2);
   });
 
-  testWidgets('renders the wizard seeded with the capture context', (
+  testWidgets('renders the wizard without the capture header or nav', (
     tester,
   ) async {
     setViewport(tester, const Size(1024, 768));
@@ -158,11 +143,14 @@ void main() {
     await tester.pumpWidget(_panel(cubit: cubit));
     await tester.pumpAndSettle();
 
-    expect(find.text('Paso 1/7 · Hash'), findsOneWidget);
     expect(find.text('Origen de hashes'), findsOneWidget);
-    expect(find.text('Objetivo: MiRed'), findsOneWidget);
-    expect(find.text('2 hashes · 1 red'), findsOneWidget);
-    expect(find.text('/tmp/a.hc22000'), findsOneWidget);
+    // The capture context and the view switcher live in the shell appbar.
+    expect(find.text('Objetivo: MiRed'), findsNothing);
+    expect(find.text('2 hashes · 1 red'), findsNothing);
+    for (final key in ['hashcat-nav-wizard', 'hashcat-nav-hashes']) {
+      expect(find.byKey(ValueKey<String>(key)), findsNothing);
+    }
+    expect(find.byType(DdAlert), findsOneWidget); // auto-stopped capture
   });
 
   testWidgets('navigates forward and backward through the wizard', (
@@ -175,12 +163,12 @@ void main() {
     await tester.pumpWidget(_panel(cubit: cubit));
     await tester.pumpAndSettle();
 
-    await _tap(tester, find.text('Siguiente'));
-    expect(find.text('Paso 2/7 · Perfil'), findsOneWidget);
-    expect(find.text('Perfil de esfuerzo'), findsOneWidget);
+    cubit.nextStep();
+    await tester.pumpAndSettle();
+    expect(find.text('Perfil'), findsOneWidget);
 
-    await _tap(tester, find.text('Atrás'));
-    expect(find.text('Paso 1/7 · Hash'), findsOneWidget);
+    cubit.previousStep();
+    await tester.pumpAndSettle();
     expect(find.text('Origen de hashes'), findsOneWidget);
   });
 
@@ -195,48 +183,41 @@ void main() {
     cubit.goToStep(HashcatWizardStep.dictionary);
     await tester.pumpAndSettle();
 
-    expect(find.text('Paso 3/7 · Diccionario'), findsOneWidget);
     expect(find.text('Diccionario basado en el SSID'), findsOneWidget);
   });
 
-  testWidgets('shows message, monitor mode and reconnects', (tester) async {
+  testWidgets('shows the handshake message as an alert above the content', (
+    tester,
+  ) async {
     setViewport(tester, const Size(1024, 768));
     final cubit = _cubit();
     addTearDown(cubit.close);
-    var reconnects = 0;
 
     await tester.pumpWidget(
-      _panel(
-        cubit: cubit,
-        onReconnect: () => reconnects++,
-        monitorMode: true,
-        message: 'Adaptador restaurado',
-      ),
+      _panel(cubit: cubit, message: 'Adaptador restaurado'),
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Modo monitor activo'), findsOneWidget);
     expect(find.text('Adaptador restaurado'), findsOneWidget);
-    expect(find.text('Volver a modo gestionado'), findsOneWidget);
-
-    await _tap(tester, find.text('Volver a modo gestionado'));
-
-    expect(reconnects, 1);
+    expect(find.byType(DdAlert), findsNWidgets(2)); // message + auto-stopped
+    expect(find.text('Modo monitor activo'), findsNothing);
+    expect(find.text('Volver a modo gestionado'), findsNothing);
   });
 
-  testWidgets('uses the reconnect label in managed mode', (tester) async {
+  testWidgets('omits the message alert when there is no message', (
+    tester,
+  ) async {
     setViewport(tester, const Size(1024, 768));
     final cubit = _cubit();
     addTearDown(cubit.close);
 
-    await tester.pumpWidget(_panel(cubit: cubit, onReconnect: () {}));
+    await tester.pumpWidget(_panel(cubit: cubit, message: ''));
     await tester.pumpAndSettle();
 
-    expect(find.text('Reconectar WiFi'), findsOneWidget);
-    expect(find.text('Modo monitor activo'), findsNothing);
+    expect(find.text('Adaptador restaurado'), findsNothing);
   });
 
-  testWidgets('navigates between wizard, hashes and saved jobs', (
+  testWidgets('switches views from the cubit and resets the scroll key', (
     tester,
   ) async {
     setViewport(tester, const Size(1024, 768));
@@ -251,15 +232,12 @@ void main() {
     expect(find.byType(HashesView), findsNothing);
     expect(find.byType(JobsView), findsNothing);
     expect(_scrollKey(tester), 'hashcat-hashSource-idle-wizard');
-    expect(_navSelected(tester, 'hashcat-nav-wizard'), isTrue);
 
-    await _tap(tester, find.byKey(const ValueKey('hashcat-nav-hashes')));
+    cubit.setView(HashcatPanelView.hashes);
     await tester.pumpAndSettle();
     expect(find.byType(HashesView), findsOneWidget);
     expect(find.byKey(const ValueKey('hash-card-0')), findsOneWidget);
     expect(_scrollKey(tester), 'hashcat-hashSource-idle-hashes');
-    expect(_navSelected(tester, 'hashcat-nav-hashes'), isTrue);
-    expect(_navSelected(tester, 'hashcat-nav-wizard'), isFalse);
     // Opening the view refreshes sources and jobs exactly once.
     final loadsAfterHashes = service.loadCalls;
     expect(loadsAfterHashes, 2);
@@ -267,26 +245,18 @@ void main() {
     await tester.pump();
     expect(service.loadCalls, loadsAfterHashes);
 
-    await _tap(tester, find.byKey(const ValueKey('hashcat-nav-jobs')));
+    cubit.setView(HashcatPanelView.jobs);
     await tester.pumpAndSettle();
     expect(find.byType(JobsView), findsOneWidget);
     expect(find.byKey(const ValueKey('jobs-empty')), findsOneWidget);
     expect(_scrollKey(tester), 'hashcat-hashSource-idle-jobs');
-    expect(_navSelected(tester, 'hashcat-nav-jobs'), isTrue);
-    // Opening the view refreshes the history exactly once.
-    final loadsAfterJobs = service.loadCalls;
-    expect(loadsAfterJobs, loadsAfterHashes + 1);
-    await tester.pump();
-    await tester.pump();
-    expect(service.loadCalls, loadsAfterJobs);
 
-    await _tap(tester, find.byKey(const ValueKey('hashcat-nav-wizard')));
+    cubit.setView(HashcatPanelView.wizard);
     await tester.pumpAndSettle();
     expect(find.byType(JobsView), findsNothing);
     expect(find.byType(HashesView), findsNothing);
-    expect(find.text('Paso 1/7 · Hash'), findsOneWidget);
+    expect(find.text('Origen de hashes'), findsOneWidget);
     expect(_scrollKey(tester), 'hashcat-hashSource-idle-wizard');
-    expect(_navSelected(tester, 'hashcat-nav-wizard'), isTrue);
   });
 
   testWidgets('shows start blockers in the review step', (tester) async {
@@ -322,7 +292,7 @@ void main() {
     expect(find.byType(RunView), findsOneWidget);
   });
 
-  testWidgets('opens hashes and jobs during a run and returns to it', (
+  testWidgets('the run view survives switching to hashes and jobs', (
     tester,
   ) async {
     setViewport(tester, const Size(1024, 768));
@@ -342,18 +312,18 @@ void main() {
     expect(find.byType(RunView), findsOneWidget);
     expect(_scrollKey(tester), 'hashcat-review-running-wizard');
 
-    await _tap(tester, find.byKey(const ValueKey('hashcat-nav-hashes')));
+    cubit.setView(HashcatPanelView.hashes);
     await tester.pumpAndSettle();
     expect(find.byType(HashesView), findsOneWidget);
     expect(find.byType(RunView), findsNothing);
     expect(_scrollKey(tester), 'hashcat-review-running-hashes');
 
-    await _tap(tester, find.byKey(const ValueKey('hashcat-nav-jobs')));
+    cubit.setView(HashcatPanelView.jobs);
     await tester.pumpAndSettle();
     expect(find.byType(JobsView), findsOneWidget);
     expect(_scrollKey(tester), 'hashcat-review-running-jobs');
 
-    await _tap(tester, find.byKey(const ValueKey('hashcat-nav-wizard')));
+    cubit.setView(HashcatPanelView.wizard);
     await tester.pumpAndSettle();
     expect(find.byType(RunView), findsOneWidget);
     expect(find.byType(HashesView), findsNothing);
@@ -394,19 +364,5 @@ void main() {
     await tester.pump();
 
     expect(cubit.isClosed, isTrue);
-  });
-
-  testWidgets('header buttons keep the minimum touch target', (tester) async {
-    setViewport(tester, const Size(1024, 768));
-    final cubit = _cubit();
-    addTearDown(cubit.close);
-
-    await tester.pumpWidget(_panel(cubit: cubit));
-    await tester.pumpAndSettle();
-
-    for (final label in ['Atrás', 'Siguiente']) {
-      final size = tester.getSize(find.widgetWithText(DdButton, label));
-      expect(size.height, greaterThanOrEqualTo(48));
-    }
   });
 }

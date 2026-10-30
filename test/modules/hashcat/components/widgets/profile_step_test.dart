@@ -48,8 +48,14 @@ void main() {
     expect(find.text('-O activado · Reglas: Básicas'), findsNWidgets(2));
     expect(find.text('-O desactivado · Reglas: Básicas, Años'), findsOneWidget);
     expect(find.text('-O desactivado · Reglas: Combinaciones'), findsOneWidget);
-    expect(find.textContaining('Rápido: menos combinaciones'), findsOneWidget);
-    expect(find.text('El más lento: cobertura máxima.'), findsOneWidget);
+    expect(
+      find.textContaining('Bajo consumo: el equipo se mantiene responsivo'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Cobertura máxima: el equipo trabaja a plena carga.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('highlights the selected profile and applies a new one', (

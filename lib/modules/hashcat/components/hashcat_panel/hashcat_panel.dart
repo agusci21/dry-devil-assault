@@ -3,11 +3,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:dry_devil/application/theme/app_theme.dart';
 import 'package:dry_devil/core/widgets/dd_alert.dart';
-import 'package:dry_devil/core/widgets/dd_button.dart';
-import 'package:dry_devil/core/widgets/dd_panel.dart';
 import 'package:dry_devil/core/widgets/dd_progress.dart';
 import 'package:dry_devil/core/widgets/dd_scroll_area.dart';
-import 'package:dry_devil/core/widgets/dd_text.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
 import 'package:dry_devil/modules/hashcat/components/hashcat_panel/cubit/hashcat_cubit.dart';
 import 'package:dry_devil/modules/hashcat/components/hashcat_panel/cubit/hashcat_state.dart';
@@ -15,31 +12,18 @@ import 'package:dry_devil/modules/hashcat/components/hashcat_panel/widgets/hashe
 import 'package:dry_devil/modules/hashcat/components/hashcat_panel/widgets/jobs_view.dart';
 import 'package:dry_devil/modules/hashcat/components/hashcat_panel/widgets/run_view.dart';
 import 'package:dry_devil/modules/hashcat/components/hashcat_panel/widgets/wizard_body.dart';
-import 'package:dry_devil/modules/hashcat/components/hashcat_panel/widgets/wizard_header.dart';
-import 'package:dry_devil/modules/hashcat/entities/hashcat_launch_data.dart';
+import 'package:dry_devil/modules/hashcat/entities/hashcat_panel_view.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_wizard_step.dart';
-
-/// Panel-level views reachable from the capture header.
-enum _PanelView { wizard, hashes, jobs }
 
 /// Hashcat feature component.
 ///
-/// Shows the capture context that opened the feature and drives the touch-only
-/// wizard. Execution and saved jobs are separate views switched from here so
-/// the panel can grow without changing the shell integration.
+/// Renders the active panel view (wizard, hashes or saved jobs). The capture
+/// context, the view switcher and the WiFi shortcut live in the shell appbar,
+/// so this body only owns the scrollable content.
 final class HashcatPanel extends StatefulWidget {
-  const HashcatPanel({
-    super.key,
-    this.data,
-    this.onReconnect,
-    this.monitorMode = false,
-    this.message,
-    this.cubit,
-  });
+  const HashcatPanel({super.key, this.cubit, this.message});
 
-  final HashcatLaunchData? data;
-  final VoidCallback? onReconnect;
-  final bool monitorMode;
+  /// Handshake feedback to surface above the content, if any.
   final String? message;
 
   /// Optional injected cubit. When omitted the panel resolves it from the IoC
@@ -54,7 +38,6 @@ class _HashcatPanelState extends State<HashcatPanel> {
   late final HashcatCubit _cubit =
       widget.cubit ?? IoCManager.get<HashcatCubit>();
   late final bool _ownsCubit = widget.cubit == null;
-  _PanelView _view = _PanelView.wizard;
 
   @override
   void initState() {
@@ -73,28 +56,26 @@ class _HashcatPanelState extends State<HashcatPanel> {
     return BlocBuilder<HashcatCubit, HashcatState>(
       bloc: _cubit,
       builder: (context, state) {
+        final message = widget.message;
         return DdScrollArea(
           key: ValueKey<String>(
-            'hashcat-${state.step.name}-${state.phase.name}-${_view.name}',
+            'hashcat-${state.step.name}-${state.phase.name}-${state.view.name}',
           ),
           buttonSize: 40,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _CaptureHeader(
-                state: state,
-                data: widget.data,
-                message: widget.message,
-                monitorMode: widget.monitorMode,
-                onReconnect: widget.onReconnect,
-                view: _view,
-                onSelectView: (view) => setState(() => _view = view),
-              ),
-              const SizedBox(height: DdSpacing.sm),
-              switch (_view) {
-                _PanelView.wizard => _content(state),
-                _PanelView.hashes => HashesView(state: state, cubit: _cubit),
-                _PanelView.jobs => JobsView(state: state, cubit: _cubit),
+              if (message != null && message.isNotEmpty) ...[
+                DdAlert(message: message),
+                const SizedBox(height: DdSpacing.sm),
+              ],
+              switch (state.view) {
+                HashcatPanelView.wizard => _content(state),
+                HashcatPanelView.hashes => HashesView(
+                  state: state,
+                  cubit: _cubit,
+                ),
+                HashcatPanelView.jobs => JobsView(state: state, cubit: _cubit),
               },
             ],
           ),
@@ -133,134 +114,8 @@ class _HashcatPanelState extends State<HashcatPanel> {
           DdAlert(message: blocker),
           const SizedBox(height: DdSpacing.xs),
         ],
-        WizardHeader(state: state, cubit: _cubit),
-        const SizedBox(height: DdSpacing.sm),
         WizardBody(state: state, cubit: _cubit),
       ],
     );
-  }
-}
-
-/// Capture context plus the panel-level actions.
-final class _CaptureHeader extends StatelessWidget {
-  const _CaptureHeader({
-    required this.state,
-    required this.data,
-    required this.message,
-    required this.monitorMode,
-    required this.onReconnect,
-    required this.view,
-    required this.onSelectView,
-  });
-
-  final HashcatState state;
-  final HashcatLaunchData? data;
-  final String? message;
-  final bool monitorMode;
-  final VoidCallback? onReconnect;
-  final _PanelView view;
-  final ValueChanged<_PanelView> onSelectView;
-
-  @override
-  Widget build(BuildContext context) {
-    final selected = state.selectedHash;
-    final target = data?.targetLabel ?? selected?.label;
-    final hashCount = data?.hashCount ?? selected?.hashCount;
-    final networkCount = data?.networks.length ?? selected?.networks.length;
-    final hashPath = data?.hashPath ?? selected?.hashPath;
-
-    return DdPanel(
-      title: 'Hashcat',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (target != null)
-            DdText(
-              'Objetivo: $target',
-              variant: DdTextVariant.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          if (hashCount != null) ...[
-            const SizedBox(height: DdSpacing.xs),
-            DdText(
-              _captureSummary(hashCount, networkCount ?? 0),
-              variant: DdTextVariant.label,
-              color: AppColors.primary,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
-          if (hashPath != null) ...[
-            const SizedBox(height: DdSpacing.xs),
-            DdText(
-              hashPath,
-              variant: DdTextVariant.mono,
-              color: AppColors.textSecondary,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
-          if (monitorMode) ...[
-            const SizedBox(height: DdSpacing.sm),
-            const DdAlert(message: 'Modo monitor activo'),
-          ],
-          if (message != null) ...[
-            const SizedBox(height: DdSpacing.sm),
-            DdAlert(message: message!),
-          ],
-          const SizedBox(height: DdSpacing.sm),
-          Row(
-            children: [
-              Expanded(
-                child: DdButton(
-                  key: const ValueKey<String>('hashcat-nav-wizard'),
-                  label: 'Asistente',
-                  icon: Icons.tune,
-                  selected: view == _PanelView.wizard,
-                  onPressed: () => onSelectView(_PanelView.wizard),
-                ),
-              ),
-              const SizedBox(width: DdSpacing.xs),
-              Expanded(
-                child: DdButton(
-                  key: const ValueKey<String>('hashcat-nav-hashes'),
-                  label: 'Hashes',
-                  icon: Icons.visibility,
-                  selected: view == _PanelView.hashes,
-                  onPressed: () => onSelectView(_PanelView.hashes),
-                ),
-              ),
-              const SizedBox(width: DdSpacing.xs),
-              Expanded(
-                child: DdButton(
-                  key: const ValueKey<String>('hashcat-nav-jobs'),
-                  label: 'Jobs',
-                  icon: Icons.work_outline,
-                  selected: view == _PanelView.jobs,
-                  onPressed: () => onSelectView(_PanelView.jobs),
-                ),
-              ),
-            ],
-          ),
-          if (onReconnect != null) ...[
-            const SizedBox(height: DdSpacing.xs),
-            DdButton(
-              label: monitorMode
-                  ? 'Volver a modo gestionado'
-                  : 'Reconectar WiFi',
-              icon: monitorMode ? Icons.portable_wifi_off : Icons.wifi,
-              selected: monitorMode,
-              onPressed: onReconnect,
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  static String _captureSummary(int hashes, int networks) {
-    final networkLabel = networks == 1 ? '1 red' : '$networks redes';
-    return '$hashes hashes · $networkLabel';
   }
 }

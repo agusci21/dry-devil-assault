@@ -19,13 +19,12 @@ final class ProfileStep extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DdPanel(
-      title: 'Perfil de esfuerzo',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           DdText(
-            'Más esfuerzo = más cobertura y más calor.',
-            variant: DdTextVariant.body,
+            'Perfil',
+            variant: DdTextVariant.label,
             color: AppColors.textSecondary,
           ),
           const SizedBox(height: DdSpacing.sm),
@@ -36,8 +35,9 @@ final class ProfileStep extends StatelessWidget {
           ],
           const SizedBox(height: DdSpacing.sm),
           DdText(
-            'El perfil aplica sus reglas por defecto; podés ajustarlas en el '
-            'paso Reglas.',
+            '-w controla la carga del equipo (1 = baja, 4 = máxima); la '
+            'cobertura la definen las reglas. El perfil también fija -O; '
+            'podés ajustar las reglas en Reglas.',
             variant: DdTextVariant.caption,
             color: AppColors.textSecondary,
           ),
@@ -98,13 +98,13 @@ final class ProfileStep extends StatelessWidget {
   static String _speedNote(HashcatEffortProfile profile) {
     return switch (profile) {
       HashcatEffortProfile.light =>
-        'Rápido: menos combinaciones, ideal '
-            'para probar.',
+        'Bajo consumo: el equipo se mantiene responsivo.',
       HashcatEffortProfile.balanced =>
-        'Equilibrado: buena cobertura sin '
-            'calentar de más.',
-      HashcatEffortProfile.intense => 'Más lento: más candidatos y más calor.',
-      HashcatEffortProfile.maximum => 'El más lento: cobertura máxima.',
+        'Consumo moderado: la opción recomendada.',
+      HashcatEffortProfile.intense =>
+        'Más candidatos: más cobertura y más tiempo.',
+      HashcatEffortProfile.maximum =>
+        'Cobertura máxima: el equipo trabaja a plena carga.',
     };
   }
 }

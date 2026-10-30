@@ -98,7 +98,9 @@ final class HashcatRepository implements IHashcatRepository {
       final devices = HashcatDeviceParser.parse(
         '${result.stdout}\n${result.stderr}',
       );
-      if (!result.isSuccess || devices.isEmpty) {
+      // Algunos ICDs hacen que hashcat salga con error después de listar los
+      // dispositivos: si el parser encontró alguno, la detección fue útil.
+      if (devices.isEmpty) {
         return const Failure(NotFound('hashcat_unavailable'));
       }
       return Success(List<HashcatDevice>.unmodifiable(devices));

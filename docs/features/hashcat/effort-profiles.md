@@ -18,14 +18,27 @@ Todos los perfiles:
 - dejan la selección de dispositivo (`-D`/`-d`) a la elección manual del paso
   **Dispositivo**.
 
+## ¿Qué hace `-w`?
+
+`-w` (`--workload-profile`, valores 1–4) **no cambia el ataque ni las
+contraseñas que se prueban**: cambia cuánta CPU/GPU puede consumir hashcat y,
+por lo tanto, la velocidad y el calor. `1` es la carga más baja (equipo más
+responsivo y frío); `4` es la máxima (más velocidad, más consumo y riesgo de
+que el equipo se ponga lento o caliente). `-O` activa el kernel optimizado de
+hashcat: más velocidad, pero con límites de longitud de contraseña. Las reglas
+(`-r`) sí cambian los candidatos generados.
+
+El operador elige la combinación en el **paso Perfil**; no se expone la
+aritmética de flags en la pantalla, solo el nombre del perfil y su resumen.
+
 ## Tabla de perfiles
 
 | Perfil | `id` | `-w` | `-O` | Reglas (`-r`) | Uso |
 |---|---|---|---|---|---|
-| Ligero | `light` | 1 | sí | `dd_basic.rule` | Prueba rápida, menor consumo y temperatura. |
-| Equilibrado | `balanced` | 2 | sí | `dd_basic.rule` | Valor por defecto; mejor relación velocidad/cobertura. |
-| Intenso | `intense` | 3 | no | `dd_basic.rule`, `dd_years.rule` | Más candidatos y años; asume más calor y tiempo. |
-| Máximo | `maximum` | 4 | no | `dd_combo.rule` | Capitalización + año + símbolo; cobertura máxima. |
+| Ligero | `light` | 1 | sí | `dd_basic.rule` | Menor consumo y temperatura; cobertura básica. |
+| Equilibrado | `balanced` | 2 | sí | `dd_basic.rule` | Consumo moderado; cobertura básica (recomendado). |
+| Intenso | `intense` | 3 | no | `dd_basic.rule`, `dd_years.rule` | Más candidatos y años; requiere más tiempo. |
+| Máximo | `maximum` | 4 | no | `dd_combo.rule` | Capitalización + año + símbolo; cobertura máxima y plena carga. |
 
 ### Correspondencia con las entidades
 

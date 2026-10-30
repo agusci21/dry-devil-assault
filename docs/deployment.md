@@ -251,6 +251,31 @@ hashcat -I        # backends, dispositivos e índices que ofrece el wizard
   (desactivada por defecto), pausa al umbral configurado (80 °C por defecto)
   con `SIGSTOP` y ofrece **Reanudar** (`SIGCONT`).
 
+**Diagnóstico de ICD OpenCL (sin dispositivos en `hashcat -I`).** Si
+`hashcat -I` responde `No devices found/left.`, el backend no tiene ningún ICD
+cargado: no es un fallo del wizard. Comprueba primero qué ve el sistema:
+
+```bash
+clinfo -l        # plataformas y dispositivos OpenCL visibles
+ls /etc/OpenCL/vendors/   # ICDs registrados
+hashcat -I       # debe mostrar "Backend Device ID"
+```
+
+Instala el ICD según el fabricante y vuelve a ejecutar `clinfo -l`:
+
+- **CPU / Raspberry Pi**: `pocl-opencl-icd` (ICD `pocl.icd`; dependencia del
+  `.deb`).
+- **AMD**: `mesa-opencl-icd` (Rusticl; suele necesitar `clinfo` para
+  diagnosticar) o el runtime propietario `rocm-opencl-runtime`. Tener solo
+  PoCL no habilita una GPU AMD.
+- **NVIDIA**: el driver propietario incluye su ICD OpenCL; si usas el driver
+  libre Nouveau no habrá dispositivo OpenCL y `clinfo -l` saldrá vacío.
+- **Intel**: `intel-opencl-icd` (en algunos Debian vive en `non-free`).
+
+Evita mezclar ICDs incompatibles. `clinfo -l` debe listar al menos un
+dispositivo y `hashcat -I` debe mostrar `Backend Device ID`; en ese momento el
+paso **Dispositivo** ofrece **Reintentar detección** sin reiniciar el wizard.
+
 **Diccionarios y espacio en disco.** La app escanea `/usr/share/wordlists`,
 `/usr/share/hashcat` y `/opt/dry_devil/wordlists` (hasta 2 niveles, 200
 diccionarios y 2 GB por archivo `.txt`). También copia el diccionario incluido

@@ -104,20 +104,36 @@ void main() {
       );
     });
 
-    test('un exit code distinto de cero devuelve NotFound', () async {
+    test('acepta dispositivos aunque el exit code no sea cero', () async {
       final fixture = RepoFixture();
       fixture.runner.runResults.add(
         const CommandResult(
           exitCode: 1,
           stdout: hashcatDeviceListOutput,
-          stderr: '',
+          stderr: 'No devices found/left.',
         ),
       );
 
-      expectFailureCode(
-        await fixture.repository.detectDevices(),
-        'hashcat_unavailable',
+      final result = await fixture.repository.detectDevices();
+
+      expect(result.isSuccess, isTrue);
+      expect(result.valueOrNull, hasLength(1));
+      expect(result.valueOrNull!.single.name, 'GeForce GTX 1050');
+    });
+
+    test('parsea dispositivos de stderr con exit code no cero', () async {
+      final fixture = RepoFixture();
+      fixture.runner.runResults.add(
+        const CommandResult(
+          exitCode: 2,
+          stdout: '',
+          stderr: hashcatDeviceListOutput,
+        ),
       );
+
+      final result = await fixture.repository.detectDevices();
+
+      expect(result.valueOrNull, hasLength(1));
     });
 
     test('un error del runner devuelve NotFound', () async {

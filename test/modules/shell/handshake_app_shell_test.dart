@@ -261,15 +261,15 @@ void main() {
     await handle.finish(0);
     await tester.pumpAndSettle();
     expect(shellCubit.state.selected, FeatureOption.hashcat);
-    expect(find.text('Hashcat'), findsWidgets);
-    expect(find.text('Objetivo: MiRed'), findsOneWidget);
-    expect(find.text('2 hashes · 1 red'), findsOneWidget);
+    expect(find.text('MiRed'), findsWidgets);
+    expect(find.text('Paso 1/7 · Hash · 2 hashes'), findsOneWidget);
     expect(
       find.textContaining('BSSID: aa:bb:cc:dd:ee:ff · 2 hashes'),
       findsOneWidget,
     );
-    expect(find.text('/tmp/capture.hc22000'), findsOneWidget);
     expect(cubit.state.interfaceMode, WirelessInterfaceMode.managed);
+    await tester.tap(find.byIcon(Icons.apps));
+    await tester.pumpAndSettle();
     expect(find.text('Reconectar WiFi'), findsOneWidget);
     await tester.tap(find.text('Reconectar WiFi'));
     await tester.pumpAndSettle();
@@ -278,7 +278,9 @@ void main() {
       find.text('Adaptador restaurado a modo gestionado.'),
       findsOneWidget,
     );
-    expect(find.text('Reconectar WiFi'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.apps));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.wifi), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

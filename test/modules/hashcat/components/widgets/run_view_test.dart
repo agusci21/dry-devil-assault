@@ -106,6 +106,7 @@ void main() {
     await tester.pump();
 
     expect(find.text('Pausado por temperatura'), findsOneWidget);
+    await _expand(tester, 'Detalles');
     expect(find.text('Pausado para proteger el equipo'), findsOneWidget);
     expect(find.text('Pausa automática a 80 °C'), findsOneWidget);
   });
@@ -130,6 +131,7 @@ void main() {
     );
     await tester.pump();
 
+    await _expand(tester, 'Detalles');
     expect(find.text('Intenso'), findsOneWidget);
     expect(find.text('GeForce GTX 1050 · GPU'), findsOneWidget);
   });
@@ -143,6 +145,8 @@ void main() {
     await tester.pump();
 
     expect(find.text('En espera'), findsOneWidget);
+    expect(find.text('Equilibrado'), findsNothing);
+    await _expand(tester, 'Detalles');
     expect(find.text('Equilibrado'), findsOneWidget);
     expect(find.text('Sin dispositivo'), findsOneWidget);
     expect(find.text('No disponible'), findsOneWidget);
@@ -280,8 +284,60 @@ void main() {
     await tester.pumpWidget(_host(_state(), cubit));
     await tester.pump();
 
+    await _expand(tester, 'Detalles');
     expect(find.text('El progreso se guarda automáticamente.'), findsOneWidget);
     expect(find.text('Disponible'), findsOneWidget);
+  });
+
+  testWidgets('keeps details and console collapsed until expanded', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(1024, 768));
+    final cubit = buildHashcatCubit();
+    addTearDown(cubit.close);
+
+    await tester.pumpWidget(
+      _host(
+        _state(
+          autoPauseEnabled: true,
+          temperatureC: 68,
+          consoleLines: const [
+            HashcatConsoleLine(text: 'Iniciando hashcat', isError: false),
+          ],
+        ),
+        cubit,
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey<String>('run-details')), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('run-console')), findsOneWidget);
+    expect(find.text('El progreso se guarda automáticamente.'), findsNothing);
+    expect(find.text('Pausa automática a 80 °C'), findsNothing);
+    expect(find.text('1 líneas'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('hashcat-console-line-0')),
+      findsNothing,
+    );
+
+    await _expand(tester, 'Detalles');
+
+    expect(find.text('El progreso se guarda automáticamente.'), findsOneWidget);
+    expect(find.text('Pausa automática a 80 °C'), findsOneWidget);
+
+    await _expand(tester, 'Consola');
+
+    expect(
+      find.byKey(const ValueKey<String>('hashcat-console-line-0')),
+      findsOneWidget,
+    );
+
+    await _expand(tester, 'Consola');
+
+    expect(
+      find.byKey(const ValueKey<String>('hashcat-console-line-0')),
+      findsNothing,
+    );
   });
 
   testWidgets('shows the terminal thermal banner with the threshold', (
@@ -471,6 +527,46 @@ void main() {
     expect(find.byType(RunView), findsOneWidget);
     expect(tester.takeException(), isNull);
     expect(find.text('Hallazgos (1)'), findsOneWidget);
+
+    await _expand(tester, 'Detalles');
+    expect(tester.takeException(), isNull);
+    expect(
+      find.text('Pausa automática desactivada · no se pausará por temperatura'),
+      findsOneWidget,
+    );
+
+    await _expand(tester, 'Consola');
+    expect(tester.takeException(), isNull);
+    expect(
+      find.byKey(const ValueKey<String>('hashcat-console-line-0')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('keeps the actions tappable on the 320x480 kiosk', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(320, 480));
+    final service = _service();
+    final cubit = await _loadCubit(service: service);
+    addTearDown(cubit.close);
+    service.startOutput = HashcatStartSuccess(
+      buildJob(status: HashcatJobStatus.running),
+    );
+    await cubit.start();
+
+    await tester.pumpWidget(_liveHost(cubit));
+    await tester.pump();
+
+    final pause = find.byKey(const ValueKey<String>('run-pause'));
+    expect(pause, findsOneWidget);
+    expect(tester.getSize(pause).height, greaterThanOrEqualTo(40));
+    expect(find.byKey(const ValueKey<String>('run-stop')), findsOneWidget);
+
+    await _tap(tester, pause);
+
+    expect(cubit.state.phase, HashcatPhase.paused);
+    expect(tester.takeException(), isNull);
   });
 }
 
@@ -537,4 +633,9 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
   await tester.pump();
   await tester.tap(finder);
   await tester.pumpAndSettle();
+}
+
+/// Expands/collapses a collapsed [DdExpansionPanel] by its header title.
+Future<void> _expand(WidgetTester tester, String title) async {
+  await _tap(tester, find.text(title).first);
 }

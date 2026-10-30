@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:dry_devil/application/theme/app_theme.dart';
 import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/core/formatters/format.dart';
-import 'package:dry_devil/core/widgets/dd_button.dart';
+import 'package:dry_devil/core/widgets/dd_icon_button.dart';
 import 'package:dry_devil/core/widgets/dd_progress.dart';
 import 'package:dry_devil/core/widgets/dd_scroll_area.dart';
 import 'package:dry_devil/modules/hashcat/components/hashcat_panel/cubit/hashcat_cubit.dart';
@@ -46,8 +46,15 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
   await tester.pumpAndSettle();
 }
 
-DdButton _button(WidgetTester tester, String key) {
-  return tester.widget<DdButton>(find.byKey(ValueKey<String>(key)));
+DdIconButton _iconButton(WidgetTester tester, String key) {
+  return tester.widget<DdIconButton>(find.byKey(ValueKey<String>(key)));
+}
+
+Finder _details(String jobId) {
+  return find.descendant(
+    of: find.byKey(ValueKey<String>('job-details-$jobId')),
+    matching: find.text('Detalles'),
+  );
 }
 
 void main() {
@@ -136,12 +143,51 @@ void main() {
     expect(find.text('Oficina'), findsOneWidget);
     expect(find.text('Ejecutando'), findsOneWidget);
     expect(find.text('Pausado'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('job-status-job-1')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('job-status-job-2')),
+      findsOneWidget,
+    );
+    expect(find.text('500 / 1000 (50%)'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('job-progress-job-1')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('job-progress-job-2')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('job-progress-bar-job-2')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('job-progress-bar-job-1')),
+      findsNothing,
+    );
+
+    // The metadata starts collapsed so the card stays short.
+    expect(find.text('Intenso'), findsNothing);
+    expect(find.text('GeForce GTX 1050 · GPU'), findsNothing);
+    expect(find.text(Format.dateTime(paused.updatedAt)), findsNothing);
+    expect(find.text('72.5 °C'), findsNothing);
+    expect(find.text('Hallazgos'), findsNothing);
+    expect(find.text('a.hc22000'), findsNothing);
+
+    await _tap(tester, _details('job-2'));
+
     expect(find.text('Intenso'), findsOneWidget);
     expect(find.text('GeForce GTX 1050 · GPU'), findsOneWidget);
     expect(find.text(Format.dateTime(paused.updatedAt)), findsOneWidget);
-    expect(find.text('500 / 1000 (50%)'), findsOneWidget);
     expect(find.text('72.5 °C'), findsOneWidget);
     expect(find.text('Hallazgos'), findsOneWidget);
+    expect(find.text('a.hc22000'), findsOneWidget);
+
+    await _tap(tester, _details('job-1'));
+
     expect(find.text('a.hc22000'), findsNWidgets(2));
 
     final activeCard = tester.widget<Container>(
@@ -248,10 +294,12 @@ void main() {
     await tester.pumpWidget(_host(cubit));
     await tester.pumpAndSettle();
 
+    expect(_iconButton(tester, 'job-delete-job-2').icon, Icons.delete_outline);
+
     await _tap(tester, find.byKey(const ValueKey<String>('job-delete-job-2')));
 
     expect(service.deleteCalls, 0);
-    expect(_button(tester, 'job-delete-job-2').label, 'Confirmar');
+    expect(_iconButton(tester, 'job-delete-job-2').icon, Icons.check);
     expect(find.text('Tocá otra vez para confirmar.'), findsOneWidget);
 
     await _tap(tester, find.byKey(const ValueKey<String>('job-delete-job-2')));
@@ -276,12 +324,12 @@ void main() {
     await tester.pumpAndSettle();
 
     await _tap(tester, find.byKey(const ValueKey<String>('job-delete-job-1')));
-    expect(_button(tester, 'job-delete-job-1').label, 'Confirmar');
+    expect(_iconButton(tester, 'job-delete-job-1').icon, Icons.check);
 
     await _tap(tester, find.byKey(const ValueKey<String>('job-delete-job-2')));
 
-    expect(_button(tester, 'job-delete-job-1').label, 'Eliminar');
-    expect(_button(tester, 'job-delete-job-2').label, 'Confirmar');
+    expect(_iconButton(tester, 'job-delete-job-1').icon, Icons.delete_outline);
+    expect(_iconButton(tester, 'job-delete-job-2').icon, Icons.check);
     expect(service.deleteCalls, 0);
   });
 
@@ -300,13 +348,16 @@ void main() {
     await tester.pumpAndSettle();
 
     await _tap(tester, find.byKey(const ValueKey<String>('job-delete-job-2')));
-    expect(_button(tester, 'job-delete-job-2').label, 'Confirmar');
+    expect(_iconButton(tester, 'job-delete-job-2').icon, Icons.check);
 
     service.jobsOutput = const HashcatJobsSuccess(<HashcatJob>[]);
     await cubit.refreshJobs();
     await tester.pumpAndSettle();
 
-    expect(find.text('Confirmar'), findsNothing);
+    expect(
+      find.byKey(const ValueKey<String>('jobs-confirm-hint')),
+      findsNothing,
+    );
     expect(find.byKey(const ValueKey<String>('jobs-empty')), findsOneWidget);
   });
 
@@ -345,6 +396,11 @@ void main() {
     await tester.pumpWidget(_host(cubit));
     await tester.pumpAndSettle();
     expect(service.loadCalls, 1);
+
+    final refresh = tester.widget<DdIconButton>(
+      find.byKey(const ValueKey<String>('jobs-refresh')),
+    );
+    expect(refresh.icon, Icons.refresh);
 
     await _tap(tester, find.byKey(const ValueKey<String>('jobs-refresh')));
 
@@ -420,6 +476,16 @@ void main() {
     expect(find.text('Sin objetivo'), findsOneWidget);
     expect(find.text('Sin progreso guardado'), findsOneWidget);
     expect(find.text('5 procesados'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('job-progress-bar-job-partial')),
+      findsNothing,
+    );
+    expect(find.text('CPU'), findsNothing);
+    expect(find.text('capture.hc22000'), findsNothing);
+
+    await _tap(tester, _details('job-empty'));
+    await _tap(tester, _details('job-partial'));
+
     expect(find.text('CPU'), findsOneWidget);
     expect(find.text('capture.hc22000'), findsOneWidget);
     expect(find.text('Archivo'), findsOneWidget);

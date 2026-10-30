@@ -35,15 +35,41 @@ listas táctiles, y los números con steppers.
 
 ## Vistas del panel
 
-`HashcatPanel` tiene tres vistas conmutables desde la cabecera (`_PanelView`):
-**Asistente**, **Hashes** y **Jobs**. La vista es estado local del componente;
-cambiar de vista no reinicia el asistente ni pierde el borrador.
+`HashcatPanel` tiene tres vistas conmutables desde el **appbar** del shell
+(`HashcatPanelView` en `HashcatState`): **Asistente**, **Hashes** y **Jobs**.
+Cambiar de vista no reinicia el asistente ni pierde el borrador.
 
-| Vista | Contenido | Acciones |
+El appbar compacto de Hashcat concentra el contexto para no gastar la LCD. No
+hay una segunda barra de navegación ni `WizardHeader`: el panel deja todo el
+alto al contenido.
+
+- Red (`targetLabel`) como título; `N hashes`, estado, porcentaje activo y
+  temperatura en el subtítulo.
+- Chevrones **Paso anterior** / **Paso siguiente** a los lados del título,
+  visibles solo en la vista Asistente y sin job activo. En el paso Revisar el
+  avance lo decide el propio paso.
+- `DdSpeedDial` contextual al final de la fila con: **Asistente**, **Hashes
+  capturados**, **Jobs guardados**, **Reconectar/Volver a modo gestionado**
+  (solo si el cubit de handshake está vivo; seleccionado en modo monitor) y
+  **Apagar**. El disparador se transforma en `X` al abrirse, con iconos de
+  40 px en modo compacto.
+- Sin barra horizontal de progreso ni texto `Paso n/7` en el appbar: el avance
+  del job se lee en el subtítulo (`activeProgressLabel`) y en la vista de
+  ejecución.
+
+El cuerpo deja solo lo esencial; los bloques grandes son colapsables:
+
+| Vista | Contenido | Colapsable |
 |---|---|---|
-| Asistente (`wizard`) | Los siete pasos o la vista de ejecución | Navegar, iniciar, pausar/reanudar/detener |
-| Hashes (`hashes`) | `HashesView`: catálogo derivado de capturas e intentos | Actualizar, revelar/ocultar contraseña |
-| Jobs (`jobs`) | `JobsView`: historial persistido de la caja `hashcat_jobs` | Reanudar, eliminar |
+| Asistente (`wizard`) | Los siete pasos o `RunView` | Detalles de ejecución y consola |
+| Hashes (`hashes`) | `HashesView`: catálogo derivado de capturas e intentos | Detalles de la captura e intentos |
+| Jobs (`jobs`) | `JobsView`: historial persistido de la caja `hashcat_jobs` | Detalles del job |
+
+| Vista | Acciones |
+|---|---|
+| Asistente | Navegar, iniciar, pausar/reanudar/detener |
+| Hashes | Actualizar, revelar/ocultar contraseña |
+| Jobs | Reanudar, ver resultados, eliminar |
 
 ## Flujo de usuario (asistente)
 
@@ -199,9 +225,9 @@ flowchart TD
 ```
 
 - El **componente** solo pinta el paso y reenvía acciones al cubit; si no
-  recibe un cubit, lo resuelve desde `IoCManager`. La cabecera conmuta entre
-  Asistente, Hashes y Jobs; `HashesView` y `JobsView` reciben el `HashcatState`
-  y el cubit.
+  recibe un cubit, lo resuelve desde `IoCManager`. El appbar del shell conmuta
+  entre Asistente, Hashes y Jobs con el `DdSpeedDial`; `HashesView` y `JobsView`
+  reciben el `HashcatState` y el cubit.
 - `HashcatHashCatalog.build` es una proyección **pura** sobre
   `List<HashcatHashSource>` y `List<HashcatJob>`: no lee disco, no persiste y no
   altera el estado. `HashcatState.hashCatalog` la recalcula con el job en

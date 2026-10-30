@@ -18,6 +18,7 @@ import 'package:dry_devil/modules/hashcat/entities/hashcat_job.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_job_status.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_launch_data.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_live_status.dart';
+import 'package:dry_devil/modules/hashcat/entities/hashcat_panel_view.dart';
 import 'package:dry_devil/modules/hashcat/repositories/hashcat/query/hashcat_queries.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_wizard_step.dart';
 import 'package:dry_devil/modules/hashcat/services/hashcat/i_hashcat_service.dart';
@@ -47,7 +48,7 @@ import 'package:dry_devil/modules/hashcat/services/hashcat/input_output/write_ss
 typedef HashcatCubitFactory = HashcatCubit Function(HashcatLaunchData? seed);
 
 /// Acción que puede reintentarse con [HashcatCubit.retry].
-enum _HashcatFailure { load, start, resume, refresh, hashes }
+enum _HashcatFailure { load, start, resume, refresh, hashes, devices }
 
 /// Coordina el asistente táctil, el borrador del job y su ejecución.
 ///
@@ -178,8 +179,60 @@ final class HashcatCubit extends Cubit<HashcatState> {
     if (error != null) _lastFailure = _HashcatFailure.load;
   }
 
+  /// Vuelve a detectar dispositivos sin reiniciar el asistente.
+  ///
+  /// Conserva `phase`, `step`, `job` y `draftConfig`: solo toca la lista de
+  /// dispositivos y su estado de carga/error. Si el dispositivo elegido sigue
+  /// presente (mismo backend e índice) se mantiene la selección; si no, se
+  /// selecciona el primero.
+  Future<void> refreshDevices() async {
+    if (isClosed) return;
+    final previous = state.selectedDevice;
+    _emit(state.copyWith(devicesLoading: true, devicesError: null));
+
+    final output = await _service.detectDevices(
+      const DetectHashcatDevicesInput(),
+    );
+    if (isClosed) return;
+
+    switch (output) {
+      case HashcatDevicesSuccess(:final devices):
+        var selectedIndex = 0;
+        if (previous != null) {
+          for (var index = 0; index < devices.length; index++) {
+            final device = devices[index];
+            if (device.backendName == previous.backendName &&
+                device.deviceId == previous.deviceId) {
+              selectedIndex = index;
+              break;
+            }
+          }
+        }
+        _lastFailure = null;
+        _emit(
+          state.copyWith(
+            devices: devices,
+            selectedDeviceIndex: selectedIndex,
+            devicesLoading: false,
+            devicesError: null,
+          ),
+        );
+      case HashcatDevicesFailed(:final error):
+        _lastFailure = _HashcatFailure.devices;
+        _emit(state.copyWith(devicesLoading: false, devicesError: error));
+    }
+  }
+
   void goToStep(HashcatWizardStep step) {
     _emit(state.copyWith(step: step, notice: null));
+  }
+
+  /// Cambia la vista de primer nivel sin tocar el asistente ni el job.
+  ///
+  /// Si la vista ya está activa no emite: evita rebuilds inútiles en la Pi.
+  void setView(HashcatPanelView view) {
+    if (state.view == view) return;
+    _emit(state.copyWith(view: view, notice: null));
   }
 
   /// Avanza al siguiente paso. `review` es el último: solo [start] lo abandona.
@@ -783,6 +836,8 @@ final class HashcatCubit extends Cubit<HashcatState> {
         await refreshStatus();
       case _HashcatFailure.hashes:
         await refreshHashes();
+      case _HashcatFailure.devices:
+        await refreshDevices();
       case null:
         break;
     }

@@ -11,6 +11,8 @@ import 'package:dry_devil/modules/hashcat/entities/hashcat_device.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_effort_profile.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_hash_source.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_job.dart';
+import 'package:dry_devil/modules/hashcat/entities/hashcat_job_status.dart';
+import 'package:dry_devil/modules/hashcat/entities/hashcat_panel_view.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_rule.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_run_config.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_wordlist.dart';
@@ -32,6 +34,7 @@ const Object _unset = Object();
 /// seleccionado (progreso, temperatura, consola y hallazgos).
 final class HashcatState extends Equatable {
   const HashcatState({
+    required this.view,
     required this.step,
     required this.phase,
     required this.hashSources,
@@ -77,7 +80,8 @@ final class HashcatState extends Equatable {
   });
 
   const HashcatState.initial()
-    : step = HashcatWizardStep.hashSource,
+    : view = HashcatPanelView.wizard,
+      step = HashcatWizardStep.hashSource,
       phase = HashcatPhase.idle,
       hashSources = const [],
       selectedHashIndex = 0,
@@ -132,6 +136,8 @@ final class HashcatState extends Equatable {
   /// recursos y resuelve las rutas reales al iniciar el job.
   static const String rulesPreviewDirectory = '<resources>/rules';
 
+  /// Vista de primer nivel que muestra el panel (asistente, hashes o jobs).
+  final HashcatPanelView view;
   final HashcatWizardStep step;
   final HashcatPhase phase;
   final List<HashcatHashSource> hashSources;
@@ -218,6 +224,59 @@ final class HashcatState extends Equatable {
 
   bool get isTerminal =>
       phase == HashcatPhase.finished || phase == HashcatPhase.failed;
+
+  /// Etiqueta de estado para la cabecera del panel.
+  ///
+  /// [HashcatPhase.finished] delega en el estado persistido del job para
+  /// distinguir completado, agotado o detenido.
+  String get phaseLabel {
+    return switch (phase) {
+      HashcatPhase.idle => 'En espera',
+      HashcatPhase.loading => 'Cargando',
+      HashcatPhase.starting => 'Iniciando',
+      HashcatPhase.running => 'Ejecutando',
+      HashcatPhase.paused => 'Pausado',
+      HashcatPhase.failed => 'Falló',
+      HashcatPhase.finished => switch (job?.status) {
+        HashcatJobStatus.completed || null => 'Completado',
+        HashcatJobStatus.exhausted => 'Agotado',
+        HashcatJobStatus.stopped => 'Detenido',
+        HashcatJobStatus.failed => 'Falló',
+        HashcatJobStatus.paused || HashcatJobStatus.pausedThermal => 'Pausado',
+        HashcatJobStatus.queued => 'En cola',
+        HashcatJobStatus.running => 'Ejecutando',
+      },
+    };
+  }
+
+  /// Objetivo visible: SSID de la captura, su etiqueta o el nombre del módulo.
+  String get targetLabel {
+    final hash = selectedHash;
+    final ssid = hash?.ssid?.trim();
+    if (ssid != null && ssid.isNotEmpty) return ssid;
+    final label = hash?.label.trim();
+    if (label != null && label.isNotEmpty) return label;
+    return 'Hashcat';
+  }
+
+  /// Cantidad de hashes de la captura seleccionada, o vacío si no hay.
+  String get hashesLabel {
+    final hash = selectedHash;
+    return hash == null ? '' : '${hash.hashCount} hashes';
+  }
+
+  /// Temperatura redondeada para la cabecera, o `null` si aún no se leyó.
+  String? get temperatureLabel {
+    final temperature = temperatureC;
+    return temperature == null ? null : '${temperature.round()} °C';
+  }
+
+  /// Porcentaje del progreso cuando hay un job en curso o terminado.
+  String get activeProgressLabel {
+    if (job == null) return '';
+    if (progressTotal <= 0 && progressDone <= 0) return '';
+    return '${(progressFraction * 100).round()}%';
+  }
 
   /// Progreso acotado a `0..1`; cae al del job si aún no hay snapshot.
   double get progressFraction {
@@ -315,6 +374,7 @@ final class HashcatState extends Equatable {
   }
 
   HashcatState copyWith({
+    HashcatPanelView? view,
     HashcatWizardStep? step,
     HashcatPhase? phase,
     List<HashcatHashSource>? hashSources,
@@ -359,6 +419,7 @@ final class HashcatState extends Equatable {
     bool? busy,
   }) {
     return HashcatState(
+      view: view ?? this.view,
       step: step ?? this.step,
       phase: phase ?? this.phase,
       hashSources: hashSources ?? this.hashSources,
@@ -419,6 +480,7 @@ final class HashcatState extends Equatable {
 
   @override
   List<Object?> get props => [
+    view,
     step,
     phase,
     hashSources,

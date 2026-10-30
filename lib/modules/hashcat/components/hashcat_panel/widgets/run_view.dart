@@ -3,9 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:dry_devil/application/theme/app_theme.dart';
 import 'package:dry_devil/core/widgets/dd_alert.dart';
 import 'package:dry_devil/core/widgets/dd_button.dart';
+import 'package:dry_devil/core/widgets/dd_expansion_panel.dart';
 import 'package:dry_devil/core/widgets/dd_info_row.dart';
 import 'package:dry_devil/core/widgets/dd_metric_dial.dart';
-import 'package:dry_devil/core/widgets/dd_panel.dart';
 import 'package:dry_devil/core/widgets/dd_status_indicator.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
 import 'package:dry_devil/modules/hashcat/components/hashcat_panel/cubit/hashcat_cubit.dart';
@@ -29,6 +29,8 @@ final class RunView extends StatefulWidget {
 }
 
 class _RunViewState extends State<RunView> {
+  static const double _actionWidth = 152;
+
   bool _showPasswords = false;
   bool _stopArmed = false;
 
@@ -62,80 +64,115 @@ class _RunViewState extends State<RunView> {
         (state.thermalLevel == HashcatThermalLevel.critical ||
             state.pausedByThermal);
 
-    return DdPanel(
-      title: 'Ejecución',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Wrap(
-            spacing: DdSpacing.sm,
-            runSpacing: DdSpacing.xs,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              const DdText(
-                'Estado:',
-                variant: DdTextVariant.label,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Wrap(
+          spacing: DdSpacing.sm,
+          runSpacing: DdSpacing.xs,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            DdStatusIndicator(
+              key: const ValueKey<String>('run-status'),
+              color: status.color,
+              label: status.label,
+            ),
+            if (job != null)
+              DdText(
+                '${HashcatEffortProfile.fromId(job.profileId).label}'
+                ' · ${_deviceLabel(state)}',
+                key: const ValueKey<String>('run-summary'),
+                variant: DdTextVariant.caption,
                 color: AppColors.textSecondary,
               ),
-              DdStatusIndicator(
-                key: const ValueKey<String>('run-status'),
-                color: status.color,
-                label: status.label,
-              ),
-            ],
-          ),
-          const SizedBox(height: DdSpacing.xs),
-          DdInfoRow(
-            label: 'Perfil',
-            value: HashcatEffortProfile.fromId(job?.profileId).label,
-          ),
-          DdInfoRow(label: 'Dispositivo', value: _deviceLabel(state)),
-          if (state.error != null) ...[
-            const SizedBox(height: DdSpacing.sm),
-            DdAlert(message: state.error!.message),
           ],
-          if (finishedByTemperature) ...[
-            const SizedBox(height: DdSpacing.sm),
-            DdAlert(
-              key: const ValueKey<String>('run-thermal-banner'),
-              message:
-                  'El trabajo se detuvo por temperatura '
-                  '(umbral $threshold °C).',
-            ),
-          ],
+        ),
+        if (state.error != null) ...[
           const SizedBox(height: DdSpacing.sm),
-          TemperatureIndicator(
-            currentC: state.temperatureC?.round(),
-            thresholdC: threshold,
-            autoPauseEnabled: autoPause,
+          DdAlert(message: state.error!.message),
+        ],
+        if (finishedByTemperature) ...[
+          const SizedBox(height: DdSpacing.sm),
+          DdAlert(
+            key: const ValueKey<String>('run-thermal-banner'),
+            message:
+                'El trabajo se detuvo por temperatura '
+                '(umbral $threshold °C).',
+          ),
+        ],
+        const SizedBox(height: DdSpacing.sm),
+        _ProgressSection(state: state),
+        if (state.findings.isNotEmpty) ...[
+          const SizedBox(height: DdSpacing.md),
+          _findings(state.findings),
+        ],
+        const SizedBox(height: DdSpacing.md),
+        _actions(state),
+        const SizedBox(height: DdSpacing.sm),
+        DdExpansionPanel(
+          key: const ValueKey<String>('run-details'),
+          title: 'Detalles',
+          subtitle: 'Perfil · Dispositivo · Temperatura',
+          icon: Icons.tune,
+          child: _details(
+            job: job,
+            state: state,
+            threshold: threshold,
+            autoPause: autoPause,
             pausedThermal: pausedThermal,
           ),
-          const SizedBox(height: DdSpacing.md),
-          _ProgressSection(state: state),
-          if (state.findings.isNotEmpty) ...[
-            const SizedBox(height: DdSpacing.md),
-            _findings(state.findings),
-          ],
-          const SizedBox(height: DdSpacing.md),
-          _actions(state),
-          const SizedBox(height: DdSpacing.sm),
-          const DdText(
-            'El progreso se guarda automáticamente.',
-            key: ValueKey<String>('run-saved-note'),
-            variant: DdTextVariant.caption,
-            color: AppColors.textSecondary,
-          ),
-          DdInfoRow(
-            label: 'Restore',
-            value: _restoreAvailable(job) ? 'Disponible' : 'No disponible',
-          ),
-          const SizedBox(height: DdSpacing.md),
-          HashcatConsole(
+        ),
+        const SizedBox(height: DdSpacing.sm),
+        DdExpansionPanel(
+          key: const ValueKey<String>('run-console'),
+          title: 'Consola',
+          subtitle: '${state.consoleLines.length} líneas',
+          icon: Icons.terminal,
+          child: HashcatConsole(
             lines: state.consoleLines,
             truncated: state.consoleTruncated,
           ),
-        ],
-      ),
+        ),
+      ],
+    );
+  }
+
+  Widget _details({
+    required HashcatJob? job,
+    required HashcatState state,
+    required int threshold,
+    required bool autoPause,
+    required bool pausedThermal,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        DdInfoRow(
+          label: 'Perfil',
+          value: HashcatEffortProfile.fromId(job?.profileId).label,
+        ),
+        DdInfoRow(label: 'Dispositivo', value: _deviceLabel(state)),
+        DdInfoRow(
+          label: 'Restore',
+          value: _restoreAvailable(job) ? 'Disponible' : 'No disponible',
+        ),
+        const SizedBox(height: DdSpacing.xs),
+        const DdText(
+          'El progreso se guarda automáticamente.',
+          key: ValueKey<String>('run-saved-note'),
+          variant: DdTextVariant.caption,
+          color: AppColors.textSecondary,
+        ),
+        const SizedBox(height: DdSpacing.sm),
+        TemperatureIndicator(
+          currentC: state.temperatureC?.round(),
+          thresholdC: threshold,
+          autoPauseEnabled: autoPause,
+          pausedThermal: pausedThermal,
+        ),
+      ],
     );
   }
 
@@ -173,70 +210,96 @@ class _RunViewState extends State<RunView> {
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        if (running)
-          DdButton(
-            key: const ValueKey<String>('run-pause'),
-            label: 'Pausar',
-            icon: Icons.pause,
-            onPressed: _cubit.pause,
-          ),
-        if (paused)
-          DdButton(
-            key: const ValueKey<String>('run-resume'),
-            label: 'Reanudar',
-            icon: Icons.play_arrow,
-            selected: true,
-            onPressed: _cubit.resume,
-          ),
-        if (running || paused) ...[
-          const SizedBox(height: DdSpacing.sm),
-          DdButton(
-            key: const ValueKey<String>('run-stop'),
-            label: _stopArmed ? 'Confirmar detener' : 'Detener',
-            icon: Icons.stop,
-            danger: true,
-            onPressed: _stopArmed
-                ? () {
-                    setState(() => _stopArmed = false);
-                    _cubit.stop();
-                  }
-                : () => setState(() => _stopArmed = true),
-          ),
-          if (_stopArmed)
-            const DdText(
+        Wrap(
+          spacing: DdSpacing.sm,
+          runSpacing: DdSpacing.sm,
+          children: [
+            if (running)
+              _actionButton(
+                key: 'run-pause',
+                label: 'Pausar',
+                icon: Icons.pause,
+                onPressed: _cubit.pause,
+              ),
+            if (paused)
+              _actionButton(
+                key: 'run-resume',
+                label: 'Reanudar',
+                icon: Icons.play_arrow,
+                selected: true,
+                onPressed: _cubit.resume,
+              ),
+            if (running || paused)
+              _actionButton(
+                key: 'run-stop',
+                label: _stopArmed ? 'Confirmar detener' : 'Detener',
+                icon: Icons.stop,
+                danger: true,
+                onPressed: _stopArmed
+                    ? () {
+                        setState(() => _stopArmed = false);
+                        _cubit.stop();
+                      }
+                    : () => setState(() => _stopArmed = true),
+              ),
+            if (state.phase == HashcatPhase.failed)
+              _actionButton(
+                key: 'run-retry',
+                label: 'Reintentar',
+                icon: Icons.refresh,
+                onPressed: _cubit.retry,
+              ),
+            if (terminal) ...[
+              _actionButton(
+                key: 'run-back',
+                label: 'Volver',
+                icon: Icons.arrow_back,
+                onPressed: _cubit.load,
+              ),
+              _actionButton(
+                key: 'run-new',
+                label: 'Nuevo trabajo',
+                icon: Icons.add,
+                onPressed: _cubit.load,
+              ),
+            ],
+          ],
+        ),
+        if (_stopArmed)
+          const Padding(
+            padding: EdgeInsets.only(top: DdSpacing.xs),
+            child: DdText(
               'Tocá otra vez para confirmar.',
               key: ValueKey<String>('run-stop-hint'),
               variant: DdTextVariant.caption,
               color: AppColors.warning,
             ),
-        ],
-        if (state.phase == HashcatPhase.failed) ...[
-          const SizedBox(height: DdSpacing.sm),
-          DdButton(
-            key: const ValueKey<String>('run-retry'),
-            label: 'Reintentar',
-            icon: Icons.refresh,
-            onPressed: _cubit.retry,
           ),
-        ],
-        if (terminal) ...[
-          const SizedBox(height: DdSpacing.sm),
-          DdButton(
-            key: const ValueKey<String>('run-back'),
-            label: 'Volver',
-            icon: Icons.arrow_back,
-            onPressed: _cubit.load,
-          ),
-          const SizedBox(height: DdSpacing.sm),
-          DdButton(
-            key: const ValueKey<String>('run-new'),
-            label: 'Nuevo trabajo',
-            icon: Icons.add,
-            onPressed: _cubit.load,
-          ),
-        ],
       ],
+    );
+  }
+
+  Widget _actionButton({
+    required String key,
+    required String label,
+    required IconData icon,
+    required VoidCallback onPressed,
+    bool selected = false,
+    bool danger = false,
+  }) {
+    return SizedBox(
+      width: _actionWidth,
+      child: DdButton(
+        key: ValueKey<String>(key),
+        label: label,
+        icon: icon,
+        dense: true,
+        selected: selected,
+        danger: danger,
+        onPressed: onPressed,
+      ),
     );
   }
 

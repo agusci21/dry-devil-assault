@@ -12,9 +12,17 @@ import 'package:dry_devil/modules/handshake/entities/wireless_interface.dart';
 import 'package:dry_devil/modules/handshake/services/handshake/input_output/finish_capture/finish_capture_output.dart';
 import 'package:dry_devil/modules/handshake/services/handshake/input_output/start_capture/start_capture_output.dart';
 import 'package:dry_devil/modules/handshake/services/parser/handshake_parser.dart';
+import 'package:dry_devil/core/widgets/dd_icon_button.dart';
 import 'package:dry_devil/modules/hashcat/components/hashcat_panel/cubit/hashcat_cubit.dart';
+import 'package:dry_devil/modules/hashcat/components/hashcat_panel/cubit/hashcat_state.dart';
 import 'package:dry_devil/modules/hashcat/components/hashcat_panel/hashcat_panel.dart';
+import 'package:dry_devil/modules/hashcat/components/hashcat_panel/widgets/hashes_view.dart';
+import 'package:dry_devil/modules/hashcat/components/hashcat_panel/widgets/jobs_view.dart';
+import 'package:dry_devil/modules/hashcat/domain/hashcat_thermal_policy.dart';
+import 'package:dry_devil/modules/hashcat/entities/hashcat_job_status.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_launch_data.dart';
+import 'package:dry_devil/modules/hashcat/entities/hashcat_panel_view.dart';
+import 'package:dry_devil/modules/hashcat/entities/hashcat_wizard_step.dart';
 import 'package:dry_devil/modules/shell/components/app_shell/app_shell.dart';
 import 'package:dry_devil/modules/shell/components/app_shell/cubit/app_shell_cubit.dart';
 import 'package:dry_devil/modules/shell/components/coming_soon/coming_soon.dart';
@@ -28,7 +36,7 @@ import '../handshake/handshake_test_helpers.dart'
         FakeProcessHandle,
         captureSessionFrom,
         targetAccessPoint;
-import '../hashcat/hashcat_test_helpers.dart' show buildHashcatCubit;
+import '../hashcat/hashcat_test_helpers.dart' show buildHashcatCubit, buildJob;
 
 const _conversion = FinishHandshakeCaptureSuccess(
   HandshakeConversion(
@@ -143,19 +151,28 @@ void main() {
     expect(seed.captureAt, handshakeCubit.state.finishedAt);
     expect(seed.captureAt, isNotNull);
     expect(find.byType(HashcatPanel), findsOneWidget);
-    expect(find.text('Objetivo: MiRed'), findsOneWidget);
-    expect(find.text('2 hashes · 1 red'), findsOneWidget);
-    expect(find.text('/tmp/capture.hc22000'), findsOneWidget);
     expect(find.text('MiRed'), findsWidgets);
-    final panel = tester.widget<HashcatPanel>(find.byType(HashcatPanel));
-    expect(
-      panel.monitorMode,
-      handshakeCubit.state.interfaceMode == WirelessInterfaceMode.monitor,
-    );
-    expect(panel.onReconnect, isNotNull);
-    expect(find.text('Reconectar WiFi'), findsOneWidget);
+    expect(find.text('Paso 1/7 · Hash · 2 hashes'), findsOneWidget);
+    expect(find.byKey(const ValueKey('hashcat-step-previous')), findsOneWidget);
+    expect(find.byKey(const ValueKey('hashcat-step-next')), findsOneWidget);
+    expect(find.byIcon(Icons.apps), findsOneWidget);
+    expect(find.byIcon(Icons.power_settings_new), findsNothing);
 
-    await tester.tap(find.text('Reconectar WiFi'));
+    // The reconnect shortcut lives in the contextual speed dial.
+    // ignore: invalid_use_of_protected_member
+    handshakeCubit.emit(
+      handshakeCubit.state.copyWith(
+        interfaceMode: WirelessInterfaceMode.monitor,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.apps));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.portable_wifi_off), findsOneWidget);
+    expect(find.text('Volver a modo gestionado'), findsOneWidget);
+
+    await tester.tap(find.text('Volver a modo gestionado'));
     await tester.pumpAndSettle();
 
     expect(service.restoreCalls, 1);
@@ -165,7 +182,120 @@ void main() {
     );
     final restored = tester.widget<HashcatPanel>(find.byType(HashcatPanel));
     expect(restored.message, handshakeCubit.state.managementMessage);
+    await tester.tap(find.byIcon(Icons.apps));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.wifi), findsOneWidget);
     expect(find.text('Reconectar WiFi'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('appbar shows the active job and switches the three views', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(1024, 768));
+    final factory = makeFactory();
+    registerIoc(factory: factory);
+    final shellCubit = AppShellCubit(appLifecycle: FakeAppLifecycle())
+      ..select(FeatureOption.hashcat)
+      ..togglePanel();
+
+    await tester.pumpWidget(shell(shellCubit));
+    await tester.pumpAndSettle();
+
+    final cubit = factory.cubits.single;
+    final job = buildJob(
+      id: 'job-live',
+      status: HashcatJobStatus.running,
+      progressDone: 50,
+      progressTotal: 100,
+    );
+    // ignore: invalid_use_of_protected_member
+    cubit.emit(
+      cubit.state.copyWith(
+        phase: HashcatPhase.running,
+        job: job,
+        progressDone: 50,
+        progressTotal: 100,
+        temperatureC: 68.0,
+        thermalLevel: HashcatThermalLevel.normal,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Ejecutando'), findsWidgets);
+    expect(find.textContaining('50%'), findsWidgets);
+    expect(find.textContaining('68 °C'), findsWidgets);
+    expect(find.byIcon(Icons.apps), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.apps));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hashes capturados'));
+    await tester.pumpAndSettle();
+    expect(find.byType(HashesView), findsOneWidget);
+    expect(cubit.state.view, HashcatPanelView.hashes);
+
+    await tester.tap(find.byIcon(Icons.apps));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Jobs guardados'));
+    await tester.pumpAndSettle();
+    expect(find.byType(JobsView), findsOneWidget);
+    expect(cubit.state.view, HashcatPanelView.jobs);
+
+    await tester.tap(find.byIcon(Icons.apps));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Asistente'));
+    await tester.pumpAndSettle();
+    expect(cubit.state.view, HashcatPanelView.wizard);
+    expect(find.byType(HashesView), findsNothing);
+    expect(find.byType(JobsView), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('step chevrons live in the appbar and follow the wizard', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(480, 320));
+    final factory = makeFactory();
+    registerIoc(factory: factory);
+    final shellCubit = AppShellCubit(appLifecycle: FakeAppLifecycle())
+      ..select(FeatureOption.hashcat)
+      ..togglePanel();
+
+    await tester.pumpWidget(shell(shellCubit));
+    await tester.pumpAndSettle();
+
+    final cubit = factory.cubits.single;
+    final previous = tester.widget<DdIconButton>(
+      find.byKey(const ValueKey<String>('hashcat-step-previous')),
+    );
+    expect(previous.onPressed, isNull);
+    expect(previous.size, 40);
+
+    await tester.tap(find.byKey(const ValueKey<String>('hashcat-step-next')));
+    await tester.pumpAndSettle();
+    expect(cubit.state.step, HashcatWizardStep.profile);
+    expect(find.textContaining('Paso 2/7 · Perfil'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('hashcat-step-previous')),
+    );
+    await tester.pumpAndSettle();
+    expect(cubit.state.step, HashcatWizardStep.hashSource);
+    expect(find.textContaining('Paso 1/7 · Hash'), findsOneWidget);
+
+    cubit.goToStep(HashcatWizardStep.review);
+    await tester.pumpAndSettle();
+    final next = tester.widget<DdIconButton>(
+      find.byKey(const ValueKey<String>('hashcat-step-next')),
+    );
+    expect(next.onPressed, isNull);
+
+    cubit.setView(HashcatPanelView.hashes);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey<String>('hashcat-step-next')),
+      findsNothing,
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -313,7 +443,7 @@ void main() {
     expect(seed!.targetLabel, 'MiRed');
     expect(seed.hashPath, '/tmp/capture.hc22000');
     expect(factory.cubits[1].isClosed, isFalse);
-    expect(find.text('Objetivo: MiRed'), findsOneWidget);
+    expect(find.text('MiRed'), findsWidgets);
 
     shellCubit.select(FeatureOption.vulnerabilityScan);
     await tester.pumpAndSettle();

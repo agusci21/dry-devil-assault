@@ -10,6 +10,7 @@ import 'package:dry_devil/modules/hashcat/entities/hashcat_effort_profile.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_hash_source.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_job.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_job_status.dart';
+import 'package:dry_devil/modules/hashcat/entities/hashcat_panel_view.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_wordlist.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_wizard_step.dart';
 
@@ -77,6 +78,7 @@ void main() {
     const state = HashcatState.initial();
 
     expect(state.step, HashcatWizardStep.hashSource);
+    expect(state.view, HashcatPanelView.wizard);
     expect(state.phase, HashcatPhase.idle);
     expect(state.profile, HashcatEffortProfile.balanced);
     expect(state.selectedRuleIds, HashcatEffortProfile.balanced.ruleIds);
@@ -121,6 +123,7 @@ void main() {
   test('copyWith updates every field and clears nullable ones', () {
     final job = buildJob(status: HashcatJobStatus.running);
     final state = const HashcatState.initial().copyWith(
+      view: HashcatPanelView.jobs,
       step: HashcatWizardStep.review,
       phase: HashcatPhase.running,
       hashSources: const [_source],
@@ -166,6 +169,7 @@ void main() {
     );
 
     expect(state.step, HashcatWizardStep.review);
+    expect(state.view, HashcatPanelView.jobs);
     expect(state.phase, HashcatPhase.running);
     expect(state.hashSources.single, _source);
     expect(state.devicesError, const NotFound('no_devices'));
@@ -499,5 +503,125 @@ void main() {
     expect(ids, hasLength(3));
     expect(ids.toSet(), hasLength(3));
     expect(catalog.totalAttempts, 3);
+  });
+
+  group('panel chrome labels', () {
+    test('copyWith keeps the view when omitted and accepts a new one', () {
+      final untouched = const HashcatState.initial().copyWith(
+        step: HashcatWizardStep.review,
+      );
+      expect(untouched.view, HashcatPanelView.wizard);
+
+      final changed = const HashcatState.initial().copyWith(
+        view: HashcatPanelView.hashes,
+      );
+      expect(changed.view, HashcatPanelView.hashes);
+      expect(changed.step, HashcatWizardStep.hashSource);
+    });
+
+    test('phaseLabel maps every phase', () {
+      const initial = HashcatState.initial();
+      expect(initial.phaseLabel, 'En espera');
+      expect(
+        initial.copyWith(phase: HashcatPhase.loading).phaseLabel,
+        'Cargando',
+      );
+      expect(
+        initial.copyWith(phase: HashcatPhase.starting).phaseLabel,
+        'Iniciando',
+      );
+      expect(
+        initial.copyWith(phase: HashcatPhase.running).phaseLabel,
+        'Ejecutando',
+      );
+      expect(
+        initial.copyWith(phase: HashcatPhase.paused).phaseLabel,
+        'Pausado',
+      );
+      expect(initial.copyWith(phase: HashcatPhase.failed).phaseLabel, 'Falló');
+    });
+
+    test('phaseLabel for a finished phase follows the job status', () {
+      String labelFor(HashcatJobStatus? status) {
+        final job = status == null ? null : buildJob(status: status);
+        return const HashcatState.initial()
+            .copyWith(phase: HashcatPhase.finished, job: job)
+            .phaseLabel;
+      }
+
+      expect(labelFor(null), 'Completado');
+      expect(labelFor(HashcatJobStatus.completed), 'Completado');
+      expect(labelFor(HashcatJobStatus.exhausted), 'Agotado');
+      expect(labelFor(HashcatJobStatus.stopped), 'Detenido');
+      expect(labelFor(HashcatJobStatus.failed), 'Falló');
+      expect(labelFor(HashcatJobStatus.paused), 'Pausado');
+      expect(labelFor(HashcatJobStatus.pausedThermal), 'Pausado');
+      expect(labelFor(HashcatJobStatus.queued), 'En cola');
+      expect(labelFor(HashcatJobStatus.running), 'Ejecutando');
+    });
+
+    test('targetLabel prefers SSID, then label, then the module name', () {
+      expect(_ready().targetLabel, 'Casa');
+      expect(const HashcatState.initial().targetLabel, 'Hashcat');
+
+      final withoutSsid = _ready().copyWith(
+        hashSources: const [
+          HashcatHashSource(
+            id: 'handshake-3',
+            label: 'Vecina',
+            subtitle: '4 hashes',
+            hashPath: '/hashes/v.hc22000',
+            hashCount: 4,
+            ssid: null,
+            networks: [],
+          ),
+        ],
+      );
+      expect(withoutSsid.targetLabel, 'Vecina');
+    });
+
+    test('hashesLabel reports the capture hash count', () {
+      expect(_ready().hashesLabel, '3 hashes');
+      expect(const HashcatState.initial().hashesLabel, '');
+    });
+
+    test('temperatureLabel rounds and hides a missing reading', () {
+      expect(const HashcatState.initial().temperatureLabel, isNull);
+      expect(
+        const HashcatState.initial()
+            .copyWith(temperatureC: 72.5)
+            .temperatureLabel,
+        '73 °C',
+      );
+      expect(
+        const HashcatState.initial()
+            .copyWith(temperatureC: 72.4)
+            .temperatureLabel,
+        '72 °C',
+      );
+    });
+
+    test('activeProgressLabel only shows a percentage with a job', () {
+      expect(const HashcatState.initial().activeProgressLabel, '');
+
+      final job = buildJob(status: HashcatJobStatus.running);
+      expect(
+        const HashcatState.initial()
+            .copyWith(job: job, progressDone: 1, progressTotal: 4)
+            .activeProgressLabel,
+        '25%',
+      );
+      expect(
+        const HashcatState.initial()
+            .copyWith(job: job, progressDone: 1, progressTotal: 4)
+            .copyWith(phase: HashcatPhase.failed)
+            .activeProgressLabel,
+        '25%',
+      );
+      expect(
+        const HashcatState.initial().copyWith(job: job).activeProgressLabel,
+        '',
+      );
+    });
   });
 }

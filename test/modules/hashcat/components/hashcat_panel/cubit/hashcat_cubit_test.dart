@@ -16,6 +16,7 @@ import 'package:dry_devil/modules/hashcat/entities/hashcat_effort_profile.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_job.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_job_status.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_launch_data.dart';
+import 'package:dry_devil/modules/hashcat/entities/hashcat_panel_view.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_wordlist.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_wordlist_catalog.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_wizard_step.dart';
@@ -467,6 +468,46 @@ void main() {
         await cubit.close();
       },
     );
+  });
+
+  group('panel view', () {
+    test(
+      'setView switches the view and keeps the wizard and job intact',
+      () async {
+        final service = FakeHashcatService();
+        final timers = FakeHashcatTimerFactory();
+        final cubit = await _startRunning(service, timers);
+        final step = cubit.state.step;
+        final job = cubit.state.job;
+        final hash = cubit.state.selectedHash;
+
+        expect(cubit.state.view, HashcatPanelView.wizard);
+        cubit.setView(HashcatPanelView.jobs);
+
+        expect(cubit.state.view, HashcatPanelView.jobs);
+        expect(cubit.state.step, step);
+        expect(cubit.state.job, job);
+        expect(cubit.state.selectedHash, hash);
+        expect(cubit.state.notice, isNull);
+        await cubit.close();
+      },
+    );
+
+    test('setView on the active view does not emit', () async {
+      final cubit = _buildCubit(service: FakeHashcatService());
+      final initial = cubit.state;
+
+      cubit.setView(HashcatPanelView.wizard);
+      expect(identical(cubit.state, initial), isTrue);
+
+      cubit.setView(HashcatPanelView.hashes);
+      final hashes = cubit.state;
+      expect(hashes.view, HashcatPanelView.hashes);
+
+      cubit.setView(HashcatPanelView.hashes);
+      expect(identical(cubit.state, hashes), isTrue);
+      await cubit.close();
+    });
   });
 
   group('draft selection', () {
@@ -1925,6 +1966,115 @@ void main() {
       await pending;
 
       expect(cubit.state.jobsLoading, isTrue);
+    });
+  });
+
+  group('refreshDevices', () {
+    const gpu = HashcatDevice(
+      backendName: 'OpenCL',
+      deviceId: 2,
+      type: HashcatDeviceType.gpu,
+      name: 'GeForce GTX',
+      vendor: 'NVIDIA',
+      memoryMb: 4096,
+    );
+
+    test('keeps step, job, selected hash and device by backend + id', () async {
+      final service = _readyService()
+        ..jobsOutput = HashcatJobsSuccess([
+          buildJob(id: 'history', status: HashcatJobStatus.completed),
+        ])
+        ..devicesOutput = const HashcatDevicesSuccess([defaultDevice, gpu]);
+      final cubit = _buildCubit(service: service);
+      await cubit.load();
+      await cubit.refreshJobs();
+      cubit.selectJob('history');
+      cubit.selectDevice(1);
+      cubit.goToStep(HashcatWizardStep.device);
+      final phaseBefore = cubit.state.phase;
+      final hashIdBefore = cubit.state.selectedHash!.id;
+
+      service.devicesOutput = const HashcatDevicesSuccess([gpu, defaultDevice]);
+      await cubit.refreshDevices();
+
+      expect(cubit.state.step, HashcatWizardStep.device);
+      expect(cubit.state.phase, phaseBefore);
+      expect(cubit.state.job!.id, 'history');
+      expect(cubit.state.selectedHash!.id, hashIdBefore);
+      expect(cubit.state.selectedDevice, gpu);
+      expect(cubit.state.selectedDeviceIndex, 0);
+      expect(cubit.state.devices, [gpu, defaultDevice]);
+      expect(cubit.state.devicesLoading, isFalse);
+      expect(cubit.state.devicesError, isNull);
+      await cubit.close();
+    });
+
+    test('falls back to index 0 when the selected device disappears', () async {
+      final service = _readyService()
+        ..devicesOutput = const HashcatDevicesSuccess([defaultDevice, gpu]);
+      final cubit = _buildCubit(service: service);
+      await cubit.load();
+      cubit.selectDevice(1);
+      expect(cubit.state.selectedDevice, gpu);
+
+      service.devicesOutput = const HashcatDevicesSuccess([defaultDevice]);
+      await cubit.refreshDevices();
+
+      expect(cubit.state.selectedDeviceIndex, 0);
+      expect(cubit.state.selectedDevice, defaultDevice);
+      await cubit.close();
+    });
+
+    test(
+      'reports loading without touching phase and recovers with retry',
+      () async {
+        final service = _readyService();
+        final cubit = _buildCubit(service: service);
+        await cubit.load();
+        final phaseBefore = cubit.state.phase;
+        final stepBefore = cubit.state.step;
+
+        const failure = NotFound('devices_down');
+        service
+          ..devicesOutput = const HashcatDevicesFailed(failure)
+          ..gate = Completer<void>();
+        final pending = cubit.refreshDevices();
+        await pumpEventQueue();
+
+        expect(cubit.state.devicesLoading, isTrue);
+        expect(cubit.state.devicesError, isNull);
+        expect(cubit.state.phase, phaseBefore);
+        expect(cubit.state.step, stepBefore);
+
+        service.gate!.complete();
+        await pending;
+
+        expect(cubit.state.devicesLoading, isFalse);
+        expect(cubit.state.devicesError, same(failure));
+        expect(cubit.state.devices, [defaultDevice]);
+        expect(cubit.state.phase, phaseBefore);
+
+        service
+          ..gate = null
+          ..devicesOutput = const HashcatDevicesSuccess([gpu]);
+        await cubit.retry();
+
+        expect(service.detectCalls, 3);
+        expect(cubit.state.devices, [gpu]);
+        expect(cubit.state.devicesError, isNull);
+        expect(cubit.state.devicesLoading, isFalse);
+        await cubit.close();
+      },
+    );
+
+    test('does nothing after closing', () async {
+      final service = _readyService();
+      final cubit = _buildCubit(service: service);
+      await cubit.close();
+
+      await cubit.refreshDevices();
+
+      expect(service.detectCalls, 0);
     });
   });
 

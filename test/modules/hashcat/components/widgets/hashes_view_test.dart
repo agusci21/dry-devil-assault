@@ -222,6 +222,29 @@ void main() {
     expect(find.text('Intentos 3'), findsOneWidget);
   });
 
+  testWidgets('keeps capture details collapsed until requested', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(1024, 768));
+    final cubit = buildHashcatCubit();
+    addTearDown(cubit.close);
+
+    await tester.pumpWidget(_host(cubit, state: _summaryState()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Detalles de la captura'), findsNWidgets(2));
+    expect(find.text('Archivo, canal y redes'), findsNWidgets(2));
+    expect(find.text('a.hc22000'), findsNothing);
+    expect(find.text('Canal'), findsNothing);
+
+    await _tap(tester, find.text('Detalles de la captura').first);
+
+    expect(find.text('a.hc22000'), findsOneWidget);
+    expect(find.text('Canal'), findsOneWidget);
+    expect(find.text('Hashes'), findsOneWidget);
+    expect(find.text('b.hc22000'), findsNothing);
+  });
+
   testWidgets('renders every capture status with semantics', (tester) async {
     setViewport(tester, const Size(1024, 768));
     final semantics = tester.ensureSemantics();
@@ -406,9 +429,17 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Red desconocida'), findsOneWidget);
-    expect(find.text('Desconocido'), findsOneWidget);
-    expect(find.text('orphan.hc22000'), findsOneWidget);
+    expect(find.textContaining('Desconocido'), findsOneWidget);
     expect(find.text('Sin éxito'), findsOneWidget);
+
+    // Los detalles arrancan plegados: el archivo no se ve.
+    expect(find.text('Detalles de la captura'), findsOneWidget);
+    expect(find.text('orphan.hc22000'), findsNothing);
+
+    await _tap(tester, find.text('Detalles de la captura'));
+
+    expect(find.text('orphan.hc22000'), findsOneWidget);
+    expect(find.text('Desconocido'), findsOneWidget);
   });
 
   testWidgets('renders every null fallback without crashing', (tester) async {
@@ -439,14 +470,23 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Red desconocida'), findsNWidgets(2));
-    expect(find.text('Desconocido'), findsNWidgets(2));
-    expect(find.text('Fecha desconocida'), findsOneWidget);
-    expect(find.text('Canal'), findsNothing);
+    expect(find.text('Desconocido'), findsNothing);
+    expect(find.textContaining('Desconocido'), findsNWidgets(2));
+    expect(find.textContaining('Fecha desconocida'), findsOneWidget);
     expect(find.text('Sin intentos todavía'), findsOneWidget);
     expect(
       find.text('Contraseña recuperada (no disponible en el registro)'),
       findsOneWidget,
     );
+
+    // Los detalles se expanden bajo demanda.
+    expect(find.text('empty.hc22000'), findsNothing);
+    await _tap(tester, find.text('Detalles de la captura').first);
+    await _tap(tester, find.text('Detalles de la captura').at(1));
+
+    expect(find.text('Desconocido'), findsNWidgets(2));
+    expect(find.text('empty.hc22000'), findsOneWidget);
+    expect(find.text('Canal'), findsNothing);
   });
 
   testWidgets('lists every network when the capture has several', (
@@ -483,9 +523,15 @@ void main() {
     await tester.pumpWidget(_host(cubit, state: state));
     await tester.pumpAndSettle();
 
+    // Redes y datos de la captura viven en el panel de detalles.
+    expect(find.text('Casa'), findsNothing);
+    expect(find.textContaining('AA:BB:CC:DD:EE:01'), findsOneWidget);
+
+    await _tap(tester, find.text('Detalles de la captura'));
+
     expect(find.text('Casa'), findsOneWidget);
     expect(find.text('Vecina'), findsOneWidget);
-    expect(find.textContaining('AA:BB:CC:DD:EE:01'), findsNWidgets(2));
+    expect(find.textContaining('AA:BB:CC:DD:EE:01'), findsNWidgets(3));
     expect(find.textContaining('AA:BB:CC:DD:EE:02'), findsOneWidget);
   });
 

@@ -19,8 +19,12 @@ import 'package:dry_devil/modules/handshake/entities/handshake_record.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_step.dart';
 import 'package:dry_devil/modules/handshake/entities/wireless_interface.dart';
 import 'package:dry_devil/modules/hashcat/components/hashcat_panel/cubit/hashcat_cubit.dart';
+import 'package:dry_devil/modules/hashcat/components/hashcat_panel/cubit/hashcat_state.dart';
 import 'package:dry_devil/modules/hashcat/components/hashcat_panel/hashcat_panel.dart';
+import 'package:dry_devil/modules/hashcat/domain/hashcat_thermal_policy.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_launch_data.dart';
+import 'package:dry_devil/modules/hashcat/entities/hashcat_panel_view.dart';
+import 'package:dry_devil/modules/hashcat/entities/hashcat_wizard_step.dart';
 import 'package:dry_devil/modules/home/components/home_panel/home_panel.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_cubit.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_state.dart';
@@ -361,13 +365,22 @@ class _AppShellState extends State<AppShell> {
         state.selected == FeatureOption.handshakeCapture
         ? handshakeCubit
         : null;
+    final hashcatCubit = state.selected == FeatureOption.hashcat
+        ? _hashcatCubitFor()
+        : null;
     final hideHeader =
         state.selected == FeatureOption.history && _historyDetailOpen;
 
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (!hideHeader && nmapCubit != null)
+        if (!hideHeader && hashcatCubit != null)
+          _buildHashcatHeaderScope(
+            compact,
+            cubit: hashcatCubit,
+            handshakeCubit: handshakeCubit,
+          )
+        else if (!hideHeader && nmapCubit != null)
           BlocBuilder<NmapCubit, NmapState>(
             bloc: nmapCubit,
             buildWhen: (previous, current) {
@@ -434,7 +447,12 @@ class _AppShellState extends State<AppShell> {
         Expanded(
           child: Padding(
             padding: EdgeInsets.fromLTRB(padding, 0, padding, padding),
-            child: _contentFor(state.selected, nmapCubit, handshakeCubit),
+            child: _contentFor(
+              state.selected,
+              nmapCubit,
+              handshakeCubit,
+              hashcatCubit,
+            ),
           ),
         ),
       ],
@@ -774,22 +792,229 @@ class _AppShellState extends State<AppShell> {
     return '$target · $hosts hosts · $openPorts abiertos$saved';
   }
 
-  Widget _buildHashcat(HandshakeCubit? cubit) {
-    final hashcatCubit = _hashcatCubitFor();
-    if (cubit == null) {
-      return HashcatPanel(data: _hashcatData, cubit: hashcatCubit);
+  Widget _buildHashcatHeaderScope(
+    bool compact, {
+    required HashcatCubit cubit,
+    HandshakeCubit? handshakeCubit,
+  }) {
+    Widget buildHeader(HashcatState hs, HandshakeState? handshake) {
+      return _buildHashcatHeader(
+        hs,
+        handshake,
+        compact,
+        cubit,
+        onReconnect: handshakeCubit?.reconnectInterface,
+      );
+    }
+
+    if (handshakeCubit == null) {
+      return BlocBuilder<HashcatCubit, HashcatState>(
+        bloc: cubit,
+        buildWhen: _hashcatHeaderChanged,
+        builder: (context, hs) => buildHeader(hs, null),
+      );
     }
     return BlocBuilder<HandshakeCubit, HandshakeState>(
-      bloc: cubit,
+      bloc: handshakeCubit,
       buildWhen: (previous, current) =>
           previous.interfaceMode != current.interfaceMode ||
           previous.managementMessage != current.managementMessage,
+      builder: (context, handshake) => BlocBuilder<HashcatCubit, HashcatState>(
+        bloc: cubit,
+        buildWhen: _hashcatHeaderChanged,
+        builder: (context, hs) => buildHeader(hs, handshake),
+      ),
+    );
+  }
+
+  bool _hashcatHeaderChanged(HashcatState previous, HashcatState current) {
+    return previous.view != current.view ||
+        previous.step != current.step ||
+        previous.phase != current.phase ||
+        previous.selectedHash != current.selectedHash ||
+        previous.progressDone != current.progressDone ||
+        previous.progressTotal != current.progressTotal ||
+        previous.temperatureC != current.temperatureC ||
+        previous.thermalLevel != current.thermalLevel ||
+        previous.pausedByThermal != current.pausedByThermal ||
+        previous.job?.id != current.job?.id ||
+        previous.job?.status != current.job?.status;
+  }
+
+  /// Compact single-row appbar for the Hashcat feature.
+  ///
+  /// It owns the capture context (target, hashes, phase, progress and
+  /// temperature), the wizard step arrows and the contextual speed dial (panel
+  /// views, WiFi mode shortcut and power), so the panel body keeps only wizard
+  /// content.
+  Widget _buildHashcatHeader(
+    HashcatState hs,
+    HandshakeState? handshake,
+    bool compact,
+    HashcatCubit cubit, {
+    VoidCallback? onReconnect,
+  }) {
+    final padding = compact ? DdSpacing.xs : DdSpacing.md;
+    final gap = compact ? DdSpacing.sm : DdSpacing.md;
+    final controlSize = compact ? 40.0 : 48.0;
+    final monitor = handshake?.interfaceMode == WirelessInterfaceMode.monitor;
+    final showReconnect = onReconnect != null;
+    // Mirror HashcatPanel: the wizard (and its chevrons) is visible only while
+    // there is no execution view. A finished job keeps the chevrons hidden
+    // until the operator returns with "Volver".
+    final showRun =
+        hs.phase == HashcatPhase.starting ||
+        hs.phase == HashcatPhase.running ||
+        hs.phase == HashcatPhase.paused ||
+        hs.phase == HashcatPhase.finished ||
+        (hs.phase == HashcatPhase.failed && hs.job != null);
+    final showStepNav = hs.view == HashcatPanelView.wizard && !showRun;
+    final subtitleColor = hs.pausedByThermal
+        ? AppColors.danger
+        : hs.thermalLevel == HashcatThermalLevel.normal
+        ? AppColors.textSecondary
+        : AppColors.warning;
+    final subtitle = [
+      if (showStepNav)
+        'Paso ${hs.step.index + 1}/${HashcatWizardStep.values.length} · '
+            '${hs.step.label}',
+      if (hs.hashesLabel.isNotEmpty) hs.hashesLabel,
+      if (hs.phase != HashcatPhase.idle) hs.phaseLabel,
+      if (hs.activeProgressLabel.isNotEmpty) hs.activeProgressLabel,
+      ?hs.temperatureLabel,
+    ].join(' · ');
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        padding,
+        compact ? DdSpacing.xs : DdSpacing.md,
+        padding,
+        0,
+      ),
+      child: Row(
+        children: [
+          DdIconButton(
+            icon: Icons.menu,
+            size: controlSize,
+            onPressed: _toggleFeaturePanel,
+          ),
+          SizedBox(width: gap),
+          if (showStepNav) ...[
+            Semantics(
+              button: true,
+              label: 'Paso anterior',
+              child: DdIconButton(
+                key: const ValueKey<String>('hashcat-step-previous'),
+                icon: Icons.chevron_left,
+                size: controlSize,
+                onPressed: hs.step.previous == null ? null : cubit.previousStep,
+              ),
+            ),
+            const SizedBox(width: DdSpacing.xs),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DdText(
+                  hs.targetLabel,
+                  variant: compact ? DdTextVariant.body : DdTextVariant.heading,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                if (subtitle.isNotEmpty)
+                  DdText(
+                    subtitle,
+                    variant: DdTextVariant.caption,
+                    color: subtitleColor,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+              ],
+            ),
+          ),
+          if (showStepNav) ...[
+            const SizedBox(width: DdSpacing.xs),
+            Semantics(
+              button: true,
+              label: 'Paso siguiente',
+              child: DdIconButton(
+                key: const ValueKey<String>('hashcat-step-next'),
+                icon: Icons.chevron_right,
+                size: controlSize,
+                onPressed: hs.step.next == null ? null : cubit.nextStep,
+              ),
+            ),
+          ],
+          SizedBox(width: gap),
+          DdSpeedDial(
+            size: controlSize,
+            openCloseDial: _speedDialOpen,
+            actions: _hashcatSpeedDialActions(
+              cubit,
+              hs,
+              monitor: monitor,
+              onReconnect: showReconnect ? onReconnect : null,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<DdSpeedDialAction> _hashcatSpeedDialActions(
+    HashcatCubit cubit,
+    HashcatState hs, {
+    required bool monitor,
+    VoidCallback? onReconnect,
+  }) {
+    return [
+      DdSpeedDialAction(
+        icon: Icons.tune,
+        label: 'Asistente',
+        selected: hs.view == HashcatPanelView.wizard,
+        onPressed: () => cubit.setView(HashcatPanelView.wizard),
+      ),
+      DdSpeedDialAction(
+        icon: Icons.visibility,
+        label: 'Hashes capturados',
+        selected: hs.view == HashcatPanelView.hashes,
+        onPressed: () => cubit.setView(HashcatPanelView.hashes),
+      ),
+      DdSpeedDialAction(
+        icon: Icons.work_outline,
+        label: 'Jobs guardados',
+        selected: hs.view == HashcatPanelView.jobs,
+        onPressed: () => cubit.setView(HashcatPanelView.jobs),
+      ),
+      if (onReconnect != null)
+        DdSpeedDialAction(
+          icon: monitor ? Icons.portable_wifi_off : Icons.wifi,
+          label: monitor ? 'Volver a modo gestionado' : 'Reconectar WiFi',
+          selected: monitor,
+          onPressed: onReconnect,
+        ),
+      DdSpeedDialAction(
+        icon: Icons.power_settings_new,
+        label: 'Apagar',
+        danger: true,
+        onPressed: _cubit.closeApp,
+      ),
+    ];
+  }
+
+  Widget _buildHashcat(
+    HashcatCubit hashcatCubit,
+    HandshakeCubit? handshakeCubit,
+  ) {
+    if (handshakeCubit == null) return HashcatPanel(cubit: hashcatCubit);
+    return BlocBuilder<HandshakeCubit, HandshakeState>(
+      bloc: handshakeCubit,
+      buildWhen: (previous, current) =>
+          previous.managementMessage != current.managementMessage,
       builder: (context, handshakeState) => HashcatPanel(
-        data: _hashcatData,
         cubit: hashcatCubit,
-        onReconnect: cubit.reconnectInterface,
-        monitorMode:
-            handshakeState.interfaceMode == WirelessInterfaceMode.monitor,
         message: handshakeState.managementMessage,
       ),
     );
@@ -799,6 +1024,7 @@ class _AppShellState extends State<AppShell> {
     FeatureOption option,
     NmapCubit? nmapCubit,
     HandshakeCubit? handshakeCubit,
+    HashcatCubit? hashcatCubit,
   ) => switch (option) {
     FeatureOption.home => const HomePanel(),
     FeatureOption.networkScan => NmapPanel(cubit: nmapCubit, ownsCubit: false),
@@ -806,7 +1032,7 @@ class _AppShellState extends State<AppShell> {
       cubit: handshakeCubit,
       ownsCubit: false,
     ),
-    FeatureOption.hashcat => _buildHashcat(handshakeCubit),
+    FeatureOption.hashcat => _buildHashcat(hashcatCubit!, handshakeCubit),
     FeatureOption.history => HistoryPanel(
       key: ValueKey<HistoryFeature>(_historyFeature),
       initialFeature: _historyFeature,

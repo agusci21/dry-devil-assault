@@ -8,7 +8,8 @@ enum HashcatEffortProfile {
     id: 'light',
     label: 'Ligero',
     description:
-        'Prioriza velocidad y bajo consumo; útil para pruebas rápidas.',
+        'Bajo consumo y temperatura; cobertura básica. Ideal para equipos '
+        'lentos o pruebas rápidas.',
     workloadProfile: 1,
     optimizedKernel: true,
     ruleIds: ['basic'],
@@ -16,8 +17,9 @@ enum HashcatEffortProfile {
   balanced(
     id: 'balanced',
     label: 'Equilibrado',
-    description: 'Equilibrio entre velocidad y cobertura para la mayoría de '
-        'capturas.',
+    description:
+        'Consumo moderado y la misma cobertura básica; la opción recomendada '
+        'para la mayoría de capturas.',
     workloadProfile: 2,
     optimizedKernel: true,
     ruleIds: ['basic'],
@@ -25,7 +27,7 @@ enum HashcatEffortProfile {
   intense(
     id: 'intense',
     label: 'Intenso',
-    description: 'Añade los años al diccionario; más candidatos y más calor.',
+    description: 'Añade los años al diccionario; más candidatos.',
     workloadProfile: 3,
     optimizedKernel: false,
     ruleIds: ['basic', 'years'],
@@ -33,7 +35,8 @@ enum HashcatEffortProfile {
   maximum(
     id: 'maximum',
     label: 'Máximo',
-    description: 'Combinaciones de capitalización, año y símbolo; cobertura '
+    description:
+        'Combinaciones de capitalización, año y símbolo; cobertura '
         'máxima a costa de velocidad.',
     workloadProfile: 4,
     optimizedKernel: false,

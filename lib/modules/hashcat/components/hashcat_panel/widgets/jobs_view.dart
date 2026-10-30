@@ -5,7 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:dry_devil/application/theme/app_theme.dart';
 import 'package:dry_devil/core/formatters/format.dart';
 import 'package:dry_devil/core/widgets/dd_alert.dart';
-import 'package:dry_devil/core/widgets/dd_button.dart';
+import 'package:dry_devil/core/widgets/dd_expansion_panel.dart';
+import 'package:dry_devil/core/widgets/dd_icon_button.dart';
 import 'package:dry_devil/core/widgets/dd_info_row.dart';
 import 'package:dry_devil/core/widgets/dd_panel.dart';
 import 'package:dry_devil/core/widgets/dd_progress.dart';
@@ -70,15 +71,30 @@ class _JobsViewState extends State<JobsView> {
     final error = state.error;
 
     return DdPanel(
-      title: 'Jobs guardados',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          DdButton(
-            key: const ValueKey<String>('jobs-refresh'),
-            label: 'Actualizar',
-            icon: Icons.refresh,
-            onPressed: loading ? null : () => unawaited(_refresh()),
+          Row(
+            children: [
+              const Expanded(
+                child: DdText(
+                  'Jobs guardados',
+                  variant: DdTextVariant.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              Semantics(
+                button: true,
+                label: 'Actualizar trabajos',
+                child: DdIconButton(
+                  key: const ValueKey<String>('jobs-refresh'),
+                  icon: Icons.refresh,
+                  size: 40,
+                  onPressed: loading ? null : () => unawaited(_refresh()),
+                ),
+              ),
+            ],
           ),
           if (error != null) ...[
             const SizedBox(height: DdSpacing.sm),
@@ -211,27 +227,39 @@ final class _JobCard extends StatelessWidget {
 
     final actions = <Widget>[
       if (canResume)
-        DdButton(
-          key: ValueKey<String>('job-resume-${job.id}'),
+        Semantics(
+          button: true,
           label: 'Reanudar',
-          icon: Icons.play_arrow,
-          selected: true,
-          onPressed: () => onResume(job.id),
+          child: DdIconButton(
+            key: ValueKey<String>('job-resume-${job.id}'),
+            icon: Icons.play_arrow,
+            size: 40,
+            selected: true,
+            onPressed: () => onResume(job.id),
+          ),
         ),
       if (canSelect)
-        DdButton(
-          key: ValueKey<String>('job-results-${job.id}'),
+        Semantics(
+          button: true,
           label: 'Ver resultados',
-          icon: Icons.visibility,
-          onPressed: () => onSelect(job.id),
+          child: DdIconButton(
+            key: ValueKey<String>('job-results-${job.id}'),
+            icon: Icons.visibility,
+            size: 40,
+            onPressed: () => onSelect(job.id),
+          ),
         ),
       if (canDelete)
-        DdButton(
-          key: ValueKey<String>('job-delete-${job.id}'),
-          label: confirmingDelete ? 'Confirmar' : 'Eliminar',
-          icon: Icons.delete_outline,
-          danger: true,
-          onPressed: () => onDelete(job.id),
+        Semantics(
+          button: true,
+          label: confirmingDelete ? 'Confirmar eliminación' : 'Eliminar',
+          child: DdIconButton(
+            key: ValueKey<String>('job-delete-${job.id}'),
+            icon: confirmingDelete ? Icons.check : Icons.delete_outline,
+            size: 40,
+            danger: true,
+            onPressed: () => onDelete(job.id),
+          ),
         ),
     ];
 
@@ -249,55 +277,91 @@ final class _JobCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          DdText(
-            job.targetLabel.trim().isEmpty ? 'Sin objetivo' : job.targetLabel,
-            variant: DdTextVariant.heading,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+          Row(
+            children: [
+              Expanded(
+                child: DdText(
+                  job.targetLabel.trim().isEmpty
+                      ? 'Sin objetivo'
+                      : job.targetLabel,
+                  variant: DdTextVariant.heading,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: DdSpacing.sm),
+              DdStatusIndicator(
+                key: ValueKey<String>('job-status-${job.id}'),
+                color: _statusColor(job.status),
+                label: job.status.label,
+              ),
+            ],
           ),
           const SizedBox(height: DdSpacing.xs),
-          DdStatusIndicator(
-            key: ValueKey<String>('job-status-${job.id}'),
-            color: _statusColor(job.status),
-            label: job.status.label,
-          ),
-          const SizedBox(height: DdSpacing.xs),
-          DdInfoRow(
-            label: 'Perfil',
-            value: HashcatEffortProfile.fromId(job.profileId).label,
-          ),
-          DdInfoRow(label: 'Dispositivo', value: _deviceLabel(job)),
-          DdInfoRow(
-            label: 'Actualizado',
-            value: Format.dateTime(job.updatedAt),
-          ),
           DdInfoRow(
             key: ValueKey<String>('job-progress-${job.id}'),
             label: 'Progreso',
             value: _progressLabel(job),
             mono: true,
           ),
-          if (job.maxTemperatureC != null)
-            DdInfoRow(
-              key: ValueKey<String>('job-temperature-${job.id}'),
-              label: 'Temp. máx.',
-              value: Format.temperature(job.maxTemperatureC),
-            ),
-          if (job.findings.isNotEmpty)
-            DdInfoRow(label: 'Hallazgos', value: '${job.findings.length}'),
-          if (fileName != null)
-            DdInfoRow(label: 'Archivo', value: fileName, mono: true),
-          if (actions.isNotEmpty) ...[
-            const SizedBox(height: DdSpacing.sm),
-            Row(
-              children: [
-                for (var index = 0; index < actions.length; index++) ...[
-                  if (index > 0) const SizedBox(width: DdSpacing.sm),
-                  Expanded(child: actions[index]),
-                ],
-              ],
+          if (job.progressTotal > 0) ...[
+            const SizedBox(height: DdSpacing.xs),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(2),
+              child: LinearProgressIndicator(
+                key: ValueKey<String>('job-progress-bar-${job.id}'),
+                value: job.progressFraction,
+                minHeight: 3,
+                color: highlighted
+                    ? _statusColor(job.status)
+                    : AppColors.primary,
+                backgroundColor: AppColors.surfaceAlt,
+              ),
             ),
           ],
+          if (actions.isNotEmpty) ...[
+            const SizedBox(height: DdSpacing.xs),
+            Wrap(
+              spacing: DdSpacing.sm,
+              runSpacing: DdSpacing.xs,
+              children: actions,
+            ),
+          ],
+          const SizedBox(height: DdSpacing.xs),
+          DdExpansionPanel(
+            key: ValueKey<String>('job-details-${job.id}'),
+            title: 'Detalles',
+            subtitle: 'Perfil · Dispositivo · Fecha',
+            icon: Icons.info_outline,
+            initiallyExpanded: false,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DdInfoRow(
+                  label: 'Perfil',
+                  value: HashcatEffortProfile.fromId(job.profileId).label,
+                ),
+                DdInfoRow(label: 'Dispositivo', value: _deviceLabel(job)),
+                DdInfoRow(
+                  label: 'Actualizado',
+                  value: Format.dateTime(job.updatedAt),
+                ),
+                if (job.maxTemperatureC != null)
+                  DdInfoRow(
+                    key: ValueKey<String>('job-temperature-${job.id}'),
+                    label: 'Temp. máx.',
+                    value: Format.temperature(job.maxTemperatureC),
+                  ),
+                if (job.findings.isNotEmpty)
+                  DdInfoRow(
+                    label: 'Hallazgos',
+                    value: '${job.findings.length}',
+                  ),
+                if (fileName != null)
+                  DdInfoRow(label: 'Archivo', value: fileName, mono: true),
+              ],
+            ),
+          ),
           if (live) ...[
             const SizedBox(height: DdSpacing.xs),
             const DdText(
