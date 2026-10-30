@@ -20,12 +20,14 @@ import 'package:dry_devil/modules/handshake/services/handshake/input_output/scan
 import 'package:dry_devil/modules/handshake/services/handshake/input_output/start_capture/start_capture_output.dart';
 import 'package:dry_devil/modules/handshake/services/handshake_history/input_output/get_history/get_history_output.dart';
 import 'package:dry_devil/modules/handshake/services/parser/handshake_parser.dart';
+import 'package:dry_devil/modules/hashcat/components/hashcat_panel/cubit/hashcat_cubit.dart';
 import 'package:dry_devil/modules/shell/components/app_shell/app_shell.dart';
 import 'package:dry_devil/modules/shell/components/app_shell/cubit/app_shell_cubit.dart';
 import 'package:dry_devil/modules/shell/entities/feature_option.dart';
 
 import '../../test_helpers.dart';
 import '../handshake/handshake_test_helpers.dart';
+import '../hashcat/hashcat_test_helpers.dart' show buildHashcatCubit;
 
 const target = WifiAccessPoint(
   bssid: 'aa:bb:cc:dd:ee:ff',
@@ -45,6 +47,19 @@ void registerIoc(HandshakeCubit cubit) {
       service: FakeHandshakeHistoryService()
         ..loadOutput = const GetHandshakeHistorySuccess([]),
     ),
+  );
+  injector.registerFactory<HashcatCubitFactory>(
+    () =>
+        (seed) => buildHashcatCubit(seed: seed),
+  );
+}
+
+void registerHashcatIoc() {
+  final injector = Injector();
+  IoCManager.registerDependencies(injector: injector);
+  injector.registerFactory<HashcatCubitFactory>(
+    () =>
+        (seed) => buildHashcatCubit(seed: seed),
   );
 }
 
@@ -247,13 +262,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(shellCubit.state.selected, FeatureOption.hashcat);
     expect(find.text('Hashcat'), findsWidgets);
-    expect(find.text('2 hashes · handshake detectado'), findsNothing);
-    expect(find.text('2 hashes'), findsOneWidget);
+    expect(find.text('Objetivo: MiRed'), findsOneWidget);
+    expect(find.text('2 hashes · 1 red'), findsOneWidget);
+    expect(
+      find.textContaining('BSSID: aa:bb:cc:dd:ee:ff · 2 hashes'),
+      findsOneWidget,
+    );
     expect(find.text('/tmp/capture.hc22000'), findsOneWidget);
+    expect(cubit.state.interfaceMode, WirelessInterfaceMode.managed);
     expect(find.text('Reconectar WiFi'), findsOneWidget);
     await tester.tap(find.text('Reconectar WiFi'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(service.restoreCalls, 1);
+    expect(
+      find.text('Adaptador restaurado a modo gestionado.'),
+      findsOneWidget,
+    );
+    expect(find.text('Reconectar WiFi'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('the dial can stop an active discovery', (tester) async {
@@ -312,12 +338,15 @@ void main() {
     tester,
   ) async {
     setViewport(tester, const Size(1024, 768));
+    registerHashcatIoc();
     final shellCubit = AppShellCubit(appLifecycle: FakeAppLifecycle())
       ..select(FeatureOption.hashcat)
       ..togglePanel();
     await tester.pumpWidget(shell(shellCubit));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('Hashcat'), findsWidgets);
-    expect(find.textContaining('Pantalla pendiente'), findsOneWidget);
+    expect(find.text('Origen de hashes'), findsOneWidget);
+    expect(find.textContaining('No hay capturas con hashes'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

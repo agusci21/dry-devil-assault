@@ -42,6 +42,8 @@ final class _FakeHandle implements IProcessHandle {
   final StreamController<String> stderr = StreamController<String>.broadcast();
   final Completer<int> exit = Completer<int>();
   int killCalls = 0;
+  int pauseCalls = 0;
+  int resumeCalls = 0;
 
   @override
   Stream<String> get stdoutLines => stdout.stream;
@@ -57,6 +59,12 @@ final class _FakeHandle implements IProcessHandle {
 
   @override
   void kill() => killCalls++;
+
+  @override
+  void pause() => pauseCalls++;
+
+  @override
+  void resume() => resumeCalls++;
 
   Future<void> finish(int code) async {
     await stderr.close();
@@ -202,6 +210,21 @@ void main() {
     expect(stop.level.name, 'warning');
     expect(stop.message, contains('Interrumpiendo'));
     expect(stop.data['executable'], 'airodump-ng');
+    await handle.finish(0);
+  });
+
+  test('delegates pause and resume exactly once', () async {
+    final handle = _FakeHandle();
+    final runner = _FakeRunner()..startHandle = handle;
+    final logger = RecordingLogger();
+    final logging = LoggingProcessRunner(inner: runner, logger: logger);
+
+    final wrapped = await logging.start('hashcat', const []);
+    wrapped.pause();
+    wrapped.resume();
+
+    expect(handle.pauseCalls, 1);
+    expect(handle.resumeCalls, 1);
     await handle.finish(0);
   });
 

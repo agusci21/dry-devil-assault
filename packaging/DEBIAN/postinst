@@ -13,4 +13,19 @@ if command -v systemctl >/dev/null 2>&1; then
   systemctl enable dry_devil.service || true
 fi
 
+# Diagnóstico de hashcat. `hashcat` viene como Depends del paquete, pero el
+# backend OpenCL (pocl-opencl-icd) puede faltar o no cargar en un sistema
+# mínimo. Este chequeo es informativo: nunca bloquea la instalación.
+if command -v hashcat >/dev/null 2>&1; then
+  if command -v timeout >/dev/null 2>&1; then
+    if ! timeout 15 hashcat -I >/dev/null 2>&1; then
+      echo "dry-devil: aviso: 'hashcat -I' no detectó un backend OpenCL utilizable." >&2
+      echo "dry-devil: instala pocl-opencl-icd (CPU) o el ICD de tu GPU y ejecuta 'hashcat -I'." >&2
+    fi
+  fi
+else
+  echo "dry-devil: aviso: no se encontró 'hashcat'." >&2
+  echo "dry-devil: instala hashcat (y pocl-opencl-icd para CPU) para usar el módulo Hashcat." >&2
+fi
+
 exit 0

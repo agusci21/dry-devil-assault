@@ -65,6 +65,14 @@ final class ProcessRunner implements IProcessRunner {
     return _processStart(executable, arguments);
   }
 
+  /// Wraps a raw [Process] in the production [IProcessHandle] implementation.
+  ///
+  /// Production handles come from [start]; tests use this entry point to pass
+  /// a fake [Process] and observe the signals sent by [IProcessHandle.pause]
+  /// and [IProcessHandle.resume] without spawning a real child.
+  static IProcessHandle handleFor(Process process) =>
+      _DartProcessHandle(process);
+
   String _asString(dynamic output) {
     if (output == null) return '';
     if (output is String) return output;
@@ -89,6 +97,7 @@ final class _DartProcessHandle implements IProcessHandle {
       .transform(const LineSplitter());
 
   bool _finished = false;
+  bool _paused = false;
 
   @override
   late final Future<int> exitCode = _process.exitCode.then((code) {
@@ -108,4 +117,36 @@ final class _DartProcessHandle implements IProcessHandle {
 
   @override
   void kill() => _process.kill();
+
+  @override
+  void pause() {
+    if (_finished || _paused) return;
+    _paused = true;
+    _sendSignal(ProcessSignal.sigstop);
+  }
+
+  @override
+  void resume() {
+    if (_finished || !_paused) return;
+    _paused = false;
+    _sendSignal(ProcessSignal.sigcont);
+  }
+
+  /// Sends [signal] to the child, swallowing the errors raised when the
+  /// process is already gone or the host does not support the signal.
+  ///
+  /// SIGSTOP/SIGCONT are POSIX; on Windows `kill` may raise
+  /// [UnsupportedError]. Pausing is a best-effort UI action, so it must never
+  /// crash the app: the exit-code stream remains the source of truth.
+  void _sendSignal(ProcessSignal signal) {
+    // SIGSTOP/SIGCONT are POSIX; Windows has no suspend/resume equivalent.
+    if (Platform.isWindows) return;
+    try {
+      _process.kill(signal);
+    } on ProcessException {
+      // The child exited between the last check and the signal delivery.
+    } on UnsupportedError {
+      // Non-POSIX host: no process suspension available, degrade to no-op.
+    }
+  }
 }

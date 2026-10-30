@@ -5,6 +5,10 @@ import 'package:dry_devil/integrations/app_lifecycle/app_lifecycle.dart';
 import 'package:dry_devil/integrations/app_lifecycle/i_app_lifecycle.dart';
 import 'package:dry_devil/integrations/filesystem/directory_browser.dart';
 import 'package:dry_devil/integrations/filesystem/i_directory_browser.dart';
+import 'package:dry_devil/integrations/hashcat/hashcat_files.dart';
+import 'package:dry_devil/integrations/hashcat/hashcat_resources.dart';
+import 'package:dry_devil/integrations/hashcat/i_hashcat_files.dart';
+import 'package:dry_devil/integrations/hashcat/i_hashcat_resources.dart';
 import 'package:dry_devil/integrations/hcx_output/hcx_capture_files.dart';
 import 'package:dry_devil/integrations/hcx_output/i_hcx_capture_files.dart';
 import 'package:dry_devil/integrations/injector/i_injector.dart';
@@ -16,9 +20,11 @@ import 'package:dry_devil/integrations/nmap_output/nmap_xml_output.dart';
 import 'package:dry_devil/integrations/process/i_process_runner.dart';
 import 'package:dry_devil/integrations/process/process_runner.dart';
 import 'package:dry_devil/integrations/storage/hive_handshake_history_store.dart';
+import 'package:dry_devil/integrations/storage/hive_hashcat_job_store.dart';
 import 'package:dry_devil/integrations/storage/hive_nmap_history_store.dart';
 import 'package:dry_devil/integrations/storage/hive_settings_store.dart';
 import 'package:dry_devil/integrations/storage/i_handshake_history_store.dart';
+import 'package:dry_devil/integrations/storage/i_hashcat_job_store.dart';
 import 'package:dry_devil/integrations/storage/i_nmap_history_store.dart';
 import 'package:dry_devil/integrations/storage/i_settings_store.dart';
 import 'package:dry_devil/integrations/system_info_source/i_system_info_source.dart';
@@ -38,6 +44,11 @@ import 'package:dry_devil/modules/handshake/services/handshake/i_handshake_servi
 import 'package:dry_devil/modules/handshake/services/handshake_history/handshake_history_service.dart';
 import 'package:dry_devil/modules/handshake/services/handshake_history/i_handshake_history_service.dart';
 import 'package:dry_devil/modules/handshake/services/parser/handshake_parser.dart';
+import 'package:dry_devil/modules/hashcat/components/hashcat_panel/cubit/hashcat_cubit.dart';
+import 'package:dry_devil/modules/hashcat/repositories/hashcat/hashcat_repository.dart';
+import 'package:dry_devil/modules/hashcat/repositories/hashcat/i_hashcat_repository.dart';
+import 'package:dry_devil/modules/hashcat/services/hashcat/hashcat_service.dart';
+import 'package:dry_devil/modules/hashcat/services/hashcat/i_hashcat_service.dart';
 import 'package:dry_devil/modules/home/components/system_info_panel/cubit/system_info_cubit.dart';
 import 'package:dry_devil/modules/home/repositories/system_info/i_system_info_repository.dart';
 import 'package:dry_devil/modules/home/repositories/system_info/system_info_repository.dart';
@@ -191,6 +202,41 @@ abstract final class IoCManager {
       ..registerFactory<HandshakeHistoryCubit>(
         () => HandshakeHistoryCubit(
           service: i.resolve<IHandshakeHistoryService>(),
+        ),
+      )
+      ..registerLazySingleton<IHashcatFiles>(() => const HashcatFiles())
+      ..registerLazySingleton<IHashcatResources>(
+        () => HashcatResources(files: i.resolve<IHashcatFiles>()),
+      )
+      ..registerLazySingleton<IHashcatJobStore>(
+        () => const HiveHashcatJobStore(),
+      )
+      ..registerLazySingleton<IHashcatRepository>(
+        () => HashcatRepository(
+          processRunner: i.resolve<IProcessRunner>(),
+          files: i.resolve<IHashcatFiles>(),
+          resources: i.resolve<IHashcatResources>(),
+          jobStore: i.resolve<IHashcatJobStore>(),
+          logger: i.resolve<IAppLogger>(),
+        ),
+      )
+      ..registerLazySingleton<IHashcatService>(
+        () => HashcatService(
+          repository: i.resolve<IHashcatRepository>(),
+          systemInfo: i.resolve<ISystemInfoService>(),
+        ),
+      )
+      ..registerFactory<HashcatCubit>(
+        () => HashcatCubit(
+          service: i.resolve<IHashcatService>(),
+          historyService: i.resolve<IHandshakeHistoryService>(),
+        ),
+      )
+      ..registerFactory<HashcatCubitFactory>(
+        () => (seed) => HashcatCubit(
+          service: i.resolve<IHashcatService>(),
+          historyService: i.resolve<IHandshakeHistoryService>(),
+          seed: seed,
         ),
       )
       ..registerLazySingleton<ISoftwareRepository>(

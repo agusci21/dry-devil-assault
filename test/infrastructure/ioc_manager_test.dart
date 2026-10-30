@@ -10,16 +10,23 @@ import 'package:dry_devil/integrations/app_lifecycle/app_lifecycle.dart';
 import 'package:dry_devil/integrations/app_lifecycle/i_app_lifecycle.dart';
 import 'package:dry_devil/integrations/filesystem/directory_browser.dart';
 import 'package:dry_devil/integrations/filesystem/i_directory_browser.dart';
+import 'package:dry_devil/integrations/hashcat/hashcat_files.dart';
+import 'package:dry_devil/integrations/hashcat/hashcat_resources.dart';
+import 'package:dry_devil/integrations/hashcat/i_hashcat_files.dart';
+import 'package:dry_devil/integrations/hashcat/i_hashcat_resources.dart';
 import 'package:dry_devil/integrations/hcx_output/hcx_capture_files.dart';
 import 'package:dry_devil/integrations/hcx_output/i_hcx_capture_files.dart';
+import 'package:dry_devil/integrations/injector/injector.dart';
 import 'package:dry_devil/integrations/logging/in_memory_log_sink.dart';
 import 'package:dry_devil/integrations/nmap_output/i_nmap_xml_output.dart';
 import 'package:dry_devil/integrations/nmap_output/nmap_xml_output.dart';
 import 'package:dry_devil/integrations/process/i_process_runner.dart';
 import 'package:dry_devil/integrations/storage/hive_handshake_history_store.dart';
+import 'package:dry_devil/integrations/storage/hive_hashcat_job_store.dart';
 import 'package:dry_devil/integrations/storage/hive_nmap_history_store.dart';
 import 'package:dry_devil/integrations/storage/hive_settings_store.dart';
 import 'package:dry_devil/integrations/storage/i_handshake_history_store.dart';
+import 'package:dry_devil/integrations/storage/i_hashcat_job_store.dart';
 import 'package:dry_devil/integrations/storage/i_nmap_history_store.dart';
 import 'package:dry_devil/integrations/storage/i_settings_store.dart';
 import 'package:dry_devil/integrations/logging/logging_process_runner.dart';
@@ -42,6 +49,11 @@ import 'package:dry_devil/modules/handshake/services/handshake/i_handshake_servi
 import 'package:dry_devil/modules/handshake/services/handshake_history/handshake_history_service.dart';
 import 'package:dry_devil/modules/handshake/services/handshake_history/i_handshake_history_service.dart';
 import 'package:dry_devil/modules/handshake/services/parser/handshake_parser.dart';
+import 'package:dry_devil/modules/hashcat/components/hashcat_panel/cubit/hashcat_cubit.dart';
+import 'package:dry_devil/modules/hashcat/repositories/hashcat/hashcat_repository.dart';
+import 'package:dry_devil/modules/hashcat/repositories/hashcat/i_hashcat_repository.dart';
+import 'package:dry_devil/modules/hashcat/services/hashcat/hashcat_service.dart';
+import 'package:dry_devil/modules/hashcat/services/hashcat/i_hashcat_service.dart';
 import 'package:dry_devil/modules/home/repositories/system_info/i_system_info_repository.dart';
 import 'package:dry_devil/modules/home/repositories/system_info/system_info_repository.dart';
 import 'package:dry_devil/modules/home/services/system_info/i_system_info_service.dart';
@@ -133,6 +145,12 @@ void main() {
       IoCManager.get<HandshakeHistoryCubit>(),
       isA<HandshakeHistoryCubit>(),
     );
+    expect(IoCManager.get<IHashcatFiles>(), isA<HashcatFiles>());
+    expect(IoCManager.get<IHashcatResources>(), isA<HashcatResources>());
+    expect(IoCManager.get<IHashcatJobStore>(), isA<HiveHashcatJobStore>());
+    expect(IoCManager.get<IHashcatRepository>(), isA<HashcatRepository>());
+    expect(IoCManager.get<IHashcatService>(), isA<HashcatService>());
+    expect(IoCManager.get<HashcatCubit>(), isA<HashcatCubit>());
     expect(IoCManager.get<ISoftwareRepository>(), isA<SoftwareRepository>());
     expect(IoCManager.get<ISoftwareService>(), isA<SoftwareService>());
     expect(
@@ -145,6 +163,32 @@ void main() {
     expect(IoCManager.get<ISettingsRepository>(), isA<SettingsRepository>());
     expect(IoCManager.get<ISettingsService>(), isA<SettingsService>());
     expect(IoCManager.get<SettingsCubit>(), isA<SettingsCubit>());
+  });
+
+  test('hashcat stack is lazy and its cubits come from a factory', () {
+    IoCManager.reset();
+    IoCManager.registerDependencies(injector: Injector());
+
+    final files = IoCManager.get<IHashcatFiles>();
+    expect(files, same(IoCManager.get<IHashcatFiles>()));
+    final resources = IoCManager.get<IHashcatResources>();
+    expect(resources, same(IoCManager.get<IHashcatResources>()));
+    final jobStore = IoCManager.get<IHashcatJobStore>();
+    expect(jobStore, same(IoCManager.get<IHashcatJobStore>()));
+    final repository = IoCManager.get<IHashcatRepository>();
+    expect(repository, same(IoCManager.get<IHashcatRepository>()));
+    final service = IoCManager.get<IHashcatService>();
+    expect(service, same(IoCManager.get<IHashcatService>()));
+
+    final first = IoCManager.get<HashcatCubit>();
+    final second = IoCManager.get<HashcatCubit>();
+    expect(first, isNot(same(second)));
+    addTearDown(first.close);
+    addTearDown(second.close);
+
+    final seeded = IoCManager.get<HashcatCubitFactory>()(null);
+    expect(seeded, isA<HashcatCubit>());
+    addTearDown(seeded.close);
   });
 
   test('uses the injected settings store for the settings stack', () async {

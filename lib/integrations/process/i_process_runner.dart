@@ -36,6 +36,18 @@ abstract class IProcessHandle {
 
   /// Requests process termination (SIGTERM on Linux).
   void kill();
+
+  /// Suspends the process with SIGSTOP. No-op if it already finished.
+  ///
+  /// SIGSTOP/SIGCONT are POSIX signals (Linux/macOS). They do not apply on
+  /// Windows, where the handle degrades to a silent no-op instead of throwing.
+  /// Repeated calls without an intervening [resume] are also a no-op.
+  void pause();
+
+  /// Resumes the process with SIGCONT. No-op if not paused or finished.
+  ///
+  /// Like [pause], this is POSIX-only; unsupported hosts ignore it.
+  void resume();
 }
 
 /// Runs external command-line tools (nmap, hcxtools, aircrack-ng, …).

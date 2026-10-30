@@ -18,6 +18,7 @@ import 'package:dry_devil/modules/handshake/components/handshake_panel/handshake
 import 'package:dry_devil/modules/handshake/entities/handshake_record.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_step.dart';
 import 'package:dry_devil/modules/handshake/entities/wireless_interface.dart';
+import 'package:dry_devil/modules/hashcat/components/hashcat_panel/cubit/hashcat_cubit.dart';
 import 'package:dry_devil/modules/hashcat/components/hashcat_panel/hashcat_panel.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_launch_data.dart';
 import 'package:dry_devil/modules/home/components/home_panel/home_panel.dart';
@@ -54,6 +55,7 @@ class _AppShellState extends State<AppShell> {
   final ValueNotifier<bool> _speedDialOpen = ValueNotifier<bool>(false);
   NmapCubit? _nmapCubit;
   HandshakeCubit? _handshakeCubit;
+  HashcatCubit? _hashcatCubit;
   HashcatLaunchData? _hashcatData;
   HistoryFeature _historyFeature = HistoryFeature.networkScans;
   bool _historyDetailOpen = false;
@@ -63,6 +65,7 @@ class _AppShellState extends State<AppShell> {
     _speedDialOpen.dispose();
     _disposeNmapCubit();
     _disposeHandshakeCubit();
+    _disposeHashcatCubit();
     super.dispose();
   }
 
@@ -75,6 +78,15 @@ class _AppShellState extends State<AppShell> {
     _handshakeCubit?.close();
     _handshakeCubit = null;
   }
+
+  void _disposeHashcatCubit() {
+    _hashcatCubit?.close();
+    _hashcatCubit = null;
+  }
+
+  /// Crea el cubit de Hashcat una sola vez por entrada, con el seed vigente.
+  HashcatCubit _hashcatCubitFor() =>
+      _hashcatCubit ??= IoCManager.get<HashcatCubitFactory>()(_hashcatData);
 
   NmapCubit _scanCubit() => _nmapCubit ??= IoCManager.get<NmapCubit>();
 
@@ -205,6 +217,7 @@ class _AppShellState extends State<AppShell> {
   void _openHashcat(HandshakeState state) {
     final conversion = state.conversion;
     if (conversion == null || !conversion.hasHashes) return;
+    final active = _cubit.state.selected == FeatureOption.hashcat;
     setState(() {
       _hashcatData = HashcatLaunchData(
         targetLabel: _handshakeTargetLabel(state),
@@ -212,8 +225,12 @@ class _AppShellState extends State<AppShell> {
         hashCount: conversion.hashCount,
         networks: conversion.networks,
         autoStopped: state.autoStopped,
+        captureAt: state.finishedAt ?? state.startedAt,
       );
     });
+    // Si la feature no está visible, el cubit se recrea al entrar para que
+    // tome el nuevo seed. Si está visible se conserva el que ya está en uso.
+    if (!active) _disposeHashcatCubit();
     _cubit.select(FeatureOption.hashcat);
   }
 
@@ -243,6 +260,9 @@ class _AppShellState extends State<AppShell> {
           if (state.selected != FeatureOption.handshakeCapture &&
               state.selected != FeatureOption.hashcat) {
             _disposeHandshakeCubit();
+          }
+          if (state.selected != FeatureOption.hashcat) {
+            _disposeHashcatCubit();
           }
           _speedDialOpen.value = false;
           _historyDetailOpen = false;
@@ -755,7 +775,10 @@ class _AppShellState extends State<AppShell> {
   }
 
   Widget _buildHashcat(HandshakeCubit? cubit) {
-    if (cubit == null) return HashcatPanel(data: _hashcatData);
+    final hashcatCubit = _hashcatCubitFor();
+    if (cubit == null) {
+      return HashcatPanel(data: _hashcatData, cubit: hashcatCubit);
+    }
     return BlocBuilder<HandshakeCubit, HandshakeState>(
       bloc: cubit,
       buildWhen: (previous, current) =>
@@ -763,6 +786,7 @@ class _AppShellState extends State<AppShell> {
           previous.managementMessage != current.managementMessage,
       builder: (context, handshakeState) => HashcatPanel(
         data: _hashcatData,
+        cubit: hashcatCubit,
         onReconnect: cubit.reconnectInterface,
         monitorMode:
             handshakeState.interfaceMode == WirelessInterfaceMode.monitor,

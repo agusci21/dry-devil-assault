@@ -13,6 +13,8 @@ final class _FakeHandle implements IProcessHandle {
       StreamController<String>.broadcast();
   final Completer<int> exitCompleter = Completer<int>();
   int killCalls = 0;
+  int pauseCalls = 0;
+  int resumeCalls = 0;
 
   @override
   Stream<String> get stdoutLines => stdoutController.stream;
@@ -28,6 +30,46 @@ final class _FakeHandle implements IProcessHandle {
 
   @override
   void kill() => killCalls++;
+
+  @override
+  void pause() => pauseCalls++;
+
+  @override
+  void resume() => resumeCalls++;
+}
+
+/// In-memory [Process] used to observe the signals sent by the real handle.
+final class _FakeProcess implements Process {
+  final List<ProcessSignal> signals = <ProcessSignal>[];
+  final Completer<int> _exitCode = Completer<int>();
+
+  /// When non-null, [kill] throws it instead of recording the signal.
+  Object? killError;
+
+  @override
+  int get pid => 4242;
+
+  @override
+  Stream<List<int>> get stdout => const Stream<List<int>>.empty();
+
+  @override
+  Stream<List<int>> get stderr => const Stream<List<int>>.empty();
+
+  @override
+  IOSink get stdin => throw UnimplementedError();
+
+  @override
+  Future<int> get exitCode => _exitCode.future;
+
+  @override
+  bool kill([ProcessSignal signal = ProcessSignal.sigterm]) {
+    final error = killError;
+    if (error != null) throw error;
+    signals.add(signal);
+    return true;
+  }
+
+  void complete(int code) => _exitCode.complete(code);
 }
 
 void main() {
@@ -193,6 +235,66 @@ void main() {
       final code = await handle.exitCode.timeout(const Duration(seconds: 8));
 
       expect(code, isNot(0));
+    });
+  });
+
+  group('DartProcessHandle signals', () {
+    test('pause sends SIGSTOP once even when called twice', () {
+      final process = _FakeProcess();
+      final handle = ProcessRunner.handleFor(process);
+
+      handle.pause();
+      handle.pause();
+
+      expect(process.signals, <ProcessSignal>[ProcessSignal.sigstop]);
+    });
+
+    test('resume sends SIGCONT only after a pause', () {
+      final process = _FakeProcess();
+      final handle = ProcessRunner.handleFor(process);
+
+      handle.resume();
+      expect(process.signals, isEmpty);
+
+      handle.pause();
+      handle.resume();
+      handle.resume();
+
+      expect(process.signals, <ProcessSignal>[
+        ProcessSignal.sigstop,
+        ProcessSignal.sigcont,
+      ]);
+    });
+
+    test('pause and resume are no-ops after the process exits', () async {
+      final process = _FakeProcess();
+      final handle = ProcessRunner.handleFor(process);
+
+      process.complete(0);
+      expect(await handle.exitCode, 0);
+
+      handle.pause();
+      handle.resume();
+
+      expect(process.signals, isEmpty);
+    });
+
+    test('pause and resume swallow errors from a vanished process', () {
+      final process = _FakeProcess()
+        ..killError = ProcessException('sleep', const <String>[]);
+      final handle = ProcessRunner.handleFor(process);
+
+      expect(handle.pause, returnsNormally);
+      expect(handle.resume, returnsNormally);
+    });
+
+    test('pause and resume degrade to no-op on unsupported hosts', () {
+      final process = _FakeProcess()
+        ..killError = UnsupportedError('SIGSTOP is POSIX only');
+      final handle = ProcessRunner.handleFor(process);
+
+      expect(handle.pause, returnsNormally);
+      expect(handle.resume, returnsNormally);
     });
   });
 }

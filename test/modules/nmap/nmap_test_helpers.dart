@@ -36,6 +36,8 @@ final class FakeProcessHandle implements IProcessHandle {
       StreamController<String>.broadcast();
   final Completer<int> exitCompleter = Completer<int>();
   int killCalls = 0;
+  int pauseCalls = 0;
+  int resumeCalls = 0;
 
   @override
   Stream<String> get stdoutLines => stdoutController.stream;
@@ -51,6 +53,12 @@ final class FakeProcessHandle implements IProcessHandle {
 
   @override
   void kill() => killCalls++;
+
+  @override
+  void pause() => pauseCalls++;
+
+  @override
+  void resume() => resumeCalls++;
 
   void emitStdout(String line) => stdoutController.add(line);
 

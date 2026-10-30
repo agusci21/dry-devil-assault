@@ -190,4 +190,10 @@ final class _LoggingProcessHandle implements IProcessHandle {
     _logger.warning('process.stop', 'Deteniendo $_executable.', data: _data);
     _inner.kill();
   }
+
+  @override
+  void pause() => _inner.pause();
+
+  @override
+  void resume() => _inner.resume();
 }

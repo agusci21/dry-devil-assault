@@ -214,14 +214,64 @@ Las features de auditoría ejecutarán herramientas nativas. Instalar en el
 dispositivo:
 
 ```bash
-sudo apt-get install -y nmap aircrack-ng iw
+sudo apt-get install -y nmap aircrack-ng iw hashcat pocl-opencl-icd
 # opcional para HCX y conversión .22000:
 sudo apt-get install -y hcxtools hcxdumptool
 ```
 
-El `.deb` instala `aircrack-ng`/`iw` como dependencias; `hcxtools` y
-`hcxdumptool` quedan como `Suggests` para que una instalación limpia no los
-fuerce.
+El `.deb` instala `hashcat` y `pocl-opencl-icd` como `Depends`; `hcxtools`
+queda en `Recommends` y `hcxdumptool` en `Suggests` para que una instalación
+limpia no fuerce las herramientas de captura.
+
+### Hashcat (cracking WPA)
+
+El módulo Hashcat necesita el binario `hashcat` y un **ICD de OpenCL** que
+exponga al menos un dispositivo:
+
+```bash
+hashcat --version
+hashcat -I        # backends, dispositivos e índices que ofrece el wizard
+```
+
+- **CPU (recomendado en la Pi)**: `pocl-opencl-icd` implementa OpenCL sobre la
+  CPU e instala `/etc/OpenCL/vendors/pocl.icd`. Es la dependencia del `.deb` y
+  lo que usa la Pi Zero 2 W.
+- **GPU**: instala el ICD del fabricante (por ejemplo, el paquete
+  `nvidia-opencl-icd` o `intel-opencl-icd`; en Debian algunos viven en
+  `non-free`). No instales varios ICD incompatibles a la vez: `hashcat -I`
+  debe listar el dispositivo correcto.
+- En la **Pi Zero 2 W no hay GPU utilizable** por hashcat: el cracking es
+  siempre por CPU y el rendimiento WPA (`-m 22000`) es **limitado** (del orden
+  de cientos a pocos miles de hashes por segundo según perfil y dispositivo).
+  Un diccionario grande con reglas puede tardar horas o días.
+- La opción **Forzar (`--force`)** del paso Avanzado solo debe activarse si
+  hashcat falla al inicializar el backend; puede inestabilizar el driver.
+- La app lee la temperatura del SoC desde `thermal_zone0` mediante
+  `ISystemInfoService`. Avisa a 75 °C y, si la auto-pausa está activada
+  (desactivada por defecto), pausa al umbral configurado (80 °C por defecto)
+  con `SIGSTOP` y ofrece **Reanudar** (`SIGCONT`).
+
+**Diccionarios y espacio en disco.** La app escanea `/usr/share/wordlists`,
+`/usr/share/hashcat` y `/opt/dry_devil/wordlists` (hasta 2 niveles, 200
+diccionarios y 2 GB por archivo `.txt`). También copia el diccionario incluido
+`dd_common.txt` a `<appSupport>/dry_devil/hashcat/resources/wordlists/` y lo
+muestra como origen **Incluido**. Los diccionarios del sistema se referencian
+por ruta, no se copian. Antes de instalar wordlists grandes (varios GB),
+comprueba el espacio libre de la tarjeta SD; hashcat escribe restore, potfile y
+resultados en el directorio del trabajo.
+
+**Reglas.** Las cinco reglas propias (`dd_basic`, `dd_years`, `dd_ssid_suffix`,
+`dd_leet`, `dd_combo`) vienen dentro del bundle en `assets/hashcat/rules/` y se
+copian a `<appSupport>/dry_devil/hashcat/resources/rules/` al iniciar un job.
+No hay que instalar reglas del sistema.
+
+**Artefactos del job.** Cada trabajo vive en
+`<appSupport>/dry_devil/hashcat/jobs/<safeId>/` con `restore`,
+`hashcat.potfile`, `found.txt`, `ssid_candidates.txt` (solo diccionario SSID) y
+`hashcat.log`. El potfile y `found.txt` contienen contraseñas en claro: el
+directorio es privado y la UI las muestra enmascaradas salvo que el operador
+pida verlas. Los jobs se conservan 30 días desde su última actividad y el
+historial carga como máximo 50.
 
 La captura de handshakes ofrece tres backends: **HCX 6.x** y **HCX 7.x**
 (`hcxdumptool` + `hcxpcapngtool`) y **airmon** (`airmon-ng` + `airodump-ng`).

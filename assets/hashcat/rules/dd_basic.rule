@@ -1,0 +1,13 @@
+# Dry Devil — reglas básicas: sufijos, prefijos y transformaciones frecuentes.
+# hashcat ejecuta un operando por carácter; añadir texto usa operandos separados
+# por espacios (por ejemplo, "$1 $2 $3" añade "123").
+$1
+$!
+$1 $2 $3
+$2 $0 $2 $4
+^!
+c
+l
+u
+sa@
+se3

@@ -10,6 +10,7 @@ final class HashcatLaunchData extends Equatable {
     required this.hashCount,
     required this.networks,
     required this.autoStopped,
+    this.captureAt,
   });
 
   final String targetLabel;
@@ -17,6 +18,9 @@ final class HashcatLaunchData extends Equatable {
   final int hashCount;
   final List<HandshakeNetwork> networks;
   final bool autoStopped;
+
+  /// Momento de la captura que abrió el asistente.
+  final DateTime? captureAt;
 
   bool get hasHashes => hashCount > 0 && hashPath != null;
 
@@ -27,5 +31,6 @@ final class HashcatLaunchData extends Equatable {
     hashCount,
     networks,
     autoStopped,
+    captureAt,
   ];
 }
