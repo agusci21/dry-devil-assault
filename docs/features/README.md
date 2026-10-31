@@ -7,6 +7,18 @@ Cada feature implementada vive en `docs/features/<feature>/` con, al menos:
 - `data-model.md` — **diagrama de modelo de datos** (Hive), solo si la feature
   persiste datos.
 
+## Features documentadas
+
+- [`nmap/`](nmap/flow.md) — escaneo de redes.
+- [`handshake/`](handshake/flow.md) — captura de handshakes.
+- [`hashcat/`](hashcat/flow.md) — recuperación de hashes.
+- [`bettercap/`](bettercap/flow.md) — motor de auditoría en tiempo real
+  ([modelo de datos](bettercap/data-model.md)).
+- [`debug-http/`](debug-http/flow.md) — consola `/debug`.
+- [`home/`](home/flow.md) — información del sistema y software requerido.
+- [`settings/`](settings/flow.md) — ajustes persistentes.
+- [`software/`](software/flow.md) — requisitos e instalación de herramientas.
+
 ## Plantilla de `flow.md`
 
 ```markdown

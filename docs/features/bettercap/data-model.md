@@ -1,0 +1,179 @@
+# Feature: Bettercap — modelo de datos
+
+El módulo usa **dos cajas Hive** y **archivos de auditoría opcionales**. No
+guarda eventos crudos, credenciales ni el estado del motor.
+
+## Cajas Hive
+
+| Caja | Clave | Contenido | Apertura |
+|---|---|---|---|
+| `bettercap_runs` | `run_<id>` | JSON de `BettercapRun` + `schema_version: 1` | `HiveBettercapStore` (integración) |
+| `bettercap_settings` | `config` | Último plan saneado (`BettercapPlanDraft`) + `schema_version: 1` | `HiveBettercapStore` (integración) |
+
+- Las cajas se abren de forma perezosa dentro de `HiveBettercapStore`, nunca en
+  la UI ni en el cubit.
+- No se usan adapters: los documentos se guardan como mapas JSON-like
+  normalizados.
+- `bettercap_settings` **nunca** contiene objetivos,
+  credenciales ni `Authorization`. El repositorio de settings elimina además
+  claves sensibles (`password`, `username`, `secret`, `token`, etc.) a cualquier
+  profundidad como defensa en profundidad.
+
+## Diagrama ER (cajas/documentos)
+
+```mermaid
+erDiagram
+  BETTERCAP_RUNS ||--o{ BETTERCAP_RUN : "clave run_<id>"
+  BETTERCAP_RUN ||--o{ BETTERCAP_RUN_TARGET : "snapshot de objetivos"
+  BETTERCAP_SETTINGS ||--|| BETTERCAP_PLAN_DRAFT : "clave config"
+
+  BETTERCAP_RUNS {
+    string key PK "run_<id>"
+    int schema_version "1"
+    string payload_json
+  }
+
+  BETTERCAP_RUN {
+    string id PK "yyyyMMdd-HHmmss-4hex"
+    string started_at "ISO-8601 UTC"
+    string ended_at "ISO-8601 UTC"
+    string interface_name
+    string techniques "ids ordenados"
+    int duration_seconds
+    string reason "manual|timeout|engineLost|appExit|failed"
+    string result "stopped|failed"
+    string event_counts "tag -> contador"
+    string export_path "opcional"
+    string error_code "opcional"
+  }
+
+  BETTERCAP_RUN_TARGET {
+    string mac
+    string ipv4
+    string hostname "puede ir vacío"
+  }
+
+  BETTERCAP_SETTINGS {
+    string key PK "config"
+    int schema_version "1"
+    string payload_json
+  }
+
+  BETTERCAP_PLAN_DRAFT {
+    string interface_name "opcional"
+    int duration_minutes "1..30"
+    string techniques "ids ordenados"
+    string arp "full_duplex, internal, interval_ms"
+    string sniff "verbose, local, filter, save_pcap"
+    string dns "domains, address_mode, all, ttl"
+    string http "port, redirect, sslstrip"
+    string https "port, redirect, sslstrip"
+    bool export_events
+  }
+```
+
+`BETTERCAP_RUN_TARGET` no es una caja: se serializa dentro del array `targets`
+del run. `BETTERCAP_PLAN_DRAFT` tampoco es una caja: es el payload decodificado
+de `bettercap_settings`.
+
+## Documento `BettercapRun`
+
+| Campo | Tipo | Notas |
+|---|---|---|
+| `schema_version` | int | Hoy `1`. |
+| `id` | string | `yyyyMMdd-HHmmss-<4hex>`; también es la clave (`run_<id>`). |
+| `started_at` | ISO-8601 UTC | Inicio real, tras arrancar el último módulo. |
+| `ended_at` | ISO-8601 UTC | Fin de la ejecución. |
+| `interface_name` | string | Interfaz usada. |
+| `targets[]` | list | Snapshot inmutable: `{mac, ipv4, hostname}`. |
+| `techniques[]` | list | Ids en orden declarado (`arpSpoof`, `netSniff`, …). |
+| `duration_seconds` | int | Duración efectiva; 0 en fallo de arranque. |
+| `reason` | string | `manual`, `timeout`, `engineLost`, `appExit` o `failed`. |
+| `result` | string | `stopped` o `failed`. |
+| `event_counts` | map | Contadores por tag (sin eventos crudos). |
+| `export_path` | string? | Ruta del `.jsonl` si se exportó. |
+| `error_code` | string? | Código normalizado del fallo. |
+
+### Reglas del historial
+
+- Se guarda **una sola vez** por ejecución (flag `_persisted` en
+  `BettercapPlanRunner`), incluso si luego se detiene el motor.
+- Al guardar se **purga a 50**: se ordenan por `startedAt` ascendente y se
+  eliminan las más antiguas.
+- Los documentos corruptos, sin `id` o sin `started_at`, o con
+  `schema_version` desconocida se **ignoran** y se cuentan/loguean
+  (`bettercap.history_corrupt_ignored`). Nunca rompen la app.
+- Un fallo de arranque del plan registra duración 0, `result: failed`,
+  `reason: failed` y `error_code: bettercap_module_start_failed`.
+
+## Documento `bettercap_settings`
+
+`BettercapDraftCodec` serializa solo los valores reutilizables del asistente:
+
+| Campo | Tipo | Default / regla |
+|---|---|---|
+| `schema_version` | int | `1`. |
+| `interface_name` | string? | Se restaura solo si la interfaz sigue presente. |
+| `duration_minutes` | int | 1–30; fuera de rango → 5. |
+| `techniques[]` | list | Ids válidos; desconocidos se descartan. |
+| `arp.full_duplex` | bool | `true` por defecto en el codec. |
+| `arp.internal` | bool | `false`. |
+| `arp.interval_ms` | int | `500`, `1000` o `2000`; default `1000`. |
+| `sniff.verbose` | bool | `false`. |
+| `sniff.local` | bool | `false`. |
+| `sniff.filter` | string | Preset válido o vacío. |
+| `sniff.save_pcap` | bool | `false`. |
+| `dns.domains[]` | list | Presets permitidos, 1–3; default `lab.test`. |
+| `dns.address_mode` | string | `iface`, `gateway` o `target`. |
+| `dns.all` | bool | `false`. |
+| `dns.ttl` | int | `64` o `1024`; default `1024`. |
+| `http.port` | int | `8080` u `8082`. |
+| `http.redirect` | bool | `false`. |
+| `http.sslstrip` | bool | `false`. |
+| `https.port` | int | `8083` u `8084`. |
+| `https.redirect` | bool | `false`. |
+| `https.sslstrip` | bool | `false`. |
+| `export_events` | bool | `false`. |
+
+- El guardado se hace con **debounce de 500 ms** al cambiar de paso o de valor y
+  al iniciar un plan.
+- Un documento ausente, corrupto o con versión desconocida devuelve los valores
+  por defecto y registra `bettercap.settings_missing` /
+  `bettercap.settings_corrupt`, sin fallar.
+- **No se persisten**: objetivos, credenciales,
+  estado de ejecución ni eventos.
+
+## Archivos fuera de Hive
+
+| Ruta | Permisos | Contenido |
+|---|---|---|
+| `/var/log/dry_devil/bettercap/` | `0750` | Directorio de exportación y capturas. |
+| `/var/log/dry_devil/bettercap/<runId>.jsonl` | `0600` | Una línea JSON cruda por evento (opt-in). |
+| `/var/log/dry_devil/bettercap/capture-<runId>.pcap` | Creado por Bettercap | Captura si `savePcap` está activo. |
+
+- El exportador crea el directorio (`0750`) y el archivo (`0600`) al abrirlo,
+  después de que todos los módulos arranquen. Si el plan hace rollback no se
+  crea un archivo vacío.
+- Formato JSONL: una línea por evento, flush cada 1 s o 50 eventos. Tope
+  **5 MiB** por ejecución; al alcanzarlo deja de escribir y la UI avisa
+  `Exportación truncada (5 MiB)`.
+- El `.pcap` lo crea Bettercap y **no** se rota ni se borra automáticamente:
+  queda para el operador. El `.jsonl` tampoco se purga con el historial.
+- Un fallo de exportación no aborta el plan; se registra y se avisa.
+
+## Acceso
+
+```
+BettercapCubit
+  → IBettercapPlanService / IBettercapHistoryService
+    → IBettercapSettingsRepository / IBettercapHistoryRepository
+      → IBettercapStore
+        → HiveBettercapStore → Hive
+```
+
+- `BettercapHistoryRepository` mapea `BettercapRun.toJson/fromJson`, ordena por
+  `startedAt` descendente y aplica la purga.
+- `BettercapSettingsRepository` delega el saneado en `BettercapDraftCodec` y
+  filtra claves sensibles antes de escribir.
+- El repositorio del motor entrega la ejecución a `IBettercapRunRecorder`; el
+  cubit solo recarga la lista con `IBettercapHistoryService.listRuns`.

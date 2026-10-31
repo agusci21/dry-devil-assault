@@ -354,3 +354,84 @@ En el dispositivo la app corre como root, así que `nmap` se ejecuta directament
 En un portátil de desarrollo con usuario normal, la feature Nmap antepone
 `sudo -n`; si sudo requiere contraseña, el escaneo falla con un mensaje en la
 consola. Ver `docs/features/nmap/flow.md`.
+
+## Bettercap
+
+El módulo Bettercap usa un proceso hijo real (`bettercap`) con su API REST y
+WebSocket en loopback. La app **no arranca el motor al abrir el panel**: el
+operador debe pulsar el icono de reproducción de la cabecera.
+
+### Requisitos
+
+- `bettercap` **>= 2.30** en `PATH`.
+- La app debe correr como **root** (ADR 0003) para `net.recon`, `net.probe`,
+  `arp.spoof`, `net.sniff` y los proxies.
+- Una interfaz con IPv4. El panel lista las interfaces detectadas con `ip`.
+
+El paquete `.deb` declara `bettercap` en `Recommends` (no en `Depends`) para no
+romper instalaciones mínimas sin repositorio de Bettercap. Comprueba el estado
+con:
+
+```bash
+which bettercap
+bettercap -version
+id -u
+```
+
+Si falta, instálalo desde la tarjeta **Software requerido** del Home o con:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y --no-install-recommends bettercap
+```
+
+### Arranque y parada
+
+El motor se lanza como:
+
+```text
+bettercap -no-colors -no-history -iface <iface> -caplet <caplet-temporal>
+```
+
+El caplet se escribe en `/tmp/dd_bettercap_<pid>_<rand>/engine.cap` con
+permisos `0600` (directorio `0700`) y contiene usuario/contraseña efímeros de la
+API en `127.0.0.1`; se borra al parar. La app nunca usa `kill -9`: envía
+`SIGINT` y espera el cierre ordenado.
+
+El servicio systemd incluye:
+
+```ini
+ExecStop=-/usr/bin/pkill -INT -x bettercap
+ExecStopPost=-/usr/bin/pkill -INT -x bettercap
+```
+
+para que un reinicio del servicio no deje un motor huérfano. Si el proceso muere
+de forma inesperada, el panel pasa a estado `Motor perdido` y muestra el aviso
+de restauración ARP.
+
+### Red y restauración
+
+- Las técnicas de ataque requieren una red propia o autorizada; el botón de
+  inicio es de mantener 1,5 s.
+- Al detener el plan se ejecutan los `off` en orden inverso y `arp.spoof off`
+  antes de apagar `net.probe`/`net.recon`.
+- Si la restauración falla, la UI muestra un aviso persistente
+  `Restauración ARP pendiente/fallida`. Cierra el motor, detén procesos
+  `bettercap` y, si hace falta, reinicia la red del equipo.
+- Los eventos se exportan solo si el operador lo activa, a
+  `/var/log/dry_devil/bettercap/<runId>.jsonl` (directorio `0750`, archivo
+  `0600`, tope 5 MiB). Las capturas `.pcap` quedan en
+  `/var/log/dry_devil/bettercap/capture-<runId>.pcap`.
+
+### Diagnóstico
+
+| Síntoma | Revisar |
+|---|---|
+| `No se encontró bettercap` | `which bettercap`, `bettercap -version`. |
+| `Se requiere root` | `id -u` debe devolver `0`. |
+| `Motor huérfano` | `pgrep -x bettercap`; la app intenta `pkill -INT` una vez. |
+| No hay interfaces | `ip -o -4 addr show`. |
+| El motor no responde | `journalctl -u dry_devil`, eventos `bettercap.*`, caplet en `/tmp`. |
+
+Ver [`docs/features/bettercap/flow.md`](features/bettercap/flow.md) y
+[`data-model.md`](features/bettercap/data-model.md).

@@ -5,6 +5,10 @@ kiosk táctil (scroll con controles, botones grandes). Pensada para pentesting y
 **autorizadas**.
 
 > ⚠️ **Uso autorizado únicamente.** Auditar redes ajenas sin permiso es ilegal.
+> Dry Devil debe usarse solo en redes propias o en auditorías con autorización
+> escrita del propietario. Las técnicas de Bettercap (ARP spoofing, sniffing,
+> DNS spoofing y proxies) pueden interrumpir la conectividad; están pensadas
+> para un entorno autorizado y controlado.
 
 ## Estado
 
@@ -39,6 +43,12 @@ Base de arquitectura lista para que un LLM genere las features. Hoy implementa:
 - **Hashcat**: pantalla placeholder a la que se navega automáticamente tras una
   captura con hashes; muestra la captura y la ruta del `.22000` para la futura
   ejecución de `hashcat -m 22000`.
+- **Bettercap**: motor real como proceso hijo con API REST/WebSocket en
+  loopback; cuatro vistas (**Sesión**, **Hosts**, **Eventos (crudo)** y **Plan**)
+  más un asistente de 5 pasos, descubrimiento y selección de objetivos, buffer
+  acotado de eventos, historial local y exportación JSONL opcional. Requiere
+  `bettercap` >= 2.30 y root. Ver
+  [`docs/features/bettercap/flow.md`](docs/features/bettercap/flow.md).
 - **Shell**: panel superpuesto desplegable con las features potenciales
   (Escaneo de redes · Vulnerabilidades · Captura de handshakes · Ajustes).
 - **Logs de auditoría**: archivo JSON Lines rotado en

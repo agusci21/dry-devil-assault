@@ -42,6 +42,13 @@ void main() {
             stderr: '',
           ),
         ],
+        'bettercap': [
+          const CommandResult(
+            exitCode: 0,
+            stdout: 'bettercap 2.32\n',
+            stderr: '',
+          ),
+        ],
       });
     final report = await SoftwareRepository(processRunner: runner).check();
     expect(report.valueOrNull!.allInstalled, isTrue);
@@ -49,7 +56,11 @@ void main() {
       report.valueOrNull!.tool(SoftwareToolId.nmap)?.version,
       'Nmap version 7.95',
     );
-    expect(runner.calls, hasLength(5));
+    expect(
+      report.valueOrNull!.tool(SoftwareToolId.bettercap)?.version,
+      'bettercap 2.32',
+    );
+    expect(runner.calls, hasLength(6));
   });
 
   test('missing tools are reported instead of failing the check', () async {
@@ -228,6 +239,6 @@ void main() {
         .install(const InstallSoftwareQuery([]));
     expect(result.isSuccess, isTrue);
     expect(runner.calls.where((call) => call.executable == 'apt-get'), isEmpty);
-    expect(runner.calls, hasLength(5));
+    expect(runner.calls, hasLength(6));
   });
 }

@@ -11,9 +11,14 @@ void main() {
     expect(SoftwareToolId.hcxdumptool.versionArguments, ['-v']);
     expect(SoftwareToolId.hcxpcapngtool.versionArguments, ['-v']);
     expect(SoftwareToolId.iw.versionArguments, ['--version']);
+    expect(SoftwareToolId.bettercap.executable, 'bettercap');
+    expect(SoftwareToolId.bettercap.versionArguments, ['-version']);
     expect(SoftwareToolId.hcxpcapngtool.packageName, 'hcxtools');
     expect(SoftwareToolId.nmap.packageName, 'nmap');
+    expect(SoftwareToolId.bettercap.packageName, 'bettercap');
     expect(SoftwareToolId.hcxdumptool.label, 'hcxdumptool');
+    expect(SoftwareToolId.bettercap.label, 'Bettercap');
+    expect(SoftwareToolId.bettercap.isOptional, isFalse);
   });
 
   test('reports missing tools and sorted unique packages', () {

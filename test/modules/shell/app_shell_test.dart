@@ -143,6 +143,8 @@ void main() {
     expect(find.text('Historial'), findsOneWidget);
     expect(find.text('Vulnerabilidades'), findsOneWidget);
     expect(find.text('Captura de handshakes'), findsOneWidget);
+    // El panel puede renderizar la lista compacta y la expandida a la vez.
+    expect(find.text('Bettercap'), findsWidgets);
     expect(find.text('Ajustes'), findsOneWidget);
     expect(find.byType(SystemInfoPanel), findsOneWidget);
   });

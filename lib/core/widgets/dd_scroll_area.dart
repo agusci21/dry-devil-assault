@@ -17,6 +17,7 @@ final class DdScrollArea extends StatefulWidget {
     this.controller,
     this.padding = EdgeInsets.zero,
     this.buttonSize = AppConstants.minTouchTarget,
+    this.hideControlsWhenNotScrollable = false,
   });
 
   /// Fraction of the viewport advanced by each scroll-button press.
@@ -32,6 +33,13 @@ final class DdScrollArea extends StatefulWidget {
   final ScrollController? controller;
   final EdgeInsetsGeometry padding;
   final double buttonSize;
+
+  /// Oculta la barra y los botones cuando el contenido cabe entero.
+  ///
+  /// La vista sigue usando un `SingleChildScrollView` para medir el contenido,
+  /// pero sin controles visibles si no hay overflow. Al crecer el contenido
+  /// (por ejemplo, al mostrar interfaces virtuales) reaparecen solos.
+  final bool hideControlsWhenNotScrollable;
 
   @override
   State<DdScrollArea> createState() => _DdScrollAreaState();
@@ -87,6 +95,10 @@ class _DdScrollAreaState extends State<DdScrollArea> {
 
   @override
   Widget build(BuildContext context) {
+    final hasOverflow =
+        _lastMaxScrollExtent != null && _lastMaxScrollExtent! > 0;
+    final showControls = !widget.hideControlsWhenNotScrollable || hasOverflow;
+
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -108,7 +120,7 @@ class _DdScrollAreaState extends State<DdScrollArea> {
             },
             child: Scrollbar(
               controller: _controller,
-              thumbVisibility: true,
+              thumbVisibility: showControls,
               child: SingleChildScrollView(
                 controller: _controller,
                 padding: widget.padding,
@@ -117,35 +129,37 @@ class _DdScrollAreaState extends State<DdScrollArea> {
             ),
           ),
         ),
-        const SizedBox(width: DdSpacing.sm),
-        Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Semantics(
-              button: true,
-              label: 'Desplazar hacia arriba',
-              child: DdIconButton(
-                icon: Icons.keyboard_arrow_up,
-                size: widget.buttonSize,
-                onPressed: _canScrollUp
-                    ? () => _scrollBy(-DdScrollArea.buttonStepFraction)
-                    : null,
+        if (showControls) ...[
+          const SizedBox(width: DdSpacing.sm),
+          Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Semantics(
+                button: true,
+                label: 'Desplazar hacia arriba',
+                child: DdIconButton(
+                  icon: Icons.keyboard_arrow_up,
+                  size: widget.buttonSize,
+                  onPressed: _canScrollUp
+                      ? () => _scrollBy(-DdScrollArea.buttonStepFraction)
+                      : null,
+                ),
               ),
-            ),
-            const SizedBox(height: DdSpacing.sm),
-            Semantics(
-              button: true,
-              label: 'Desplazar hacia abajo',
-              child: DdIconButton(
-                icon: Icons.keyboard_arrow_down,
-                size: widget.buttonSize,
-                onPressed: _canScrollDown
-                    ? () => _scrollBy(DdScrollArea.buttonStepFraction)
-                    : null,
+              const SizedBox(height: DdSpacing.sm),
+              Semantics(
+                button: true,
+                label: 'Desplazar hacia abajo',
+                child: DdIconButton(
+                  icon: Icons.keyboard_arrow_down,
+                  size: widget.buttonSize,
+                  onPressed: _canScrollDown
+                      ? () => _scrollBy(DdScrollArea.buttonStepFraction)
+                      : null,
+                ),
               ),
-            ),
-          ],
-        ),
+            ],
+          ),
+        ],
       ],
     );
   }

@@ -1,7 +1,7 @@
 import 'package:equatable/equatable.dart';
 
 /// Native tools required by the auditing modules.
-enum SoftwareToolId { nmap, hashcat, hcxdumptool, hcxpcapngtool, iw }
+enum SoftwareToolId { nmap, hashcat, hcxdumptool, hcxpcapngtool, iw, bettercap }
 
 extension SoftwareToolInfo on SoftwareToolId {
   String get label => switch (this) {
@@ -10,6 +10,7 @@ extension SoftwareToolInfo on SoftwareToolId {
     SoftwareToolId.hcxdumptool => 'hcxdumptool',
     SoftwareToolId.hcxpcapngtool => 'hcxpcapngtool (hcxtools)',
     SoftwareToolId.iw => 'iw',
+    SoftwareToolId.bettercap => 'Bettercap',
   };
 
   String get executable => switch (this) {
@@ -18,10 +19,12 @@ extension SoftwareToolInfo on SoftwareToolId {
     SoftwareToolId.hcxdumptool => 'hcxdumptool',
     SoftwareToolId.hcxpcapngtool => 'hcxpcapngtool',
     SoftwareToolId.iw => 'iw',
+    SoftwareToolId.bettercap => 'bettercap',
   };
 
   List<String> get versionArguments => switch (this) {
     SoftwareToolId.hcxdumptool || SoftwareToolId.hcxpcapngtool => const ['-v'],
+    SoftwareToolId.bettercap => const ['-version'],
     _ => const ['--version'],
   };
 

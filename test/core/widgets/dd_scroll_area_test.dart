@@ -89,6 +89,38 @@ void main() {
     }
   });
 
+  testWidgets('hides controls when requested and content fits', (tester) async {
+    await tester.pumpWidget(
+      _wrap(
+        const DdScrollArea(
+          hideControlsWhenNotScrollable: true,
+          child: Text('short'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byIcon(Icons.keyboard_arrow_up), findsNothing);
+    expect(find.byIcon(Icons.keyboard_arrow_down), findsNothing);
+  });
+
+  testWidgets('shows controls again when requested and content overflows', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        DdScrollArea(
+          hideControlsWhenNotScrollable: true,
+          child: _longContent(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byIcon(Icons.keyboard_arrow_up), findsOneWidget);
+    expect(find.byIcon(Icons.keyboard_arrow_down), findsOneWidget);
+  });
+
   testWidgets('owns and disposes an internal controller', (tester) async {
     await tester.pumpWidget(_wrap(DdScrollArea(child: _longContent())));
     await tester.pumpAndSettle();

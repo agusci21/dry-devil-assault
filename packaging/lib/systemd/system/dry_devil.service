@@ -13,6 +13,10 @@ LogsDirectory=dry_devil
 LogsDirectoryMode=0755
 SyslogIdentifier=dry_devil
 ExecStart=/opt/dry_devil/dry_devil
+# Bettercap se lanza como proceso hijo. Un reinicio del servicio no debe dejar
+# un motor huérfano; SIGINT permite restaurar ARP y cerrar la API ordenadamente.
+ExecStop=-/usr/bin/pkill -INT -x bettercap
+ExecStopPost=-/usr/bin/pkill -INT -x bettercap
 Restart=always
 RestartSec=2
 

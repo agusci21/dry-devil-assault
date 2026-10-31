@@ -25,7 +25,14 @@ final class DdStatusIndicator extends StatelessWidget {
           decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         ),
         const SizedBox(width: DdSpacing.sm),
-        DdText(label, variant: DdTextVariant.label),
+        Flexible(
+          child: DdText(
+            label,
+            variant: DdTextVariant.label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
       ],
     );
   }

@@ -8,6 +8,20 @@ import 'package:dry_devil/core/logging/noop_app_logger.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
 import 'package:dry_devil/integrations/app_lifecycle/app_lifecycle.dart';
 import 'package:dry_devil/integrations/app_lifecycle/i_app_lifecycle.dart';
+import 'package:dry_devil/integrations/app_shutdown/app_shutdown_coordinator.dart';
+import 'package:dry_devil/integrations/app_shutdown/i_app_shutdown_coordinator.dart';
+import 'package:dry_devil/integrations/bettercap/bettercap_api_client_factory.dart';
+import 'package:dry_devil/integrations/bettercap/bettercap_caplet_store.dart';
+import 'package:dry_devil/integrations/bettercap/bettercap_event_exporter.dart';
+import 'package:dry_devil/integrations/bettercap/bettercap_network_interfaces_source.dart';
+import 'package:dry_devil/integrations/bettercap/bettercap_port_allocator.dart';
+import 'package:dry_devil/integrations/bettercap/bettercap_port_probe.dart';
+import 'package:dry_devil/integrations/bettercap/i_bettercap_api_client_factory.dart';
+import 'package:dry_devil/integrations/bettercap/i_bettercap_caplet_store.dart';
+import 'package:dry_devil/integrations/bettercap/i_bettercap_event_exporter.dart';
+import 'package:dry_devil/integrations/bettercap/i_network_interfaces_source.dart';
+import 'package:dry_devil/integrations/bettercap/i_port_allocator.dart';
+import 'package:dry_devil/integrations/bettercap/i_port_probe.dart';
 import 'package:dry_devil/integrations/filesystem/directory_browser.dart';
 import 'package:dry_devil/integrations/filesystem/i_directory_browser.dart';
 import 'package:dry_devil/integrations/hashcat/hashcat_files.dart';
@@ -21,10 +35,12 @@ import 'package:dry_devil/integrations/logging/in_memory_log_sink.dart';
 import 'package:dry_devil/integrations/nmap_output/i_nmap_xml_output.dart';
 import 'package:dry_devil/integrations/nmap_output/nmap_xml_output.dart';
 import 'package:dry_devil/integrations/process/i_process_runner.dart';
+import 'package:dry_devil/integrations/storage/hive_bettercap_store.dart';
 import 'package:dry_devil/integrations/storage/hive_handshake_history_store.dart';
 import 'package:dry_devil/integrations/storage/hive_hashcat_job_store.dart';
 import 'package:dry_devil/integrations/storage/hive_nmap_history_store.dart';
 import 'package:dry_devil/integrations/storage/hive_settings_store.dart';
+import 'package:dry_devil/integrations/storage/i_bettercap_store.dart';
 import 'package:dry_devil/integrations/storage/i_handshake_history_store.dart';
 import 'package:dry_devil/integrations/storage/i_hashcat_job_store.dart';
 import 'package:dry_devil/integrations/storage/i_nmap_history_store.dart';
@@ -32,6 +48,21 @@ import 'package:dry_devil/integrations/storage/i_settings_store.dart';
 import 'package:dry_devil/integrations/logging/logging_process_runner.dart';
 import 'package:dry_devil/integrations/system_info_source/i_system_info_source.dart';
 import 'package:dry_devil/integrations/system_info_source/system_info_source.dart';
+import 'package:dry_devil/modules/bettercap/components/bettercap_panel/cubit/bettercap_cubit.dart';
+import 'package:dry_devil/modules/bettercap/repositories/bettercap_engine/bettercap_engine_repository.dart';
+import 'package:dry_devil/modules/bettercap/repositories/bettercap_engine/i_bettercap_engine_repository.dart';
+import 'package:dry_devil/modules/bettercap/repositories/bettercap_engine/i_bettercap_run_recorder.dart';
+import 'package:dry_devil/modules/bettercap/repositories/bettercap_history/bettercap_history_repository.dart';
+import 'package:dry_devil/modules/bettercap/repositories/bettercap_history/bettercap_run_recorder.dart';
+import 'package:dry_devil/modules/bettercap/repositories/bettercap_history/i_bettercap_history_repository.dart';
+import 'package:dry_devil/modules/bettercap/repositories/bettercap_settings/bettercap_settings_repository.dart';
+import 'package:dry_devil/modules/bettercap/repositories/bettercap_settings/i_bettercap_settings_repository.dart';
+import 'package:dry_devil/modules/bettercap/services/bettercap_engine/bettercap_engine_service.dart';
+import 'package:dry_devil/modules/bettercap/services/bettercap_engine/i_bettercap_engine_service.dart';
+import 'package:dry_devil/modules/bettercap/services/bettercap_history/bettercap_history_service.dart';
+import 'package:dry_devil/modules/bettercap/services/bettercap_history/i_bettercap_history_service.dart';
+import 'package:dry_devil/modules/bettercap/services/bettercap_plan/bettercap_plan_service.dart';
+import 'package:dry_devil/modules/bettercap/services/bettercap_plan/i_bettercap_plan_service.dart';
 import 'package:dry_devil/modules/debug_http/repositories/debug_events/debug_events_repository.dart';
 import 'package:dry_devil/modules/debug_http/repositories/debug_events/i_debug_events_repository.dart';
 import 'package:dry_devil/modules/debug_http/repositories/debug_events/query/read_debug_events_query.dart';
@@ -99,6 +130,10 @@ void main() {
     IoCManager.registerDependencies();
 
     expect(IoCManager.get<IAppLifecycle>(), isA<AppLifecycle>());
+    expect(
+      IoCManager.get<IAppShutdownCoordinator>(),
+      isA<AppShutdownCoordinator>(),
+    );
     expect(IoCManager.get<IAppLogger>(), isA<NoopAppLogger>());
     expect(IoCManager.get<IProcessRunner>(), isA<LoggingProcessRunner>());
     expect(
@@ -151,6 +186,53 @@ void main() {
     expect(IoCManager.get<IHashcatRepository>(), isA<HashcatRepository>());
     expect(IoCManager.get<IHashcatService>(), isA<HashcatService>());
     expect(IoCManager.get<HashcatCubit>(), isA<HashcatCubit>());
+    expect(IoCManager.get<IBettercapStore>(), isA<HiveBettercapStore>());
+    expect(
+      IoCManager.get<IBettercapApiClientFactory>(),
+      isA<BettercapApiClientFactory>(),
+    );
+    expect(IoCManager.get<ICapletStore>(), isA<BettercapCapletStore>());
+    expect(IoCManager.get<IPortAllocator>(), isA<BettercapPortAllocator>());
+    expect(IoCManager.get<IPortProbe>(), isA<BettercapPortProbe>());
+    expect(
+      IoCManager.get<INetworkInterfacesSource>(),
+      isA<BettercapNetworkInterfacesSource>(),
+    );
+    expect(
+      IoCManager.get<IBettercapEventExporter>(),
+      isA<BettercapEventExporter>(),
+    );
+    expect(
+      IoCManager.get<IBettercapHistoryRepository>(),
+      isA<BettercapHistoryRepository>(),
+    );
+    expect(
+      IoCManager.get<IBettercapRunRecorder>(),
+      isA<BettercapRunRecorder>(),
+    );
+    expect(
+      IoCManager.get<IBettercapSettingsRepository>(),
+      isA<BettercapSettingsRepository>(),
+    );
+    expect(
+      IoCManager.get<IBettercapEngineRepository>(),
+      isA<BettercapEngineRepository>(),
+    );
+    expect(
+      IoCManager.get<IBettercapEngineService>(),
+      isA<BettercapEngineService>(),
+    );
+    expect(
+      IoCManager.get<IBettercapPlanService>(),
+      isA<BettercapPlanService>(),
+    );
+    expect(
+      IoCManager.get<IBettercapHistoryService>(),
+      isA<BettercapHistoryService>(),
+    );
+    final bettercapCubit = IoCManager.get<BettercapCubit>();
+    expect(bettercapCubit, isA<BettercapCubit>());
+    addTearDown(bettercapCubit.close);
     expect(IoCManager.get<ISoftwareRepository>(), isA<SoftwareRepository>());
     expect(IoCManager.get<ISoftwareService>(), isA<SoftwareService>());
     expect(

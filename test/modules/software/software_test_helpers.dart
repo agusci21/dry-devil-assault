@@ -27,6 +27,7 @@ SoftwareReport reportWith({
           SoftwareToolId.hcxpcapngtool =>
             convertVersion ?? 'hcxpcapngtool 7.1.2',
           SoftwareToolId.iw => 'iw version 6.7',
+          SoftwareToolId.bettercap => 'bettercap 2.32',
         },
       ),
   ]);
@@ -75,10 +76,7 @@ final class QueuedSoftwareProcessRunner implements IProcessRunner {
   }
 
   @override
-  Future<IProcessHandle> start(
-    String executable,
-    List<String> arguments,
-  ) {
+  Future<IProcessHandle> start(String executable, List<String> arguments) {
     throw UnimplementedError('start is not used by SoftwareRepository');
   }
 }

@@ -156,3 +156,30 @@ El log no guarda contraseñas ni claves: los argumentos se redactan y el stdout
 de las herramientas no se persiste (solo el final del stderr cuando un comando
 falla). Aun así, contiene direcciones IP, BSSID, rutas y mensajes de error del
 sistema: trátalo como material de auditoría y no lo publiques sin revisarlo.
+
+## Bettercap
+
+El motor Bettercap se ejecuta como proceso hijo y escribe sus propios eventos
+en la vista **Eventos (crudo)** del panel. Dry Devil no persiste esos eventos
+por defecto: el buffer en memoria es FIFO de 500, con una ventana visible de
+120 y un tope de 2048 caracteres por línea (4096 en el detalle).
+
+- **Exportación opt-in**: si el operador activa `Exportar eventos`, se escribe
+  JSONL en `/var/log/dry_devil/bettercap/<runId>.jsonl` (directorio `0750`,
+  archivo `0600`, flush cada 1 s o 50 eventos, tope 5 MiB).
+- **Sin credenciales en logs**: el usuario/contraseña de la API se generan por
+  ejecución, viven en el caplet temporal `0600` y se borran al parar. No se
+  escriben en Hive, en el historial ni en el log de auditoría.
+- **Historial**: caja Hive `bettercap_runs`, 50 ejecuciones como máximo. La UI
+  muestra las últimas 5 en Sesión y el listado completo en Historial.
+- **Eventos de auditoría**: los fallos de arranque, parada, restauración ARP y
+  exportación usan los eventos `bettercap.*` del logger normalizado
+  (`bettercap.engine_started`, `bettercap.engine_stopped`,
+  `bettercap.run_record_failed`, etc.).
+
+Para diagnosticar por SSH:
+
+```bash
+sudo journalctl -u dry_devil -b --no-pager | grep -i bettercap
+sudo ls -l /var/log/dry_devil/bettercap
+```

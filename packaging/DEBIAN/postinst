@@ -28,4 +28,18 @@ else
   echo "dry-devil: instala hashcat (y pocl-opencl-icd para CPU) para usar el módulo Hashcat." >&2
 fi
 
+# Diagnóstico de Bettercap. Va en Recommends para no romper instalaciones
+# mínimas sin el repositorio; el módulo exige >= 2.30 y root en runtime.
+if command -v bettercap >/dev/null 2>&1; then
+  version="$(bettercap -version 2>/dev/null | head -n1 || true)"
+  if [ -n "$version" ]; then
+    echo "dry-devil: bettercap detectado: $version"
+  else
+    echo "dry-devil: aviso: 'bettercap -version' no devolvió una versión." >&2
+  fi
+else
+  echo "dry-devil: aviso: no se encontró 'bettercap'." >&2
+  echo "dry-devil: instala bettercap >= 2.30 para usar el módulo Bettercap." >&2
+fi
+
 exit 0
