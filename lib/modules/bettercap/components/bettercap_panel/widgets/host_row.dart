@@ -1,85 +1,107 @@
 import 'package:flutter/material.dart';
 
 import 'package:dry_devil/application/theme/app_theme.dart';
-import 'package:dry_devil/core/widgets/dd_icon_button.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
 import 'package:dry_devil/modules/bettercap/entities/bettercap_host.dart';
 
-/// Fila compacta y de solo lectura de un host.
+/// Fila compacta de un host, seleccionable cuando recibe [onTap].
 ///
-/// El botón `i` abre el detalle con IPv6, hostname, alias, vendor, fechas y
-/// metadatos. La fila no selecciona objetivos porque la UI actual solo muestra
-/// hosts.
+/// El nombre (hostname o alias) es el título y la IPv4 el subtítulo. Si el host
+/// no tiene nombre, la IPv4 pasa a ser el título. La MAC y el resto de datos no
+/// se muestran en la lista. Sin [onTap] la fila es de solo lectura.
 final class HostRow extends StatelessWidget {
-  const HostRow({super.key, required this.host, this.onDetails});
+  const HostRow({
+    super.key,
+    required this.host,
+    this.selected = false,
+    this.onTap,
+  });
 
   final BettercapHost host;
-  final VoidCallback? onDetails;
+  final bool selected;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final name = _name(host);
+    final ipv4 = host.ipv4;
+    final title = name ?? ipv4 ?? 'Sin IPv4';
+    final subtitle = name == null ? null : (ipv4 ?? 'Sin IPv4');
+
+    final semanticsLabel = [
+      title,
+      ?subtitle,
+      if (onTap != null) selected ? 'seleccionado' : 'no seleccionado',
+    ].join(', ');
 
     return Semantics(
       key: ValueKey<String>('bettercap-host-row-${host.mac}'),
-      label: '${host.displayName}, ${host.ipv4 ?? 'sin IPv4'}',
+      button: onTap != null,
+      selected: onTap == null ? null : selected,
+      label: semanticsLabel,
       child: Material(
-        color: AppColors.surface,
+        color: selected ? AppColors.surfaceAlt : AppColors.surface,
         borderRadius: BorderRadius.circular(8),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 40),
-          padding: const EdgeInsets.symmetric(horizontal: DdSpacing.xs),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 116,
-                child: DdText(
-                  host.ipv4 ?? 'Sin IPv4',
-                  variant: DdTextVariant.mono,
-                  color: host.ipv4 == null ? AppColors.textSecondary : null,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            padding: const EdgeInsets.symmetric(
+              horizontal: DdSpacing.xs,
+              vertical: DdSpacing.xs,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      DdText(
+                        title,
+                        variant: name == null
+                            ? DdTextVariant.mono
+                            : DdTextVariant.label,
+                        color: ipv4 == null && name == null
+                            ? AppColors.textSecondary
+                            : null,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (subtitle != null)
+                        DdText(
+                          subtitle,
+                          variant: DdTextVariant.caption,
+                          color: AppColors.textSecondary,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: DdSpacing.xs),
-              Expanded(
-                child: DdText(
-                  name,
-                  variant: DdTextVariant.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              const SizedBox(width: DdSpacing.xs),
-              SizedBox(
-                width: 120,
-                child: DdText(
-                  host.mac,
-                  variant: DdTextVariant.caption,
-                  color: AppColors.textSecondary,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              if (onDetails != null)
-                DdIconButton(
-                  key: ValueKey<String>('bettercap-host-detail-${host.mac}'),
-                  icon: Icons.info_outline,
-                  size: 36,
-                  onPressed: onDetails,
-                ),
-            ],
+                if (onTap != null)
+                  Icon(
+                    selected ? Icons.check_box : Icons.check_box_outline_blank,
+                    size: 24,
+                    color: selected
+                        ? AppColors.primary
+                        : AppColors.textSecondary,
+                  ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  String _name(BettercapHost host) {
+  String? _name(BettercapHost host) {
     final hostname = host.hostname?.trim();
     if (hostname != null && hostname.isNotEmpty) return hostname;
     final alias = host.alias?.trim();
     if (alias != null && alias.isNotEmpty) return alias;
-    return '—';
+    return null;
   }
 }

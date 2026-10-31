@@ -5,6 +5,26 @@ import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/modules/settings/entities/app_settings.dart';
 import 'package:dry_devil/modules/settings/entities/directory_entry.dart';
 
+/// Top-level sections of the settings panel.
+///
+/// The section title and subtitle feed the shell appbar, so adding a module
+/// only needs a new enum value.
+enum SettingsSection {
+  general(headerTitle: 'General', headerSubtitle: 'Ajustes'),
+  bettercap(
+    headerTitle: 'Bettercap',
+    headerSubtitle: 'Descubrimiento de hosts',
+  );
+
+  const SettingsSection({
+    required this.headerTitle,
+    required this.headerSubtitle,
+  });
+
+  final String headerTitle;
+  final String headerSubtitle;
+}
+
 /// State of the settings panel.
 ///
 /// One immutable snapshot drives the whole screen: the persisted settings,
@@ -13,6 +33,7 @@ import 'package:dry_devil/modules/settings/entities/directory_entry.dart';
 final class SettingsState extends Equatable {
   const SettingsState({
     this.settings = AppSettings.defaults,
+    this.section = SettingsSection.general,
     this.browsePath = AppConstants.defaultLogDirectory,
     this.directories = const <DirectoryEntry>[],
     this.isLoading = true,
@@ -24,6 +45,9 @@ final class SettingsState extends Equatable {
   });
 
   final AppSettings settings;
+
+  /// Active top-level tab.
+  final SettingsSection section;
 
   /// Directory currently listed by the touch picker.
   final String browsePath;
@@ -50,6 +74,7 @@ final class SettingsState extends Equatable {
 
   SettingsState copyWith({
     AppSettings? settings,
+    SettingsSection? section,
     String? browsePath,
     List<DirectoryEntry>? directories,
     bool? isLoading,
@@ -62,6 +87,7 @@ final class SettingsState extends Equatable {
   }) {
     return SettingsState(
       settings: settings ?? this.settings,
+      section: section ?? this.section,
       browsePath: browsePath ?? this.browsePath,
       directories: directories ?? this.directories,
       isLoading: isLoading ?? this.isLoading,
@@ -76,6 +102,7 @@ final class SettingsState extends Equatable {
   @override
   List<Object?> get props => [
     settings,
+    section,
     browsePath,
     Object.hashAll(directories),
     isLoading,

@@ -35,7 +35,12 @@ import '../software/software_test_helpers.dart';
 
 import '../../test_helpers.dart';
 
-void _registerFakeIoc({NmapCubit? nmapCubit, NmapHistoryCubit? historyCubit}) {
+void _registerFakeIoc({
+  NmapCubit? nmapCubit,
+  NmapHistoryCubit? historyCubit,
+  FakeSettingsService? settingsService,
+  FakeAppLifecycle? lifecycle,
+}) {
   final injector = Injector();
   IoCManager.registerDependencies(injector: injector);
   injector.registerFactory<SystemInfoCubit>(
@@ -66,8 +71,8 @@ void _registerFakeIoc({NmapCubit? nmapCubit, NmapHistoryCubit? historyCubit}) {
   );
   injector.registerFactory<SettingsCubit>(
     () => SettingsCubit(
-      service: FakeSettingsService(),
-      lifecycle: FakeAppLifecycle(),
+      service: settingsService ?? FakeSettingsService(),
+      lifecycle: lifecycle ?? FakeAppLifecycle(),
     ),
   );
 }
@@ -212,7 +217,9 @@ void main() {
     expect(find.byIcon(Icons.chevron_left), findsNothing);
   });
 
-  testWidgets('selecting settings shows the settings panel', (tester) async {
+  testWidgets('selecting settings shows the settings panel and appbar', (
+    tester,
+  ) async {
     setViewport(tester, const Size(1024, 768));
     _registerFakeIoc();
     await tester.pumpWidget(_shell());
@@ -224,6 +231,103 @@ void main() {
     expect(find.byType(SettingsPanel), findsOneWidget);
     expect(find.byType(ComingSoon), findsNothing);
     expect(find.byType(SystemInfoPanel), findsNothing);
+    expect(find.text('General'), findsOneWidget);
+    expect(find.text('Ajustes'), findsOneWidget);
+    expect(
+      tester
+          .widget<Icon>(
+            find.byKey(const ValueKey<String>('settings-section-icon')),
+          )
+          .icon,
+      Icons.tune,
+    );
+    expect(find.byKey(const ValueKey<String>('settings-save')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('settings-prev-section')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('settings-next-section')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('settings-tab-general')), findsNothing);
+    expect(find.byKey(const Key('settings-tab-modules')), findsNothing);
+  });
+
+  testWidgets('settings appbar cycles sections, saves and restarts', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(480, 320));
+    final service = FakeSettingsService();
+    final lifecycle = FakeAppLifecycle();
+    _registerFakeIoc(settingsService: service, lifecycle: lifecycle);
+    final shellCubit = AppShellCubit(appLifecycle: lifecycle)
+      ..select(FeatureOption.settings)
+      ..togglePanel();
+    await tester.pumpWidget(_shell(cubit: shellCubit));
+    await tester.pumpAndSettle();
+
+    expect(find.text('General'), findsOneWidget);
+    expect(find.text('Ajustes'), findsOneWidget);
+    expect(find.text('Bettercap'), findsNothing);
+    expect(
+      tester
+          .widget<Icon>(
+            find.byKey(const ValueKey<String>('settings-section-icon')),
+          )
+          .icon,
+      Icons.tune,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('settings-next-section')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Bettercap'), findsOneWidget);
+    expect(find.text('Descubrimiento de hosts'), findsOneWidget);
+    expect(
+      tester
+          .widget<Icon>(
+            find.byKey(const ValueKey<String>('settings-section-icon')),
+          )
+          .icon,
+      Icons.radar_outlined,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('settings-next-section')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('General'), findsOneWidget);
+    expect(find.text('Descubrimiento de hosts'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('settings-prev-section')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Bettercap'), findsOneWidget);
+    expect(find.text('Descubrimiento de hosts'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const ValueKey<String>('settings-save')));
+    await tester.pumpAndSettle();
+
+    expect(service.saveCalls, 1);
+    expect(find.text('Reinicio necesario'), findsOneWidget);
+    expect(
+      find.text('Ajustes guardados. Reinicia para aplicarlos.'),
+      findsNothing,
+    );
+
+    await tester.tap(find.byKey(const Key('settings-restart-now')));
+    await tester.pumpAndSettle();
+    expect(lifecycle.closeCalls, 1);
+    expect(find.text('Reinicio necesario'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('tapping the close button requests the app to close', (

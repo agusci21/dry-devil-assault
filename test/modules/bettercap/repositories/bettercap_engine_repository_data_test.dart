@@ -1,6 +1,7 @@
 import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/core/result/result.dart';
 import 'package:dry_devil/integrations/bettercap/i_bettercap_api_client.dart';
+import 'package:dry_devil/modules/bettercap/entities/bettercap_commands.dart';
 import 'package:dry_devil/modules/bettercap/entities/bettercap_discovery_report.dart';
 import 'package:dry_devil/modules/bettercap/entities/bettercap_engine_notice.dart';
 import 'package:dry_devil/modules/bettercap/entities/bettercap_engine_phase.dart';
@@ -568,6 +569,59 @@ void main() {
       expect(result.valueOrNull!.cancelled, isFalse);
       expect(result.valueOrNull!.found, 2);
     });
+
+    test('configura las sondas antes de net.probe on', () async {
+      final h = EngineRepoHarness();
+      addTearDown(h.dispose);
+      await h.start();
+
+      final result = await h.repo.ensureDiscovery(
+        const EnsureBettercapDiscoveryQuery(seconds: 0),
+      );
+
+      expect(result, isA<Success<BettercapDiscoveryReport>>());
+      expect(h.api.commands.take(6), <String>[
+        'net.recon on',
+        ...BettercapCommandBuilder.discoveryTuning(),
+        'net.probe on',
+      ]);
+      expect(h.api.commands, contains('net.probe off'));
+    });
+
+    test(
+      'ignora errores de las sondas opcionales y sigue descubriendo',
+      () async {
+        final h = EngineRepoHarness();
+        addTearDown(h.dispose);
+        await h.start();
+        h.api.postHandler = (command) {
+          if (command.startsWith('set net.probe.')) {
+            return const BettercapApiError(
+              BettercapApiErrorKind.badRequest,
+              message: 'unknown parameter',
+            );
+          }
+          return const BettercapApiOk(<String, Object?>{'success': true});
+        };
+        h.api.getResults['lan'] = const BettercapApiOk(<Object?>[
+          <String, Object?>{'mac': 'aa:bb:cc:dd:ee:01'},
+        ]);
+
+        final result = await h.repo.ensureDiscovery(
+          const EnsureBettercapDiscoveryQuery(seconds: 0),
+        );
+
+        expect(result, isA<Success<BettercapDiscoveryReport>>());
+        expect(result.valueOrNull!.found, 1);
+        expect(
+          h.api.commands.where(
+            (command) => command.startsWith('set net.probe.'),
+          ),
+          BettercapCommandBuilder.discoveryTuning(),
+        );
+        expect(h.api.commands, contains('net.probe on'));
+      },
+    );
 
     test('falla si net.probe off no se apaga', () async {
       final h = EngineRepoHarness();

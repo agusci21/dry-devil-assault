@@ -14,13 +14,15 @@ final class HostList extends StatelessWidget {
   const HostList({
     super.key,
     required this.hosts,
-    this.onDetails,
+    this.selectedMacs = const <String>{},
+    this.onToggle,
     this.emptyTitle = 'Sin hosts todavía',
-    this.emptySubtitle = 'Inicia el motor y pulsa Descubrir',
+    this.emptySubtitle = 'La búsqueda automática empezará al iniciar el motor',
   });
 
   final List<BettercapHost> hosts;
-  final ValueChanged<BettercapHost>? onDetails;
+  final Set<String> selectedMacs;
+  final ValueChanged<String>? onToggle;
   final String emptyTitle;
   final String emptySubtitle;
 
@@ -53,9 +55,10 @@ final class HostList extends StatelessWidget {
           if (index > 0) const DdDivider(),
           HostRow(
             host: hosts[index],
-            onDetails: onDetails == null
+            selected: selectedMacs.contains(hosts[index].mac),
+            onTap: onToggle == null || hosts[index].ipv4 == null
                 ? null
-                : () => onDetails!(hosts[index]),
+                : () => onToggle!(hosts[index].mac),
           ),
         ],
       ],

@@ -270,6 +270,23 @@ sudo apt-get install -y nmap
 
 La feature falla de forma controlada si el binario no existe al ejecutar.
 
+## Uso desde Bettercap (segundo plano)
+
+El módulo Bettercap puede usar `INmapService` (más `INmapCommandBuilder` y
+`NmapReportParser`) para completar su inventario de hosts. **No** es un segundo
+módulo Nmap ni sustituye al asistente interactivo:
+
+- **Nivel 1**: `-sn -R` sobre el CIDR de la interfaz (ping sweep + DNS inverso).
+- **Nivel 2**: además, un único escaneo UDP `-p137,5353` con
+  `nbstat,dns-service-discovery`, limitado a **16** IPs sin nombre.
+- Una sola ejecución a la vez, con throttle de **60 s**, y cancelación al
+  parar/salir/cerrar el motor o cambiar de interfaz.
+- No escribe en `nmap_scans` ni aparece en **Historial**; sus resultados se
+  fusionan en memoria con los hosts nativos (Bettercap tiene prioridad).
+- Si nmap falta o falla, Bettercap muestra un aviso y sigue con su
+  descubrimiento; el asistente interactivo, en cambio, seguirá requiriendo el
+  binario instalado.
+
 ## Tests
 
 - Unitarios del builder: catálogo, validaciones, sudo/no-sudo, explicaciones.

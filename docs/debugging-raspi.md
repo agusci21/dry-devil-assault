@@ -169,7 +169,8 @@ puerto 80 fallará con `EACCES`: elige 8080.
 
 ```bash
 ./scripts/raspi_debug.sh run
-# Ajustes → activar consola, puerto 8080 → Guardar → Reiniciar ahora
+# Ajustes → activar consola, puerto 8080 → Guardar
+# → popup Reinicio necesario → Reiniciar ahora
 # → http://faci-pi-zero.local:8080/debug
 ```
 

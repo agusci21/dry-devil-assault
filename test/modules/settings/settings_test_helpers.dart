@@ -16,13 +16,22 @@ import 'package:dry_devil/modules/settings/services/settings/input_output/save_s
 /// It never touches the filesystem: the listing is always `/` with no
 /// subdirectories and every directory is reported as writable.
 final class FakeSettingsService implements ISettingsService {
-  @override
-  Future<LoadSettingsOutput> load(LoadSettingsInput input) async =>
-      const LoadSettingsSuccess(AppSettings.defaults);
+  int loadCalls = 0;
+  int saveCalls = 0;
+  AppSettings? lastSavedSettings;
 
   @override
-  Future<SaveSettingsOutput> save(SaveSettingsInput input) async =>
-      SaveSettingsSuccess(settings: input.settings, persisted: true);
+  Future<LoadSettingsOutput> load(LoadSettingsInput input) async {
+    loadCalls++;
+    return const LoadSettingsSuccess(AppSettings.defaults);
+  }
+
+  @override
+  Future<SaveSettingsOutput> save(SaveSettingsInput input) async {
+    saveCalls++;
+    lastSavedSettings = input.settings;
+    return SaveSettingsSuccess(settings: input.settings, persisted: true);
+  }
 
   @override
   Future<ListDirectoriesOutput> listDirectories(

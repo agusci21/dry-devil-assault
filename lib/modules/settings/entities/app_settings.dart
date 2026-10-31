@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 
 import 'package:dry_devil/core/logging/app_log_level.dart';
+import 'package:dry_devil/modules/settings/entities/nmap_assist_level.dart';
 
 /// Operator-configurable application settings.
 ///
@@ -12,6 +13,7 @@ final class AppSettings extends Equatable {
     this.logLevel = AppLogLevel.info,
     this.debugHttpEnabled = false,
     this.debugHttpPort = defaultDebugHttpPort,
+    this.bettercapNmapAssistLevel = NmapAssistLevel.defaultLevel,
   });
 
   /// Version written into every persisted document.
@@ -39,12 +41,20 @@ final class AppSettings extends Equatable {
   /// strict. Invalid values fall back to [defaultDebugHttpPort].
   final int debugHttpPort;
 
+  /// How much Nmap assistance the Bettercap module may use.
+  ///
+  /// Persisted values are accepted only as an actual [int] mapping to a
+  /// [NmapAssistLevel]; anything else falls back to
+  /// [NmapAssistLevel.defaultLevel].
+  final NmapAssistLevel bettercapNmapAssistLevel;
+
   AppSettings copyWith({
     String? logDirectory,
     bool clearLogDirectory = false,
     AppLogLevel? logLevel,
     bool? debugHttpEnabled,
     int? debugHttpPort,
+    NmapAssistLevel? bettercapNmapAssistLevel,
   }) {
     return AppSettings(
       logDirectory: clearLogDirectory
@@ -53,6 +63,8 @@ final class AppSettings extends Equatable {
       logLevel: logLevel ?? this.logLevel,
       debugHttpEnabled: debugHttpEnabled ?? this.debugHttpEnabled,
       debugHttpPort: debugHttpPort ?? this.debugHttpPort,
+      bettercapNmapAssistLevel:
+          bettercapNmapAssistLevel ?? this.bettercapNmapAssistLevel,
     );
   }
 
@@ -63,6 +75,7 @@ final class AppSettings extends Equatable {
       'logLevel': logLevel.name,
       'debugHttpEnabled': debugHttpEnabled,
       'debugHttpPort': debugHttpPort,
+      'bettercapNmapAssistLevel': bettercapNmapAssistLevel.value,
     };
   }
 
@@ -100,11 +113,17 @@ final class AppSettings extends Equatable {
         ? rawDebugHttpPort
         : defaultDebugHttpPort;
 
+    final rawNmapAssistLevel = map['bettercapNmapAssistLevel'];
+    final bettercapNmapAssistLevel = NmapAssistLevel.fromValue(
+      rawNmapAssistLevel is int ? rawNmapAssistLevel : null,
+    );
+
     return AppSettings(
       logDirectory: logDirectory,
       logLevel: logLevel,
       debugHttpEnabled: debugHttpEnabled,
       debugHttpPort: debugHttpPort,
+      bettercapNmapAssistLevel: bettercapNmapAssistLevel,
     );
   }
 
@@ -114,5 +133,6 @@ final class AppSettings extends Equatable {
     logLevel,
     debugHttpEnabled,
     debugHttpPort,
+    bettercapNmapAssistLevel,
   ];
 }

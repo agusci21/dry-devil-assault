@@ -20,6 +20,7 @@ import 'package:dry_devil/modules/bettercap/entities/bettercap_plan_draft.dart';
 import 'package:dry_devil/modules/bettercap/entities/bettercap_run.dart';
 import 'package:dry_devil/modules/bettercap/entities/bettercap_stop_report.dart';
 import 'package:dry_devil/modules/bettercap/entities/bettercap_technique.dart';
+import 'package:dry_devil/modules/bettercap/entities/nmap_assist_suggestion.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_engine/input_output/discover_hosts/discover_hosts_output.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_engine/input_output/list_interfaces/list_interfaces_output.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_engine/input_output/read_modules/read_modules_output.dart';
@@ -32,6 +33,10 @@ import 'package:dry_devil/modules/bettercap/services/bettercap_plan/input_output
 import 'package:dry_devil/modules/bettercap/services/bettercap_plan/input_output/start_plan/start_plan_output.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_plan/input_output/stop_plan/stop_plan_output.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_plan/input_output/validate_plan/validate_plan_output.dart';
+import 'package:dry_devil/modules/bettercap/services/bettercap_nmap_assist/input_output/run_nmap_assist/run_nmap_assist_output.dart';
+import 'package:dry_devil/modules/settings/entities/app_settings.dart';
+import 'package:dry_devil/modules/settings/entities/nmap_assist_level.dart';
+import 'package:dry_devil/modules/settings/services/settings/input_output/load_settings/load_settings_output.dart';
 
 import 'bettercap_cubit_test_fakes.dart';
 
@@ -67,18 +72,34 @@ final class _Harness {
       StreamController<BettercapEngineNotice>.broadcast();
   final List<BettercapState> emissions = [];
 
+  final FakeBettercapSettingsService? settings;
+  final FakeBettercapNmapAssistService? assist;
+  final DateTime Function()? _clock;
+  final Duration nmapAssistInterval;
+
   StreamSubscription<BettercapState>? _subscription;
+
+  _Harness({
+    this.settings,
+    this.assist,
+    DateTime Function()? now,
+    this.nmapAssistInterval = BettercapConstants.nmapAssistInterval,
+  }) : _clock = now;
 
   late final BettercapCubit cubit = BettercapCubit(
     engineService: engine,
     planService: plan,
     historyService: history,
     portProbe: probe,
-    now: () => DateTime(2026, 10, 30, 12),
+    settingsService: settings,
+    nmapAssistService: assist,
+    now: _clock ?? () => DateTime(2026, 10, 30, 12),
     timerFactory: timers.call,
     batchWindow: _batchWindow,
     draftDebounce: _draftDebounce,
     tickInterval: _tickInterval,
+    discoveryRetryDelay: Duration.zero,
+    nmapAssistInterval: nmapAssistInterval,
   );
 
   void trackEmissions() {
@@ -94,8 +115,18 @@ final class _Harness {
   }
 }
 
-_Harness _harness() {
-  final harness = _Harness();
+_Harness _harness({
+  FakeBettercapSettingsService? settings,
+  FakeBettercapNmapAssistService? assist,
+  DateTime Function()? now,
+  Duration nmapAssistInterval = BettercapConstants.nmapAssistInterval,
+}) {
+  final harness = _Harness(
+    settings: settings,
+    assist: assist,
+    now: now,
+    nmapAssistInterval: nmapAssistInterval,
+  );
   addTearDown(harness.dispose);
   return harness;
 }
@@ -780,75 +811,148 @@ void main() {
   });
 
   group('discovery', () {
-    test('startDiscovery refreshes hosts after the report', () async {
+    test('startEngine arranca el descubrimiento automático', () async {
+      final harness = _harness();
+
+      await _startEngine(harness);
+
+      expect(harness.engine.discoverCalls, 1);
+      expect(harness.engine.lastDiscover, isNotNull);
+      expect(harness.engine.pendingDiscoveries, 1);
+      expect(harness.cubit.state.hostsLoading, isTrue);
+    });
+
+    test('un ciclo exitoso refresca y encadena otro', () async {
       final harness = _harness();
       await _startEngine(harness);
-      harness.engine.discoverOutput = const DiscoverBettercapHostsSuccess(
-        BettercapDiscoveryReport(found: 3),
-      );
       harness.engine.refreshOutput = RefreshBettercapHostsSuccess(_hosts(2));
 
-      await harness.cubit.startDiscovery();
+      harness.engine.completeDiscovery(
+        const DiscoverBettercapHostsSuccess(BettercapDiscoveryReport(found: 2)),
+      );
+      await pumpEventQueue(times: 20);
 
       final state = harness.cubit.state;
-      expect(state.hostsLoading, isFalse);
-      expect(state.notice, 'Descubrimiento finalizado: 3 hosts');
       expect(state.hosts.length, 2);
-      expect(harness.engine.discoverCalls, 1);
+      expect(state.hostsLoading, isFalse);
       expect(harness.engine.lastRefresh?.force, isTrue);
+      expect(harness.engine.discoverCalls, 2);
+      expect(harness.engine.pendingDiscoveries, 1);
+      expect(state.notice ?? '', isNot(contains('Descubrimiento finalizado')));
     });
 
-    test('cancelDiscovery clears loading and skips the refresh', () async {
+    test('un fallo de descubrimiento programa un reintento', () async {
       final harness = _harness();
       await _startEngine(harness);
-      harness.engine.discoverOutput = const DiscoverBettercapHostsSuccess(
-        BettercapDiscoveryReport(found: 1),
+
+      harness.engine.completeDiscovery(
+        const DiscoverBettercapHostsFailed(
+          InvalidOperation('bettercap_api_timeout'),
+        ),
       );
-      final refreshCalls = harness.engine.refreshCalls;
+      await pumpEventQueue(times: 20);
 
-      final pending = harness.cubit.startDiscovery();
-      expect(harness.cubit.state.hostsLoading, isTrue);
-
-      await harness.cubit.cancelDiscovery();
-      await pending;
-
-      expect(harness.cubit.state.hostsLoading, isFalse);
-      expect(harness.cubit.state.notice, 'Descubrimiento cancelado');
-      expect(harness.engine.cancelCalls, 1);
-      expect(harness.engine.refreshCalls, refreshCalls);
-
-      await harness.cubit.cancelDiscovery();
-      expect(harness.engine.cancelCalls, 1);
+      final state = harness.cubit.state;
+      expect(state.hostsError?.code, 'bettercap_api_timeout');
+      expect(state.hostsLoading, isFalse);
+      expect(harness.engine.discoverCalls, 2);
+      expect(harness.engine.pendingDiscoveries, 1);
     });
 
-    test('startDiscovery requires a ready engine', () async {
+    test('stopEngine cancela el descubrimiento en vuelo', () async {
       final harness = _harness();
+      await _startEngine(harness);
+      final discoverCalls = harness.engine.discoverCalls;
 
-      await harness.cubit.startDiscovery();
+      await harness.cubit.stopEngine();
+      await _flush(harness);
+
+      expect(harness.engine.cancelCalls, 1);
+      expect(harness.engine.discoverCalls, discoverCalls);
+      expect(harness.cubit.state.hostsLoading, isFalse);
+      expect(harness.cubit.state.enginePhase, BettercapEnginePhase.stopped);
+    });
+
+    for (final code in [0, 1]) {
+      test('la salida del proceso ($code) detiene el descubrimiento', () async {
+        final harness = _harness();
+        await _startEngine(harness);
+        final discoverCalls = harness.engine.discoverCalls;
+
+        await _notice(harness, BettercapProcessExited(code));
+        await _flush(harness);
+
+        expect(harness.engine.cancelCalls, 1);
+        expect(harness.engine.discoverCalls, discoverCalls);
+        expect(harness.cubit.state.hostsLoading, isFalse);
+        expect(
+          harness.cubit.state.enginePhase,
+          code == 0
+              ? BettercapEnginePhase.stopped
+              : BettercapEnginePhase.failed,
+        );
+      });
+    }
+
+    test('close cancela el descubrimiento en vuelo sin emitir', () async {
+      final harness = _harness();
+      await _startEngine(harness);
+      harness.trackEmissions();
+      await pumpEventQueue(times: 10);
+      final before = harness.emissions.length;
+
+      await harness.cubit.close();
+      await pumpEventQueue(times: 20);
+
+      expect(harness.engine.cancelCalls, 1);
+      expect(harness.engine.discoverCalls, 1);
+      expect(harness.emissions.length, before);
+    });
+
+    test('startEngine fallido no arranca el descubrimiento', () async {
+      final harness = _harness();
+      harness.engine.listInterfacesOutput =
+          const ListBettercapInterfacesSuccess([_eth0]);
+      await harness.cubit.initialize();
+      harness.engine.startOutput = const StartBettercapEngineFailed(
+        GenericError(),
+      );
+
+      await harness.cubit.startEngine();
 
       expect(harness.engine.discoverCalls, 0);
-      expect(harness.cubit.state.error?.code, 'engine_not_ready');
-      expect(
-        harness.cubit.state.validationErrors.single.code,
-        'engine_not_ready',
-      );
+      expect(harness.engine.pendingDiscoveries, 0);
+      expect(harness.cubit.state.enginePhase, BettercapEnginePhase.failed);
     });
 
-    test('startDiscovery surfaces a failed report', () async {
+    test('un segundo startEngine no duplica el bucle', () async {
       final harness = _harness();
       await _startEngine(harness);
-      harness.engine.discoverOutput = const DiscoverBettercapHostsFailed(
-        InvalidOperation('bettercap_api_timeout'),
-      );
 
-      await harness.cubit.startDiscovery();
+      await harness.cubit.startEngine();
+      await pumpEventQueue(times: 10);
 
+      expect(harness.engine.discoverCalls, 1);
+      expect(harness.engine.pendingDiscoveries, 1);
+    });
+
+    test('con hosts ya poblados no marca hostsLoading', () async {
+      final harness = _harness();
+      await _startEngine(harness, hosts: _hosts(1));
+      expect(harness.cubit.state.hosts.length, 1);
       expect(harness.cubit.state.hostsLoading, isFalse);
-      expect(harness.cubit.state.hostsError?.code, 'bettercap_api_timeout');
-      expect(
-        harness.cubit.state.notice,
-        BettercapExceptionTexts.textFor('bettercap_api_timeout'),
+
+      harness.trackEmissions();
+      harness.engine.refreshOutput = RefreshBettercapHostsSuccess(_hosts(2));
+      harness.engine.completeDiscovery(
+        const DiscoverBettercapHostsSuccess(BettercapDiscoveryReport(found: 2)),
       );
+      await pumpEventQueue(times: 20);
+
+      expect(harness.cubit.state.hosts.length, 2);
+      expect(harness.cubit.state.hostsLoading, isFalse);
+      expect(harness.emissions.every((state) => !state.hostsLoading), isTrue);
+      expect(harness.engine.discoverCalls, 2);
     });
   });
 
@@ -1551,6 +1655,544 @@ void main() {
 
       harness.cubit.clearNotice();
       expect(harness.cubit.state.notice, isNull);
+    });
+  });
+
+  group('nmap assist', () {
+    const suggestion = NmapAssistSuggestion(
+      mac: 'aa:bb:cc:dd:ee:09',
+      ipv4: '192.168.1.50',
+      hostname: 'camara',
+      vendor: 'Axis',
+    );
+
+    test('initialize loads level 2 and the first refresh uses it', () async {
+      final settings = FakeBettercapSettingsService(
+        settings: const AppSettings(
+          bettercapNmapAssistLevel: NmapAssistLevel.deepNames,
+        ),
+      );
+      final assist = FakeBettercapNmapAssistService();
+      final harness = _harness(settings: settings, assist: assist);
+      const hosts = [
+        BettercapHost(mac: 'aa:bb:cc:dd:ee:01', ipv4: '192.168.1.20'),
+        BettercapHost(
+          mac: 'aa:bb:cc:dd:ee:02',
+          ipv4: '192.168.1.21',
+          hostname: 'router',
+        ),
+      ];
+
+      await _startEngine(harness, hosts: hosts);
+      await pumpEventQueue();
+
+      expect(settings.loadCalls, 1);
+      expect(assist.runCalls, 1);
+      expect(assist.lastInput?.level, NmapAssistLevel.deepNames.value);
+      expect(assist.lastInput?.subnet, '192.168.1.10/24');
+      expect(assist.lastInput?.unnamedIps, ['192.168.1.20']);
+    });
+
+    test('level off disables the assist', () async {
+      final settings = FakeBettercapSettingsService(
+        settings: const AppSettings(
+          bettercapNmapAssistLevel: NmapAssistLevel.off,
+        ),
+      );
+      final assist = FakeBettercapNmapAssistService();
+      final harness = _harness(settings: settings, assist: assist);
+
+      await _startEngine(harness);
+      await pumpEventQueue();
+
+      expect(assist.runCalls, 0);
+    });
+
+    test('a failed settings load falls back to level 1', () async {
+      final settings = FakeBettercapSettingsService()
+        ..loadOutput = const LoadSettingsFailed(
+          InvalidOperation('settings_unavailable'),
+        );
+      final assist = FakeBettercapNmapAssistService();
+      final harness = _harness(settings: settings, assist: assist);
+
+      await _startEngine(harness);
+      await pumpEventQueue();
+
+      expect(settings.loadCalls, 1);
+      expect(assist.lastInput?.level, NmapAssistLevel.defaultLevel.value);
+    });
+
+    test('without a settings service the level defaults to 1', () async {
+      final assist = FakeBettercapNmapAssistService();
+      final harness = _harness(assist: assist);
+
+      await _startEngine(harness);
+      await pumpEventQueue();
+
+      expect(assist.lastInput?.level, NmapAssistLevel.defaultLevel.value);
+    });
+
+    test('without an assist service the refresh stays native', () async {
+      final settings = FakeBettercapSettingsService(
+        settings: const AppSettings(
+          bettercapNmapAssistLevel: NmapAssistLevel.deepNames,
+        ),
+      );
+      final harness = _harness(settings: settings);
+
+      await _startEngine(harness, hosts: _hosts(2));
+      await pumpEventQueue();
+
+      expect(harness.cubit.state.hosts.length, 2);
+      expect(harness.cubit.state.error, isNull);
+    });
+
+    test('does not run before the engine is ready', () async {
+      final assist = FakeBettercapNmapAssistService();
+      final harness = _harness(assist: assist);
+      harness.engine.listInterfacesOutput =
+          const ListBettercapInterfacesSuccess([_eth0]);
+
+      await harness.cubit.initialize();
+      await harness.cubit.refreshHosts(force: true);
+      await pumpEventQueue();
+
+      expect(assist.runCalls, 0);
+    });
+
+    test('does not run without an IPv4 interface', () async {
+      final assist = FakeBettercapNmapAssistService();
+      final harness = _harness(assist: assist);
+      harness.engine.listInterfacesOutput =
+          const ListBettercapInterfacesSuccess([
+            BettercapInterface(
+              name: 'eth0',
+              ipv4: '',
+              prefixLength: 0,
+              mac: 'b8:27:eb:12:34:56',
+              isDefault: true,
+            ),
+          ]);
+      harness.engine.startOutput = StartBettercapEngineSuccess(
+        buildBettercapEngine(
+          events: harness.events.stream,
+          notices: harness.notices.stream,
+        ),
+      );
+
+      await harness.cubit.initialize();
+      await harness.cubit.startEngine();
+      await pumpEventQueue();
+
+      expect(assist.runCalls, 0);
+    });
+
+    test('the default interval throttles repeated refreshes', () async {
+      final assist = FakeBettercapNmapAssistService();
+      final harness = _harness(assist: assist);
+
+      await _startEngine(harness);
+      await pumpEventQueue();
+      await harness.cubit.refreshHosts(force: true);
+      await pumpEventQueue();
+
+      expect(assist.runCalls, 1);
+    });
+
+    test('a zero interval allows a call on every refresh', () async {
+      final assist = FakeBettercapNmapAssistService();
+      final harness = _harness(
+        assist: assist,
+        nmapAssistInterval: Duration.zero,
+      );
+
+      await _startEngine(harness);
+      await pumpEventQueue();
+      await harness.cubit.refreshHosts(force: true);
+      await pumpEventQueue();
+
+      expect(assist.runCalls, 2);
+    });
+
+    test(
+      'success fills only missing fields and adds nmap-only hosts',
+      () async {
+        final assist = FakeBettercapNmapAssistService()
+          ..completer = Completer<RunNmapAssistOutput>();
+        final harness = _harness(assist: assist);
+        const native = BettercapHost(
+          mac: 'aa:bb:cc:dd:ee:01',
+          ipv4: '192.168.1.20',
+          alias: 'nas',
+          meta: {'role': 'storage'},
+        );
+
+        await _startEngine(harness, hosts: [native]);
+        final before = harness.cubit.state.hostsRevision;
+        expect(before, 1);
+        expect(assist.runCalls, 1);
+
+        assist.completer!.complete(
+          const RunNmapAssistSuccess([
+            NmapAssistSuggestion(
+              mac: 'aa:bb:cc:dd:ee:01',
+              ipv4: '192.168.1.20',
+              hostname: 'impresora',
+              vendor: 'HP',
+            ),
+            suggestion,
+          ]),
+        );
+        await pumpEventQueue();
+
+        final hosts = harness.cubit.state.hosts;
+        final merged = hosts.firstWhere(
+          (host) => host.mac == 'aa:bb:cc:dd:ee:01',
+        );
+        expect(merged.hostname, 'impresora');
+        expect(merged.vendor, 'HP');
+        expect(merged.alias, 'nas');
+        expect(merged.meta, {'role': 'storage'});
+        expect(hosts.map((host) => host.mac), contains(suggestion.mac));
+        expect(harness.cubit.state.hostsRevision, before + 1);
+      },
+    );
+
+    test('success keeps an existing hostname', () async {
+      final assist = FakeBettercapNmapAssistService()
+        ..completer = Completer<RunNmapAssistOutput>();
+      final harness = _harness(assist: assist);
+      const native = BettercapHost(
+        mac: 'aa:bb:cc:dd:ee:01',
+        ipv4: '192.168.1.20',
+        hostname: 'router',
+      );
+
+      await _startEngine(harness, hosts: [native]);
+      assist.completer!.complete(
+        const RunNmapAssistSuccess([
+          NmapAssistSuggestion(
+            mac: 'aa:bb:cc:dd:ee:01',
+            hostname: 'otro',
+            vendor: 'TP-Link',
+          ),
+        ]),
+      );
+      await pumpEventQueue();
+
+      final host = harness.cubit.state.hosts.single;
+      expect(host.hostname, 'router');
+      expect(host.vendor, 'TP-Link');
+    });
+
+    test('a later success removes hosts missing from the overlay', () async {
+      final assist = FakeBettercapNmapAssistService()
+        ..output = const RunNmapAssistSuccess([suggestion]);
+      final harness = _harness(
+        assist: assist,
+        nmapAssistInterval: Duration.zero,
+      );
+
+      await _startEngine(harness);
+      await pumpEventQueue();
+      expect(
+        harness.cubit.state.hosts.map((host) => host.mac),
+        contains(suggestion.mac),
+      );
+
+      assist.output = const RunNmapAssistSuccess([]);
+      await harness.cubit.refreshHosts(force: true);
+      await pumpEventQueue();
+
+      expect(harness.cubit.state.hosts, isEmpty);
+    });
+
+    test(
+      'an nmap-only host is selectable and pruned when it disappears',
+      () async {
+        final assist = FakeBettercapNmapAssistService()
+          ..output = const RunNmapAssistSuccess([suggestion]);
+        final harness = _harness(
+          assist: assist,
+          nmapAssistInterval: Duration.zero,
+        );
+
+        await _startEngine(harness);
+        await pumpEventQueue();
+        harness.cubit.toggleTarget(suggestion.mac);
+        expect(harness.cubit.state.targetMacs, contains(suggestion.mac));
+
+        await harness.cubit.refreshHosts(force: true);
+        await pumpEventQueue();
+        expect(harness.cubit.state.targetMacs, contains(suggestion.mac));
+
+        assist.output = const RunNmapAssistSuccess([]);
+        await harness.cubit.refreshHosts(force: true);
+        await pumpEventQueue();
+
+        expect(harness.cubit.state.hosts.map((host) => host.mac), isEmpty);
+        expect(harness.cubit.state.targetMacs, isEmpty);
+      },
+    );
+
+    test('a failure warns once and keeps discovery alive', () async {
+      final assist = FakeBettercapNmapAssistService()
+        ..output = const RunNmapAssistFailed(
+          InvalidOperation('nmap_assist_failed'),
+        );
+      final harness = _harness(
+        assist: assist,
+        nmapAssistInterval: Duration.zero,
+      );
+
+      await _startEngine(harness);
+      await pumpEventQueue();
+
+      expect(harness.cubit.state.notice, 'Ayuda Nmap no disponible');
+      expect(harness.cubit.state.hostsError, isNull);
+      expect(assist.runCalls, 1);
+      expect(harness.engine.pendingDiscoveries, 1);
+
+      harness.engine.completeDiscovery(
+        const DiscoverBettercapHostsSuccess(BettercapDiscoveryReport()),
+      );
+      await pumpEventQueue(times: 20);
+      expect(harness.engine.discoverCalls, 2);
+
+      harness.cubit.clearNotice();
+      await harness.cubit.refreshHosts(force: true);
+      await pumpEventQueue();
+
+      expect(assist.runCalls, 1);
+      expect(harness.cubit.state.notice, isNull);
+    });
+
+    test('stopEngine cancels the assist and ignores a late result', () async {
+      final assist = FakeBettercapNmapAssistService()
+        ..completer = Completer<RunNmapAssistOutput>();
+      final harness = _harness(assist: assist);
+
+      await _startEngine(harness);
+      await pumpEventQueue();
+      final before = harness.cubit.state.hosts;
+
+      await harness.cubit.stopEngine();
+      expect(assist.cancelCalls, 1);
+
+      assist.completer!.complete(const RunNmapAssistSuccess([suggestion]));
+      await pumpEventQueue();
+
+      expect(harness.cubit.state.hosts, before);
+    });
+
+    test('process exit cancels the assist and ignores a late result', () async {
+      final assist = FakeBettercapNmapAssistService()
+        ..completer = Completer<RunNmapAssistOutput>();
+      final harness = _harness(assist: assist);
+
+      await _startEngine(harness);
+      await pumpEventQueue();
+      final before = harness.cubit.state.hosts;
+
+      await _notice(harness, const BettercapProcessExited(1));
+      expect(assist.cancelCalls, 1);
+
+      assist.completer!.complete(const RunNmapAssistSuccess([suggestion]));
+      await pumpEventQueue();
+
+      expect(harness.cubit.state.hosts, before);
+    });
+
+    test('close cancels the assist', () async {
+      final assist = FakeBettercapNmapAssistService()
+        ..completer = Completer<RunNmapAssistOutput>();
+      final harness = _harness(assist: assist);
+
+      await _startEngine(harness);
+      await pumpEventQueue();
+
+      await harness.cubit.close();
+
+      expect(assist.cancelCalls, 1);
+    });
+
+    test('selectInterface cancels the assist', () async {
+      final assist = FakeBettercapNmapAssistService()
+        ..completer = Completer<RunNmapAssistOutput>();
+      final harness = _harness(assist: assist);
+
+      await _startEngine(harness);
+      await pumpEventQueue();
+
+      harness.cubit.selectInterface('wlan0');
+
+      expect(assist.cancelCalls, 1);
+    });
+
+    test('the assist does not change hostsLoading', () async {
+      final assist = FakeBettercapNmapAssistService()
+        ..completer = Completer<RunNmapAssistOutput>();
+      final harness = _harness(assist: assist);
+
+      await _startEngine(harness);
+      await pumpEventQueue();
+      expect(harness.cubit.state.hostsLoading, isTrue);
+
+      assist.completer!.complete(const RunNmapAssistSuccess([suggestion]));
+      await pumpEventQueue();
+
+      expect(harness.cubit.state.hostsLoading, isTrue);
+      expect(harness.cubit.state.hosts.single.mac, suggestion.mac);
+    });
+
+    group('refreshOperatorSettings', () {
+      test('applies a new level on the next assist', () async {
+        final settings = FakeBettercapSettingsService();
+        final assist = FakeBettercapNmapAssistService();
+        final harness = _harness(
+          settings: settings,
+          assist: assist,
+          nmapAssistInterval: Duration.zero,
+        );
+
+        await _startEngine(harness);
+        await pumpEventQueue();
+        expect(assist.runCalls, 1);
+        expect(assist.lastInput?.level, NmapAssistLevel.pingSweep.value);
+
+        settings.settings = const AppSettings(
+          bettercapNmapAssistLevel: NmapAssistLevel.deepNames,
+        );
+        await harness.cubit.refreshOperatorSettings();
+        await pumpEventQueue();
+
+        expect(assist.runCalls, 2);
+        expect(assist.lastInput?.level, NmapAssistLevel.deepNames.value);
+      });
+
+      test(
+        'level off cancels, removes the overlay and prunes targets',
+        () async {
+          final settings = FakeBettercapSettingsService();
+          final assist = FakeBettercapNmapAssistService()
+            ..output = const RunNmapAssistSuccess([suggestion]);
+          final harness = _harness(
+            settings: settings,
+            assist: assist,
+            nmapAssistInterval: Duration.zero,
+          );
+
+          await _startEngine(harness);
+          await pumpEventQueue();
+          expect(
+            harness.cubit.state.hosts.map((host) => host.mac),
+            contains(suggestion.mac),
+          );
+          harness.cubit.toggleTarget(suggestion.mac);
+          expect(harness.cubit.state.targetMacs, contains(suggestion.mac));
+
+          settings.settings = const AppSettings(
+            bettercapNmapAssistLevel: NmapAssistLevel.off,
+          );
+          await harness.cubit.refreshOperatorSettings();
+          await pumpEventQueue();
+
+          expect(assist.cancelCalls, 1);
+          expect(assist.runCalls, 1);
+          expect(harness.cubit.state.hosts, isEmpty);
+          expect(harness.cubit.state.targetMacs, isEmpty);
+        },
+      );
+
+      test('an unchanged level neither cancels nor relaunches', () async {
+        final settings = FakeBettercapSettingsService(
+          settings: const AppSettings(
+            bettercapNmapAssistLevel: NmapAssistLevel.deepNames,
+          ),
+        );
+        final assist = FakeBettercapNmapAssistService();
+        final harness = _harness(
+          settings: settings,
+          assist: assist,
+          nmapAssistInterval: Duration.zero,
+        );
+
+        await _startEngine(harness);
+        await pumpEventQueue();
+        final runCalls = assist.runCalls;
+        final cancelCalls = assist.cancelCalls;
+        final hosts = harness.cubit.state.hosts;
+        final revision = harness.cubit.state.hostsRevision;
+
+        await harness.cubit.refreshOperatorSettings();
+        await pumpEventQueue();
+
+        expect(assist.runCalls, runCalls);
+        expect(assist.cancelCalls, cancelCalls);
+        expect(harness.cubit.state.hosts, hosts);
+        expect(harness.cubit.state.hostsRevision, revision);
+      });
+
+      test('a failed settings load keeps the current level', () async {
+        final settings = FakeBettercapSettingsService()
+          ..loadOutput = const LoadSettingsFailed(
+            InvalidOperation('settings_unavailable'),
+          );
+        final assist = FakeBettercapNmapAssistService();
+        final harness = _harness(
+          settings: settings,
+          assist: assist,
+          nmapAssistInterval: Duration.zero,
+        );
+
+        await _startEngine(harness);
+        await pumpEventQueue();
+        expect(assist.lastInput?.level, NmapAssistLevel.defaultLevel.value);
+        final runCalls = assist.runCalls;
+        final cancelCalls = assist.cancelCalls;
+
+        await harness.cubit.refreshOperatorSettings();
+        await pumpEventQueue();
+        expect(assist.runCalls, runCalls);
+        expect(assist.cancelCalls, cancelCalls);
+
+        await harness.cubit.refreshHosts(force: true);
+        await pumpEventQueue();
+        expect(assist.lastInput?.level, NmapAssistLevel.defaultLevel.value);
+      });
+
+      test('without a settings service it is a no-op', () async {
+        final assist = FakeBettercapNmapAssistService();
+        final harness = _harness(
+          assist: assist,
+          nmapAssistInterval: Duration.zero,
+        );
+
+        await _startEngine(harness);
+        await pumpEventQueue();
+        final runCalls = assist.runCalls;
+        final cancelCalls = assist.cancelCalls;
+
+        await harness.cubit.refreshOperatorSettings();
+        await pumpEventQueue();
+
+        expect(assist.runCalls, runCalls);
+        expect(assist.cancelCalls, cancelCalls);
+        expect(harness.cubit.state.error, isNull);
+      });
+
+      test('after close it does not touch the settings service', () async {
+        final settings = FakeBettercapSettingsService();
+        final harness = _harness(settings: settings);
+        await harness.cubit.initialize();
+        await harness.cubit.close();
+        final loadCalls = settings.loadCalls;
+
+        await harness.cubit.refreshOperatorSettings();
+
+        expect(settings.loadCalls, loadCalls);
+      });
     });
   });
 

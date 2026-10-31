@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -8,13 +6,18 @@ import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/core/widgets/dd_icon_button.dart';
 import 'package:dry_devil/modules/bettercap/components/bettercap_panel/bettercap_panel.dart';
 import 'package:dry_devil/modules/bettercap/components/bettercap_panel/cubit/bettercap_cubit.dart';
+import 'package:dry_devil/modules/bettercap/entities/bettercap_constants.dart';
 import 'package:dry_devil/modules/bettercap/entities/bettercap_discovery_report.dart';
 import 'package:dry_devil/modules/bettercap/entities/bettercap_host.dart';
 import 'package:dry_devil/modules/bettercap/entities/bettercap_interface.dart';
+import 'package:dry_devil/modules/bettercap/entities/nmap_assist_suggestion.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_engine/input_output/discover_hosts/discover_hosts_output.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_engine/input_output/list_interfaces/list_interfaces_output.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_engine/input_output/refresh_hosts/refresh_hosts_output.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_engine/input_output/start_engine/start_engine_output.dart';
+import 'package:dry_devil/modules/bettercap/services/bettercap_nmap_assist/input_output/run_nmap_assist/run_nmap_assist_output.dart';
+import 'package:dry_devil/modules/settings/entities/app_settings.dart';
+import 'package:dry_devil/modules/settings/entities/nmap_assist_level.dart';
 
 import 'cubit/bettercap_cubit_test_fakes.dart';
 import 'views/bettercap_views_test_helpers.dart';
@@ -46,7 +49,11 @@ const _hostsKey = ValueKey<String>('bettercap-view-hosts');
 
 /// Arnés del panel con servicios falsos y timers deterministas.
 final class _PanelHarness {
-  _PanelHarness() {
+  _PanelHarness({
+    FakeBettercapSettingsService? settings,
+    FakeBettercapNmapAssistService? assist,
+    Duration nmapAssistInterval = BettercapConstants.nmapAssistInterval,
+  }) {
     engine.startOutput = StartBettercapEngineSuccess(
       buildBettercapEngine(events: engine.eventsController.stream),
     );
@@ -54,7 +61,10 @@ final class _PanelHarness {
       engineService: engine,
       planService: plan,
       historyService: history,
+      settingsService: settings,
+      nmapAssistService: assist,
       timerFactory: timers.call,
+      nmapAssistInterval: nmapAssistInterval,
     );
   }
 
@@ -79,8 +89,16 @@ final class _PanelHarness {
   }
 }
 
-_PanelHarness _harness() {
-  final harness = _PanelHarness();
+_PanelHarness _harness({
+  FakeBettercapSettingsService? settings,
+  FakeBettercapNmapAssistService? assist,
+  Duration nmapAssistInterval = BettercapConstants.nmapAssistInterval,
+}) {
+  final harness = _PanelHarness(
+    settings: settings,
+    assist: assist,
+    nmapAssistInterval: nmapAssistInterval,
+  );
   addTearDown(harness.dispose);
   return harness;
 }
@@ -114,7 +132,9 @@ Future<void> _pumpPanel(
 
 void main() {
   group('BettercapPanel', () {
-    testWidgets('renderiza cabecera, hosts y detalle', (tester) async {
+    testWidgets('renderiza cabecera y hosts sin MAC ni detalle', (
+      tester,
+    ) async {
       setLcdViewport(tester);
       final harness = _harness();
       await harness.startWithHosts(const [_host]);
@@ -130,6 +150,10 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(find.text('host-20'), findsOneWidget);
+      expect(find.text('192.168.1.20'), findsOneWidget);
+      expect(find.text('aa:bb:cc:dd:ee:20'), findsNothing);
+      expect(find.byIcon(Icons.info_outline), findsNothing);
       expect(
         find.byKey(const ValueKey<String>('bettercap-header-menu')),
         findsNothing,
@@ -150,25 +174,12 @@ void main() {
         find.byKey(const ValueKey<String>('bettercap-stop-all')),
         findsNothing,
       );
-
-      await tester.tap(
-        find.byKey(
-          const ValueKey<String>('bettercap-host-detail-aa:bb:cc:dd:ee:20'),
-        ),
-      );
-      await tester.pump();
       expect(
         find.byKey(
           const ValueKey<String>('bettercap-host-detail-aa:bb:cc:dd:ee:20'),
         ),
-        findsOneWidget,
+        findsNothing,
       );
-      expect(find.text('Synology'), findsOneWidget);
-
-      await tester.tap(
-        find.byKey(const ValueKey<String>('bettercap-host-detail-back')),
-      );
-      await tester.pump();
       expect(find.byKey(_hostsKey), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
@@ -223,19 +234,23 @@ void main() {
       expect(start.danger, isFalse);
 
       await tester.tap(find.byKey(_engineToggleKey));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump();
       expect(harness.engine.startCalls, 1);
       final stop = tester.widget<DdIconButton>(find.byKey(_engineToggleKey));
       expect(stop.icon, Icons.stop_circle_outlined);
       expect(stop.danger, isTrue);
 
       await tester.tap(find.byKey(_engineToggleKey));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump();
       expect(harness.engine.stopCalls, 1);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('actualizar refresca la lista', (tester) async {
+    testWidgets('el descubrimiento automático refresca la lista', (
+      tester,
+    ) async {
       setLcdViewport(tester);
       final harness = _harness();
       await harness.startWithHosts(const [_host]);
@@ -245,8 +260,8 @@ void main() {
         _host2,
       ]);
 
-      await tester.tap(
-        find.byKey(const ValueKey<String>('bettercap-hosts-refresh')),
+      harness.engine.completeDiscovery(
+        const DiscoverBettercapHostsSuccess(BettercapDiscoveryReport()),
       );
       await tester.pumpAndSettle();
 
@@ -256,36 +271,65 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(harness.engine.refreshCalls, greaterThan(0));
+      expect(harness.engine.discoverCalls, 2);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('descubrir muestra Cancelar y permite cancelar', (
+    testWidgets('el motor arranca con descubrimiento y lo cancela al parar', (
       tester,
     ) async {
       setLcdViewport(tester);
       final harness = _harness();
-      await harness.startWithHosts(const []);
-      harness.engine.discoverCompleter =
-          Completer<DiscoverBettercapHostsOutput>();
+      harness.engine.listInterfacesOutput =
+          const ListBettercapInterfacesSuccess([_interface]);
+      await harness.cubit.initialize();
       await _pumpPanel(tester, harness.cubit);
 
-      await tester.tap(
+      expect(harness.engine.discoverCalls, 0);
+      expect(
         find.byKey(const ValueKey<String>('bettercap-discover')),
+        findsNothing,
       );
+
+      await tester.tap(find.byKey(_engineToggleKey));
       await tester.pump();
+      await tester.pump();
+
+      expect(harness.engine.startCalls, 1);
       expect(harness.engine.discoverCalls, 1);
-      expect(find.text('Cancelar'), findsOneWidget);
-      expect(harness.cubit.state.hostsLoading, isTrue);
+      expect(harness.engine.pendingDiscoveries, 1);
 
-      await tester.tap(find.text('Cancelar'));
+      await tester.tap(find.byKey(_engineToggleKey));
       await tester.pump();
-      expect(harness.engine.cancelCalls, 1);
+      await tester.pump();
 
-      harness.engine.discoverCompleter!.complete(
-        const DiscoverBettercapHostsSuccess(BettercapDiscoveryReport()),
+      expect(harness.engine.stopCalls, 1);
+      expect(harness.engine.cancelCalls, 1);
+      expect(harness.engine.discoverCalls, 1);
+      expect(harness.engine.pendingDiscoveries, 0);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('selecciona un host desde el panel y lo refleja el contador', (
+      tester,
+    ) async {
+      setLcdViewport(tester);
+      final harness = _harness();
+      await harness.startWithHosts(const [_host]);
+      await _pumpPanel(tester, harness.cubit);
+
+      expect(find.text('0 de 16 seleccionados'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(
+          const ValueKey<String>('bettercap-host-row-aa:bb:cc:dd:ee:20'),
+        ),
       );
-      await tester.pumpAndSettle();
+      await tester.pump();
+
+      expect(harness.cubit.state.targetMacs, contains(_host.mac));
+      expect(harness.cubit.state.targetCount, 1);
+      expect(find.text('1 de 16 seleccionados'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -346,6 +390,45 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(harness.cubit.isClosed, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('al volver a montar recarga el nivel de operador', (
+      tester,
+    ) async {
+      setLcdViewport(tester);
+      const suggestion = NmapAssistSuggestion(
+        mac: 'aa:bb:cc:dd:ee:50',
+        ipv4: '192.168.1.50',
+        hostname: 'camara',
+      );
+      final settings = FakeBettercapSettingsService();
+      final assist = FakeBettercapNmapAssistService()
+        ..output = const RunNmapAssistSuccess([suggestion]);
+      final harness = _harness(settings: settings, assist: assist);
+
+      await harness.startWithHosts(const []);
+      await _pumpPanel(tester, harness.cubit);
+
+      final nmapRow = find.byKey(
+        const ValueKey<String>('bettercap-host-row-aa:bb:cc:dd:ee:50'),
+      );
+      expect(nmapRow, findsOneWidget);
+      expect(assist.runCalls, 1);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+
+      settings.settings = const AppSettings(
+        bettercapNmapAssistLevel: NmapAssistLevel.off,
+      );
+      await _pumpPanel(tester, harness.cubit);
+      await tester.pumpAndSettle();
+
+      expect(nmapRow, findsNothing);
+      expect(assist.cancelCalls, 1);
+      expect(assist.runCalls, 1);
+      expect(harness.cubit.state.hosts, isEmpty);
       expect(tester.takeException(), isNull);
     });
   });

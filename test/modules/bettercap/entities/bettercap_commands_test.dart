@@ -95,6 +95,19 @@ void main() {
       expect(BettercapCommandBuilder.buildDiscoveryStop(), ['net.probe off']);
     });
 
+    test('sondas de descubrimiento opcionales exactas y saneadas', () {
+      final tuning = BettercapCommandBuilder.discoveryTuning();
+      expect(tuning, <String>[
+        'set net.probe.mdns true',
+        'set net.probe.nbns true',
+        'set net.probe.upnp true',
+        'set net.probe.wsd true',
+      ]);
+      for (final command in tuning) {
+        expect(BettercapCommandBuilder.sanitize(command), command);
+      }
+    });
+
     test('omite intervalo ARP nulo y filtro de sniff vacío', () {
       final bare = testPlan(
         techniques: const {

@@ -69,6 +69,9 @@ abstract final class BettercapConstants {
   /// Intervalo del polling de respaldo cuando el WebSocket falla.
   static const Duration eventsPollInterval = Duration(seconds: 2);
 
+  /// Cadencia mínima de la ayuda Nmap en segundo plano.
+  static const Duration nmapAssistInterval = Duration(seconds: 60);
+
   /// Intervalo de sondeo de readiness del motor.
   static const Duration readinessInterval = Duration(milliseconds: 250);
 

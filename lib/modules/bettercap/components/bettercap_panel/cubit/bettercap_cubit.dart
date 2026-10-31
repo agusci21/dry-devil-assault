@@ -35,6 +35,9 @@ import 'package:dry_devil/modules/bettercap/services/bettercap_engine/input_outp
 import 'package:dry_devil/modules/bettercap/services/bettercap_history/i_bettercap_history_service.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_history/input_output/list_runs/list_runs_input.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_history/input_output/list_runs/list_runs_output.dart';
+import 'package:dry_devil/modules/bettercap/services/bettercap_nmap_assist/i_bettercap_nmap_assist_service.dart';
+import 'package:dry_devil/modules/bettercap/services/bettercap_nmap_assist/input_output/run_nmap_assist/run_nmap_assist_input.dart';
+import 'package:dry_devil/modules/bettercap/services/bettercap_nmap_assist/input_output/run_nmap_assist/run_nmap_assist_output.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_plan/i_bettercap_plan_service.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_plan/input_output/load_draft/load_draft_input.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_plan/input_output/load_draft/load_draft_output.dart';
@@ -46,6 +49,10 @@ import 'package:dry_devil/modules/bettercap/services/bettercap_plan/input_output
 import 'package:dry_devil/modules/bettercap/services/bettercap_plan/input_output/stop_plan/stop_plan_output.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_plan/input_output/validate_plan/validate_plan_input.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_plan/input_output/validate_plan/validate_plan_output.dart';
+import 'package:dry_devil/modules/settings/entities/nmap_assist_level.dart';
+import 'package:dry_devil/modules/settings/services/settings/i_settings_service.dart';
+import 'package:dry_devil/modules/settings/services/settings/input_output/load_settings/load_settings_input.dart';
+import 'package:dry_devil/modules/settings/services/settings/input_output/load_settings/load_settings_output.dart';
 
 /// Coordina el panel Bettercap: motor, hosts, eventos y asistente de plan.
 ///
@@ -59,15 +66,21 @@ final class BettercapCubit extends Cubit<BettercapState> {
     required IBettercapPlanService planService,
     required IBettercapHistoryService historyService,
     IPortProbe? portProbe,
+    ISettingsService? settingsService,
+    IBettercapNmapAssistService? nmapAssistService,
     DateTime Function()? now,
     BettercapTimerFactory? timerFactory,
     this.batchWindow = BettercapConstants.eventBatchInterval,
     this.draftDebounce = const Duration(milliseconds: 500),
     this.tickInterval = const Duration(seconds: 1),
+    this.discoveryRetryDelay = const Duration(seconds: 5),
+    this.nmapAssistInterval = BettercapConstants.nmapAssistInterval,
   }) : _engineService = engineService,
        _planService = planService,
        _historyService = historyService,
        _portProbe = portProbe,
+       _settingsService = settingsService,
+       _nmapAssistService = nmapAssistService,
        _now = now ?? DateTime.now,
        _timerFactory = timerFactory ?? periodicBettercapTimer,
        super(const BettercapState.initial()) {
@@ -83,10 +96,21 @@ final class BettercapCubit extends Cubit<BettercapState> {
   /// Intervalo del contador de ejecución.
   final Duration tickInterval;
 
+  /// Espera entre ciclos del descubrimiento permanente tras un fallo.
+  ///
+  /// Evita el bucle en vacío cuando `discoverHosts` falla de forma instantánea
+  /// (p. ej. por throttle), que en la Pi Zero 2 W consume CPU sin utilidad.
+  final Duration discoveryRetryDelay;
+
+  /// Cadencia mínima entre ejecuciones de la ayuda Nmap.
+  final Duration nmapAssistInterval;
+
   final IBettercapEngineService _engineService;
   final IBettercapPlanService _planService;
   final IBettercapHistoryService _historyService;
   final IPortProbe? _portProbe;
+  final ISettingsService? _settingsService;
+  final IBettercapNmapAssistService? _nmapAssistService;
   final DateTime Function() _now;
   final BettercapTimerFactory _timerFactory;
 
@@ -95,6 +119,7 @@ final class BettercapCubit extends Cubit<BettercapState> {
   Timer? _batchTimer;
   Timer? _draftTimer;
   Timer? _tickTimer;
+  Timer? _discoveryRetry;
 
   List<BettercapHost> _hostBuffer = const [];
   final List<BettercapEvent> _eventBuffer = [];
@@ -109,9 +134,16 @@ final class BettercapCubit extends Cubit<BettercapState> {
   bool _hostsDirty = false;
   String? _hostNotice;
   bool _initialized = false;
-  bool _discovering = false;
-  bool _discoveryCancelled = false;
+  bool _discoveryLoop = false;
+  bool _discoveryInFlight = false;
   bool _saveScheduled = false;
+
+  NmapAssistLevel _nmapAssistLevel = NmapAssistLevel.defaultLevel;
+  Map<String, BettercapHost> _nmapOverlay = {};
+  bool _nmapAssistRunning = false;
+  bool _nmapAssistUnavailable = false;
+  DateTime? _lastNmapAssistAt;
+  int _nmapAssistToken = 0;
 
   Set<int> _busyPorts = const {};
 
@@ -160,6 +192,17 @@ final class BettercapCubit extends Cubit<BettercapState> {
         error ??= failure;
     }
 
+    final settingsService = _settingsService;
+    if (settingsService != null) {
+      final settingsOutput = await settingsService.load(
+        const LoadSettingsInput(),
+      );
+      if (isClosed) return;
+      if (settingsOutput case LoadSettingsSuccess(settings: final settings)) {
+        _nmapAssistLevel = settings.bettercapNmapAssistLevel;
+      }
+    }
+
     _busyPorts = await _probePorts(draft);
     if (isClosed) return;
 
@@ -180,6 +223,31 @@ final class BettercapCubit extends Cubit<BettercapState> {
         error: error,
       ),
     );
+  }
+
+  /// Recarga el nivel de ayuda Nmap tras un cambio en Ajustes.
+  ///
+  /// El cubit vive entre features, así que este método aplica el nivel nuevo
+  /// sin reiniciar la app: cancela la asistencia en curso, retira el overlay
+  /// anterior y, si el nivel no es `off` y el motor está listo, relanza la
+  /// ayuda de inmediato.
+  Future<void> refreshOperatorSettings() async {
+    final settingsService = _settingsService;
+    if (settingsService == null || isClosed) return;
+    final output = await settingsService.load(const LoadSettingsInput());
+    if (isClosed) return;
+    if (output is! LoadSettingsSuccess) return;
+    final level = output.settings.bettercapNmapAssistLevel;
+    if (level == _nmapAssistLevel) return;
+
+    _nmapAssistLevel = level;
+    _cancelNmapAssist(clearOverlay: true);
+    _nmapAssistUnavailable = false;
+    _lastNmapAssistAt = null;
+    _emitMergedHosts();
+    if (_nmapAssistLevel != NmapAssistLevel.off) {
+      _maybeRunNmapAssist();
+    }
   }
 
   void selectView(BettercapView view) {
@@ -205,6 +273,7 @@ final class BettercapCubit extends Cubit<BettercapState> {
   /// Cambia de interfaz y limpia objetivos (RF-09).
   void selectInterface(String name) {
     if (name == state.selectedInterface) return;
+    _cancelNmapAssist(clearOverlay: true);
     final draft = state.draft.copyWith(interfaceName: name);
     _targetsBuffer = {};
     _emit(
@@ -267,6 +336,9 @@ final class BettercapCubit extends Cubit<BettercapState> {
 
     switch (output) {
       case StartBettercapEngineSuccess(engine: final engine):
+        _nmapAssistUnavailable = false;
+        _lastNmapAssistAt = null;
+        _nmapOverlay = {};
         _subscribeEngine(engine);
         _emit(
           state.copyWith(
@@ -279,6 +351,7 @@ final class BettercapCubit extends Cubit<BettercapState> {
         );
         await refreshHosts(force: true);
         await _refreshModules();
+        _startDiscoveryLoop();
       case StartBettercapEngineFailed(error: final error):
         _emit(
           state.copyWith(
@@ -301,6 +374,9 @@ final class BettercapCubit extends Cubit<BettercapState> {
       return;
     }
 
+    _cancelNmapAssist(clearOverlay: true);
+    _stopDiscoveryLoop();
+
     _emit(
       state.copyWith(
         busy: true,
@@ -317,7 +393,6 @@ final class BettercapCubit extends Cubit<BettercapState> {
 
     _cancelEngineSubscriptions();
     _stopTick();
-    _discovering = false;
 
     switch (output) {
       case StopBettercapEngineSuccess(report: final report):
@@ -347,6 +422,7 @@ final class BettercapCubit extends Cubit<BettercapState> {
           state.copyWith(
             busy: false,
             enginePhase: BettercapEnginePhase.failed,
+            hostsLoading: false,
             error: error,
             notice: _textFor(error),
           ),
@@ -360,59 +436,178 @@ final class BettercapCubit extends Cubit<BettercapState> {
   /// cubit solo refleja el resultado.
   Future<void> stopAll() => stopEngine();
 
-  /// Ejecuta un descubrimiento activo de 15 s.
-  Future<void> startDiscovery() async {
-    if (state.busy || _discovering || !state.isEngineReady) {
-      if (!state.isEngineReady) {
-        _reject(const InvalidOperation('engine_not_ready'));
-      }
-      return;
+  /// Descubrimiento automático y permanente mientras el motor siga vivo.
+  ///
+  /// La cadencia la impone el propio servicio (ciclo de 15 s); el único timer
+  /// propio es la espera de [discoveryRetryDelay] tras un fallo de
+  /// descubrimiento.
+  void _startDiscoveryLoop() {
+    if (_discoveryLoop || !state.isEngineReady || isClosed) return;
+    if (state.hosts.isEmpty) {
+      _emit(state.copyWith(hostsLoading: true, hostsError: null));
     }
+    _discoveryLoop = true;
+    unawaited(_runDiscoveryLoop());
+  }
 
-    _discovering = true;
-    _discoveryCancelled = false;
-    _emit(state.copyWith(hostsLoading: true, hostsError: null, notice: null));
+  Future<void> _runDiscoveryLoop() async {
+    while (_discoveryLoop && !isClosed && state.isEngineReady) {
+      _discoveryInFlight = true;
+      final output = await _engineService.discoverHosts(
+        const DiscoverBettercapHostsInput(),
+      );
+      _discoveryInFlight = false;
+      if (!_discoveryLoop || isClosed) break;
 
-    final output = await _engineService.discoverHosts(
-      const DiscoverBettercapHostsInput(),
-    );
-    if (isClosed) return;
-    _discovering = false;
+      switch (output) {
+        case DiscoverBettercapHostsSuccess():
+          await refreshHosts(force: true);
+        case DiscoverBettercapHostsFailed(error: final error):
+          _emit(state.copyWith(hostsError: error, hostsLoading: false));
+          _scheduleDiscoveryRetry();
+          return;
+      }
 
-    switch (output) {
-      case DiscoverBettercapHostsSuccess(report: final report):
-        final notice = _discoveryCancelled
-            ? 'Descubrimiento cancelado'
-            : 'Descubrimiento finalizado: ${report.found} hosts';
-        _emit(state.copyWith(hostsLoading: false, notice: notice));
-        if (!_discoveryCancelled) await refreshHosts(force: true);
-      case DiscoverBettercapHostsFailed(error: final error):
-        _emit(
-          state.copyWith(
-            hostsLoading: false,
-            hostsError: error,
-            notice: _textFor(error),
-          ),
-        );
+      if (!_discoveryLoop || isClosed) break;
     }
   }
 
-  /// Cancela la espera del descubrimiento activo.
-  Future<void> cancelDiscovery() async {
-    if (!_discovering) return;
-    _discoveryCancelled = true;
-    await _engineService.cancelDiscovery(const CancelBettercapDiscoveryInput());
-    if (isClosed) return;
-    _emit(
-      state.copyWith(hostsLoading: false, notice: 'Descubrimiento cancelado'),
+  /// Programa un nuevo ciclo de descubrimiento tras un fallo.
+  ///
+  /// No usa `_timerFactory` (periódica): es un único reintento diferido.
+  void _scheduleDiscoveryRetry() {
+    _discoveryRetry?.cancel();
+    _discoveryRetry = Timer(discoveryRetryDelay, () {
+      _discoveryRetry = null;
+      if (!_discoveryLoop || isClosed) return;
+      unawaited(_runDiscoveryLoop());
+    });
+  }
+
+  void _stopDiscoveryLoop() {
+    _discoveryLoop = false;
+    _discoveryRetry?.cancel();
+    _discoveryRetry = null;
+    if (!_discoveryInFlight) return;
+    _discoveryInFlight = false;
+    unawaited(
+      _engineService.cancelDiscovery(const CancelBettercapDiscoveryInput()),
     );
+  }
+
+  /// Lanza la ayuda Nmap si el motor y los ajustes lo permiten.
+  ///
+  /// Es un efecto de fondo: cualquier fallo deja el descubrimiento nativo
+  /// intacto y solo muestra un aviso una vez.
+  void _maybeRunNmapAssist() {
+    final service = _nmapAssistService;
+    if (service == null) return;
+    if (_nmapAssistLevel == NmapAssistLevel.off) return;
+    if (_nmapAssistRunning || _nmapAssistUnavailable) return;
+    if (isClosed || !state.isEngineReady) return;
+
+    final interfaceName = state.effectiveInterface;
+    if (interfaceName == null || interfaceName.isEmpty) return;
+    BettercapInterface? active;
+    for (final candidate in state.interfaces) {
+      if (candidate.name == interfaceName) {
+        active = candidate;
+        break;
+      }
+    }
+    if (active == null || !_hasText(active.ipv4)) return;
+
+    final now = _now();
+    final last = _lastNmapAssistAt;
+    if (last != null && now.difference(last) < nmapAssistInterval) return;
+
+    final unnamedIps = <String>[
+      for (final host in state.hosts)
+        if (_hasText(host.ipv4) && !_hasText(host.hostname)) host.ipv4!.trim(),
+    ];
+
+    _lastNmapAssistAt = now;
+    _nmapAssistToken++;
+    _nmapAssistRunning = true;
+    unawaited(
+      _runNmapAssist(
+        service: service,
+        token: _nmapAssistToken,
+        subnet: active.cidr,
+        unnamedIps: unnamedIps,
+      ),
+    );
+  }
+
+  Future<void> _runNmapAssist({
+    required IBettercapNmapAssistService service,
+    required int token,
+    required String subnet,
+    required List<String> unnamedIps,
+  }) async {
+    final output = await service.run(
+      RunNmapAssistInput(
+        level: _nmapAssistLevel.value,
+        subnet: subnet,
+        unnamedIps: unnamedIps,
+      ),
+    );
+    if (_nmapAssistToken != token) return;
+    _nmapAssistRunning = false;
+    if (isClosed || !state.isEngineReady) return;
+
+    switch (output) {
+      case RunNmapAssistSuccess(suggestions: final suggestions):
+        _nmapOverlay = {
+          for (final suggestion in suggestions)
+            suggestion.mac: BettercapHost(
+              mac: suggestion.mac,
+              ipv4: suggestion.ipv4,
+              hostname: suggestion.hostname,
+              vendor: suggestion.vendor,
+            ),
+        };
+        _emitMergedHosts();
+      case RunNmapAssistFailed():
+        final alreadyUnavailable = _nmapAssistUnavailable;
+        _nmapAssistUnavailable = true;
+        if (!alreadyUnavailable) {
+          _emit(state.copyWith(notice: 'Ayuda Nmap no disponible'));
+        }
+    }
+  }
+
+  /// Publica la lista nativa fusionada con el overlay actual y poda objetivos.
+  ///
+  /// Se usa al terminar una asistencia y al recargar el nivel de operador,
+  /// donde el overlay puede haber quedado vacío tras cancelar la asistencia.
+  void _emitMergedHosts() {
+    final merged = _mergedHosts(_hostBuffer);
+    final alive = {for (final host in merged) host.mac};
+    final targets = _targetsBuffer.intersection(alive);
+    _targetsBuffer = {...targets};
+    _emit(
+      state.copyWith(
+        hosts: merged,
+        hostsRevision: state.hostsRevision + 1,
+        targetMacs: targets,
+      ),
+    );
+  }
+
+  void _cancelNmapAssist({bool clearOverlay = false}) {
+    _nmapAssistToken++;
+    _nmapAssistRunning = false;
+    _lastNmapAssistAt = null;
+    _nmapAssistService?.cancel();
+    if (clearOverlay) _nmapOverlay = {};
   }
 
   /// Refresca la lista de hosts del motor.
   Future<void> refreshHosts({bool force = false}) async {
     if (isClosed) return;
     if (state.engine == null) return;
-    _emit(state.copyWith(hostsLoading: true, hostsError: null));
+    _emit(state.copyWith(hostsLoading: state.hosts.isEmpty, hostsError: null));
 
     final output = await _engineService.refreshHosts(
       RefreshBettercapHostsInput(force: force),
@@ -424,10 +619,11 @@ final class BettercapCubit extends Cubit<BettercapState> {
         final previousIps = {
           for (final host in state.hosts) host.mac: host.ipv4,
         };
-        final sorted = BettercapHost.sorted(hosts)
+        final sortedNative = BettercapHost.sorted(hosts)
             .take(BettercapConstants.maxHosts)
             .toList(growable: false);
-        final alive = {for (final host in sorted) host.mac};
+        final merged = _mergedHosts(sortedNative);
+        final alive = {for (final host in merged) host.mac};
         final lost = state.targetMacs.where((mac) => !alive.contains(mac));
         String? lostNotice;
         for (final mac in lost) {
@@ -437,13 +633,14 @@ final class BettercapCubit extends Cubit<BettercapState> {
             break;
           }
         }
-        _hostBuffer = sorted;
+        _hostBuffer = sortedNative;
         _hostsDirty = false;
         final nextTargets = _targetsBuffer.intersection(alive);
         _targetsBuffer = {...nextTargets};
+        if (isClosed) return;
         _emit(
           state.copyWith(
-            hosts: sorted,
+            hosts: merged,
             hostsRevision: state.hostsRevision + 1,
             hostsLoading: false,
             hostsError: null,
@@ -451,7 +648,9 @@ final class BettercapCubit extends Cubit<BettercapState> {
             notice: lostNotice ?? state.notice,
           ),
         );
+        _maybeRunNmapAssist();
       case RefreshBettercapHostsFailed(error: final error):
+        if (isClosed) return;
         _emit(
           state.copyWith(
             hostsLoading: false,
@@ -785,6 +984,8 @@ final class BettercapCubit extends Cubit<BettercapState> {
 
   /// Libera timers y suscripciones sin cerrar el motor.
   void disposeResources() {
+    _cancelNmapAssist(clearOverlay: true);
+    _stopDiscoveryLoop();
     _cancelTimers();
     _cancelEngineSubscriptions();
   }
@@ -961,8 +1162,10 @@ final class BettercapCubit extends Cubit<BettercapState> {
   }
 
   void _handleProcessExited(int code) {
+    _cancelNmapAssist(clearOverlay: true);
     _cancelEngineSubscriptions();
     _stopTick();
+    _stopDiscoveryLoop();
     if (code == 0) {
       _emit(
         state.copyWith(
@@ -972,6 +1175,7 @@ final class BettercapCubit extends Cubit<BettercapState> {
               ? BettercapPlanPhase.finished
               : state.planPhase,
           busy: false,
+          hostsLoading: false,
           notice: 'Motor detenido',
         ),
       );
@@ -984,6 +1188,7 @@ final class BettercapCubit extends Cubit<BettercapState> {
               ? BettercapPlanPhase.failed
               : state.planPhase,
           busy: false,
+          hostsLoading: false,
           error: const CouldNotExecute('bettercap_engine_lost'),
           notice: BettercapExceptionTexts.textFor('bettercap_engine_lost'),
         ),
@@ -1045,6 +1250,7 @@ final class BettercapCubit extends Cubit<BettercapState> {
         for (final current in _hostBuffer)
           if (current.mac != host.mac) current,
       ];
+      _nmapOverlay.remove(host.mac);
       if (_targetsBuffer.remove(host.mac) && host.ipv4 != null) {
         _hostNotice = 'Objetivo ya no visible: ${host.ipv4}';
       }
@@ -1065,12 +1271,54 @@ final class BettercapCubit extends Cubit<BettercapState> {
     _hostsDirty = false;
     final notice = _hostNotice;
     _hostNotice = null;
+    final merged = _mergedHosts(_hostBuffer);
+    final alive = {for (final host in merged) host.mac};
+    final targets = _targetsBuffer.intersection(alive);
+    _targetsBuffer = {...targets};
     return next.copyWith(
-      hosts: _hostBuffer,
+      hosts: merged,
       hostsRevision: next.hostsRevision + 1,
-      targetMacs: {..._targetsBuffer},
+      targetMacs: targets,
       notice: notice ?? next.notice,
     );
+  }
+
+  /// Combina un host nativo con una sugerencia Nmap: los datos nativos ganan.
+  BettercapHost _applySuggestion(
+    BettercapHost native,
+    BettercapHost suggestion,
+  ) {
+    return BettercapHost(
+      mac: native.mac,
+      ipv4: _hasText(native.ipv4) ? native.ipv4 : suggestion.ipv4,
+      ipv6: native.ipv6,
+      hostname: _hasText(native.hostname)
+          ? native.hostname
+          : suggestion.hostname,
+      alias: native.alias,
+      vendor: _hasText(native.vendor) ? native.vendor : suggestion.vendor,
+      firstSeen: native.firstSeen,
+      lastSeen: native.lastSeen,
+      meta: native.meta,
+    );
+  }
+
+  /// Aplica el overlay de Nmap sobre la lista nativa y añade los hosts que solo
+  /// vio Nmap. El resultado se ordena y se recorta a [BettercapConstants.maxHosts].
+  List<BettercapHost> _mergedHosts(List<BettercapHost> native) {
+    final byMac = <String, BettercapHost>{};
+    for (final host in native) {
+      final suggestion = _nmapOverlay[host.mac];
+      byMac[host.mac] = suggestion == null
+          ? host
+          : _applySuggestion(host, suggestion);
+    }
+    for (final entry in _nmapOverlay.entries) {
+      byMac.putIfAbsent(entry.key, () => entry.value);
+    }
+    return BettercapHost.sorted(byMac.values)
+        .take(BettercapConstants.maxHosts)
+        .toList(growable: false);
   }
 
   void _scheduleBatch() {
@@ -1222,3 +1470,5 @@ final class BettercapCubit extends Cubit<BettercapState> {
     emit(next);
   }
 }
+
+bool _hasText(String? value) => value != null && value.trim().isNotEmpty;

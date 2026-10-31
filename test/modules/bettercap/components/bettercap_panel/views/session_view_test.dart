@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -8,14 +6,12 @@ import 'package:dry_devil/core/widgets/dd_button.dart';
 import 'package:dry_devil/modules/bettercap/components/bettercap_panel/cubit/bettercap_cubit.dart';
 import 'package:dry_devil/modules/bettercap/components/bettercap_panel/views/session_view.dart';
 import 'package:dry_devil/modules/bettercap/components/bettercap_panel/widgets/run_card.dart';
-import 'package:dry_devil/modules/bettercap/entities/bettercap_discovery_report.dart';
 import 'package:dry_devil/modules/bettercap/entities/bettercap_engine_phase.dart';
 import 'package:dry_devil/modules/bettercap/entities/bettercap_execution.dart';
 import 'package:dry_devil/modules/bettercap/entities/bettercap_host.dart';
 import 'package:dry_devil/modules/bettercap/entities/bettercap_interface.dart';
 import 'package:dry_devil/modules/bettercap/entities/bettercap_run.dart';
 import 'package:dry_devil/modules/bettercap/entities/bettercap_technique.dart';
-import 'package:dry_devil/modules/bettercap/services/bettercap_engine/input_output/discover_hosts/discover_hosts_output.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_engine/input_output/list_interfaces/list_interfaces_output.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_engine/input_output/refresh_hosts/refresh_hosts_output.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_engine/input_output/start_engine/start_engine_output.dart';
@@ -121,18 +117,15 @@ void main() {
       );
       expect(eth0.selected, isTrue);
 
-      final discover = tester.widget<DdButton>(
-        find.byKey(const ValueKey<String>('bettercap-discover')),
-      );
-      final refresh = tester.widget<DdButton>(
-        find.byKey(const ValueKey<String>('bettercap-session-refresh')),
-      );
-      expect(discover.onPressed, isNull);
-      expect(refresh.onPressed, isNull);
+      for (final key in ['bettercap-discover', 'bettercap-session-refresh']) {
+        expect(find.byKey(ValueKey<String>(key)), findsNothing);
+      }
+      expect(find.text('Descubrir'), findsNothing);
+      expect(find.text('Actualizar'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('habilita descubrir y actualizar con el motor listo', (
+    testWidgets('con el motor listo no hay acciones manuales de red', (
       tester,
     ) async {
       setLcdViewport(tester);
@@ -144,68 +137,17 @@ void main() {
       );
       await tester.pump();
 
-      final discover = tester.widget<DdButton>(
-        find.byKey(const ValueKey<String>('bettercap-discover')),
-      );
-      final refresh = tester.widget<DdButton>(
-        find.byKey(const ValueKey<String>('bettercap-session-refresh')),
-      );
-      expect(discover.onPressed, isNotNull);
-      expect(refresh.onPressed, isNotNull);
+      for (final key in ['bettercap-discover', 'bettercap-session-refresh']) {
+        expect(find.byKey(ValueKey<String>(key)), findsNothing);
+      }
+      expect(find.text('Descubrir'), findsNothing);
+      expect(find.text('Actualizar'), findsNothing);
+      expect(harness.engine.discoverCalls, 1);
 
       final wlan0 = tester.widget<DdButton>(
         find.byKey(const ValueKey<String>('bettercap-interface-wlan0')),
       );
       expect(wlan0.onPressed, isNull);
-
-      final before = harness.engine.refreshCalls;
-      final refreshKey = find.byKey(
-        const ValueKey<String>('bettercap-session-refresh'),
-      );
-      await tester.ensureVisible(refreshKey);
-      await tester.pumpAndSettle();
-      await tester.tap(refreshKey);
-      await tester.pumpAndSettle();
-
-      expect(harness.engine.refreshCalls, before + 1);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('descubre y cancela el descubrimiento', (tester) async {
-      setLcdViewport(tester);
-      final harness = _harness();
-      await harness.startWithHosts(const []);
-      harness.engine.discoverCompleter =
-          Completer<DiscoverBettercapHostsOutput>();
-
-      await tester.pumpWidget(
-        wrapView(BettercapSessionView(cubit: harness.cubit)),
-      );
-      await tester.pump();
-
-      await tester.ensureVisible(
-        find.byKey(const ValueKey<String>('bettercap-discover')),
-      );
-      await tester.pump();
-      await tester.tap(
-        find.byKey(const ValueKey<String>('bettercap-discover')),
-      );
-      await tester.pump();
-
-      expect(harness.engine.discoverCalls, 1);
-      expect(find.text('Cancelar'), findsOneWidget);
-
-      await tester.tap(find.text('Cancelar'));
-      await tester.pump();
-
-      expect(harness.engine.cancelCalls, 1);
-
-      harness.engine.discoverCompleter!.complete(
-        const DiscoverBettercapHostsSuccess(BettercapDiscoveryReport()),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('Descubrir'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 

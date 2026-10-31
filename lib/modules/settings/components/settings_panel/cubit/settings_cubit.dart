@@ -6,6 +6,7 @@ import 'package:dry_devil/integrations/app_lifecycle/i_app_lifecycle.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/cubit/settings_state.dart';
 import 'package:dry_devil/modules/settings/entities/app_settings.dart';
 import 'package:dry_devil/modules/settings/entities/directory_entry.dart';
+import 'package:dry_devil/modules/settings/entities/nmap_assist_level.dart';
 import 'package:dry_devil/modules/settings/services/settings/i_settings_service.dart';
 import 'package:dry_devil/modules/settings/services/settings/input_output/check_writable/check_writable_input.dart';
 import 'package:dry_devil/modules/settings/services/settings/input_output/check_writable/check_writable_output.dart';
@@ -107,6 +108,32 @@ final class SettingsCubit extends Cubit<SettingsState> {
   void setDebugPort(int port) {
     final clamped = port < 1 ? 1 : (port > 65535 ? 65535 : port);
     _updateSettings(state.settings.copyWith(debugHttpPort: clamped));
+  }
+
+  /// Switches the visible section. Navigation is not an edit, so it never
+  /// touches [saved].
+  void selectSection(SettingsSection section) {
+    if (section == state.section) return;
+    emit(state.copyWith(section: section));
+  }
+
+  /// Moves to the next section, wrapping around at the end.
+  void nextSection() {
+    final values = SettingsSection.values;
+    final next = (state.section.index + 1) % values.length;
+    selectSection(values[next]);
+  }
+
+  /// Moves to the previous section, wrapping around at the start.
+  void previousSection() {
+    final values = SettingsSection.values;
+    final previous = (state.section.index - 1 + values.length) % values.length;
+    selectSection(values[previous]);
+  }
+
+  /// Selects how much Nmap assistance Bettercap may use.
+  void setNmapAssistLevel(NmapAssistLevel level) {
+    _updateSettings(state.settings.copyWith(bettercapNmapAssistLevel: level));
   }
 
   /// Persists the current settings through the service.

@@ -437,6 +437,7 @@ final class BettercapEngineRepository implements IBettercapEngineRepository {
         CouldNotExecute('discovery_failed', details: recon),
       );
     }
+    await _applyDiscoveryTuning(api);
     final probe = await _sendCommand(api, 'net.probe on');
     if (probe != null) {
       await _postCommandIgnoring(api, 'net.probe off');
@@ -963,6 +964,21 @@ final class BettercapEngineRepository implements IBettercapEngineRepository {
       return result.message.isEmpty ? result.kind.name : result.message;
     }
     return 'command_failed';
+  }
+
+  /// Activa las sondas opcionales de `net.probe` sin afectar al resultado.
+  ///
+  /// Es best-effort: versiones de Bettercap sin alguna de las opciones pueden
+  /// rechazarla y el descubrimiento debe continuar igualmente.
+  Future<void> _applyDiscoveryTuning(IBettercapApiClient api) async {
+    for (final command in BettercapCommandBuilder.discoveryTuning()) {
+      try {
+        await _sendCommand(api, command);
+      } catch (_) {
+        // Se descarta el fallo: la sonda es opcional.
+        continue;
+      }
+    }
   }
 
   Future<String?> _postCommandIgnoring(

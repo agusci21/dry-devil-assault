@@ -1,21 +1,34 @@
 # Ajustes — flujo
 
-Pantalla de **Ajustes** para configurar, sin teclado y en el LCD de 3,5":
+Pantalla de **Ajustes**, organizada como un carrusel de secciones que se navega
+con las flechas del appbar, para configurar sin teclado y en el LCD de 3,5":
 
-- el directorio del log persistente, con un selector táctil de carpetas;
-- el nivel mínimo del log (`debug`, `info`, `warning`, `error`);
-- el puerto y el on/off de la consola HTTP `/debug`.
+- **General** (subtítulo `Ajustes`): el directorio del log persistente
+  (selector táctil de carpetas), el nivel mínimo del log (`debug`, `info`,
+  `warning`, `error`) y el puerto y on/off de la consola HTTP `/debug`.
+- **Bettercap** (subtítulo `Descubrimiento de hosts`, icono de radar): el
+  selector de ayuda Nmap (niveles 0, 1 y 2).
 
-Los cambios se guardan en Hive y se aplican **al reiniciar**. No hay
-reconfiguración en caliente: `AppLogger` y el servidor HTTP se construyen una
-vez al arrancar.
+El appbar muestra el título y subtítulo de la sección activa, las flechas `<` y
+`>` para cambiar de sección y **Guardar** como icono (`settings-save`). Guardar
+persiste el documento completo en Hive y, si el guardado va bien, abre un popup
+modal compacto **Reinicio necesario** con **Reiniciar ahora**
+(`settings-restart-now`) y **Reiniciaré luego** (`settings-restart-later`). Los
+ajustes de **General** se aplican **al reiniciar**: `AppLogger` y el servidor
+HTTP se construyen una vez al arrancar. El nivel de ayuda Nmap de **Bettercap**
+es la excepción: se aplica al volver al módulo Bettercap, **sin reiniciar**.
+
+| Sección | Contenido | Cuándo se aplica |
+|---|---|---|
+| General | nivel de log, consola `/debug`, directorio de log | Al reiniciar |
+| Bettercap | nivel de ayuda Nmap (`0`/`1`/`2`) | Al volver a Bettercap |
 
 ## Diagrama de capas
 
 ```mermaid
 flowchart LR
   subgraph UI
-    P["SettingsPanel<br/>(DdScrollArea + DdExpansionPanel)"]
+    P["SettingsPanel<br/>(carrusel General/Bettercap en el appbar<br/>DdScrollArea; Bettercap plano, sin scroll)"]
   end
   subgraph Estado
     C["SettingsCubit"]
@@ -73,7 +86,7 @@ sequenceDiagram
   participant B as DirectoryBrowser
   participant R as SettingsRepository
   participant H as Hive
-  U->>C: Guardar
+  U->>C: Guardar (icono del appbar)
   C->>S: save(SaveSettingsInput(settings))
   alt logDirectory != null
     S->>B: list(path) + isWritable(path)
@@ -88,8 +101,57 @@ sequenceDiagram
   S->>R: save(SaveSettingsCommand)
   R->>H: put('app_settings', map)
   R-->>C: Success
-  C-->>U: "Ajustes guardados" + Reiniciar ahora
+  C-->>U: popup "Reinicio necesario"<br/>(Reiniciar ahora / Reiniciaré luego)
 ```
+
+- Tras un guardado correcto se abre **una sola vez** el popup **Reinicio
+  necesario** (transición `saved false → true`); no se reabre al cerrarlo con
+  **Reiniciaré luego**.
+- **Reiniciar ahora** cierra el popup y reinicia la app. Reiniciar solo es
+  necesario para **General** (log y consola `/debug`); guardar el nivel de ayuda
+  Nmap no exige reiniciar. **Reiniciaré luego** cierra el popup sin reiniciar.
+- No hay aviso ni botón de reinicio inline en el cuerpo del panel.
+
+## Secciones (carrusel en el appbar)
+
+- El appbar tiene el menú, la flecha `<` (sección anterior), el título de la
+  sección con su subtítulo, la flecha `>` (sección siguiente), el botón
+  **Guardar** como icono (`settings-save`) y apagar.
+- `<` y `>` ciclan entre **General** (subtítulo `Ajustes`, icono de ajustes) y
+  **Bettercap** (subtítulo `Descubrimiento de hosts`, icono de radar). Cambiar
+  de sección es navegación, no edición: no marca el formulario como modificado.
+- El contenido del panel solo muestra la sección activa; el resto del panel se
+  limita a las alertas de error y, mientras se guarda, `Guardando…`. El
+  resultado del guardado se comunica con el popup **Reinicio necesario**.
+- El estado se conserva al cambiar de sección porque ambas editan el mismo draft
+  (`SettingsState.settings`).
+- **General** agrupa tres secciones plegables: nivel de log, consola de
+  depuración y directorio de log.
+- **Bettercap** es una sección **plana**, sin `DdExpansionPanel`: tres botones
+  de nivel y, debajo de **Nivel 1** y **Nivel 2**, una descripción breve con
+  requisito y coste. No hay descripción introductoria ni nota final. El
+  `DdScrollArea` usa `hideControlsWhenNotScrollable: true` y la página cabe en
+  480x320 sin scroll (`maxScrollExtent == 0`).
+
+### Ayuda Nmap (Bettercap)
+
+Bettercap siempre descubre con sus propias sondas; Nmap es un complemento
+opcional en segundo plano. El selector ofrece:
+
+| Nivel | Comportamiento |
+|---|---|
+| `0` · Sin ayuda Nmap | No se lanza Nmap; solo descubrimiento nativo de Bettercap. En la UI queda como opción sin descripción. |
+| `1` · Ping sweep + DNS inverso | Ping sweep con DNS inverso para completar hosts y nombres (`nmap -sn -R` sobre el CIDR de la interfaz). La UI muestra: `Ping sweep + DNS inverso. Requisito: nmap. Coste: bajo.` |
+| `2` · NetBIOS/mDNS por host | Nivel 1 + `-sU -p137,5353` con `nbstat`/`dns-service-discovery` sobre hasta 16 IPs sin nombre. La UI muestra: `NetBIOS/mDNS por host sin nombre. Requisito: nmap. Coste: alto; máx. 16 hosts.` |
+
+- Defecto: **nivel 1**.
+- La pulsación solo actualiza el draft; el valor se persiste al pulsar
+  **Guardar** (no hay guardado por cambio).
+- Bettercap relee los ajustes al montarse y aplica el nivel nuevo sin reiniciar:
+  cancela la asistencia en curso, retira los datos aportados por Nmap y, si el
+  nivel no es `0` y el motor está listo, la relanza.
+- Si `nmap` no está instalado o falla, Bettercap avisa una vez
+  (`Ayuda Nmap no disponible`) y el descubrimiento nativo sigue igual.
 
 ## Selector de directorios (sin teclado)
 
@@ -113,7 +175,7 @@ sequenceDiagram
 | Listado falla | `error`, se conserva la posición anterior | `DdAlert` |
 | Directorio no escribible | `writable: false` | "Seleccionar" deshabilitado; el servicio también lo rechaza al guardar |
 | Puerto inválido | `InvalidOperation('invalid_debug_port')` | `DdAlert`; no se persiste |
-| Guardado OK | `saved: true` | Aviso + "Reiniciar ahora" |
+| Guardado OK | `saved: true` | Popup **Reinicio necesario** (Reiniciar ahora / Reiniciaré luego) |
 | Guardado falla | `error` | `DdAlert`; el draft no se pierde |
 
 ## Límites

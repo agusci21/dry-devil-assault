@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/integrations/bettercap/i_port_probe.dart';
@@ -34,6 +35,9 @@ import 'package:dry_devil/modules/bettercap/services/bettercap_history/input_out
 import 'package:dry_devil/modules/bettercap/services/bettercap_history/input_output/list_runs/list_runs_output.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_history/input_output/save_run/save_run_input.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_history/input_output/save_run/save_run_output.dart';
+import 'package:dry_devil/modules/bettercap/services/bettercap_nmap_assist/i_bettercap_nmap_assist_service.dart';
+import 'package:dry_devil/modules/bettercap/services/bettercap_nmap_assist/input_output/run_nmap_assist/run_nmap_assist_input.dart';
+import 'package:dry_devil/modules/bettercap/services/bettercap_nmap_assist/input_output/run_nmap_assist/run_nmap_assist_output.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_plan/i_bettercap_plan_service.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_plan/input_output/load_draft/load_draft_input.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_plan/input_output/load_draft/load_draft_output.dart';
@@ -45,6 +49,16 @@ import 'package:dry_devil/modules/bettercap/services/bettercap_plan/input_output
 import 'package:dry_devil/modules/bettercap/services/bettercap_plan/input_output/stop_plan/stop_plan_output.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_plan/input_output/validate_plan/validate_plan_input.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_plan/input_output/validate_plan/validate_plan_output.dart';
+import 'package:dry_devil/modules/settings/entities/app_settings.dart';
+import 'package:dry_devil/modules/settings/services/settings/i_settings_service.dart';
+import 'package:dry_devil/modules/settings/services/settings/input_output/check_writable/check_writable_input.dart';
+import 'package:dry_devil/modules/settings/services/settings/input_output/check_writable/check_writable_output.dart';
+import 'package:dry_devil/modules/settings/services/settings/input_output/list_directories/list_directories_input.dart';
+import 'package:dry_devil/modules/settings/services/settings/input_output/list_directories/list_directories_output.dart';
+import 'package:dry_devil/modules/settings/services/settings/input_output/load_settings/load_settings_input.dart';
+import 'package:dry_devil/modules/settings/services/settings/input_output/load_settings/load_settings_output.dart';
+import 'package:dry_devil/modules/settings/services/settings/input_output/save_settings/save_settings_input.dart';
+import 'package:dry_devil/modules/settings/services/settings/input_output/save_settings/save_settings_output.dart';
 
 /// Motor falso con streams controlables y contadores de llamadas.
 final class FakeBettercapEngineService implements IBettercapEngineService {
@@ -58,15 +72,17 @@ final class FakeBettercapEngineService implements IBettercapEngineService {
   );
   RefreshBettercapHostsOutput refreshOutput =
       const RefreshBettercapHostsSuccess(<BettercapHost>[]);
-  DiscoverBettercapHostsOutput discoverOutput =
-      const DiscoverBettercapHostsSuccess(BettercapDiscoveryReport());
-  Completer<DiscoverBettercapHostsOutput>? discoverCompleter;
   ReadBettercapModulesOutput modulesOutput = const ReadBettercapModulesSuccess(
     <BettercapModuleState>[],
   );
 
   final StreamController<BettercapEvent> eventsController =
       StreamController<BettercapEvent>.broadcast();
+
+  /// Descubrimientos en vuelo, en orden de llegada.
+  final Queue<Completer<DiscoverBettercapHostsOutput>> _pendingDiscoveries =
+      Queue<Completer<DiscoverBettercapHostsOutput>>();
+
   int listInterfacesCalls = 0;
   int startCalls = 0;
   int stopCalls = 0;
@@ -82,6 +98,25 @@ final class FakeBettercapEngineService implements IBettercapEngineService {
 
   @override
   Stream<BettercapEvent> get events => eventsController.stream;
+
+  /// Descubrimientos que siguen esperando a que el test los complete.
+  int get pendingDiscoveries => _pendingDiscoveries.length;
+
+  /// Completa el descubrimiento más antiguo pendiente.
+  void completeDiscovery(DiscoverBettercapHostsOutput output) {
+    if (_pendingDiscoveries.isEmpty) {
+      throw StateError('No hay descubrimientos pendientes');
+    }
+    _pendingDiscoveries.removeFirst().complete(output);
+  }
+
+  /// Completa el descubrimiento más reciente pendiente.
+  void completeLatestDiscovery(DiscoverBettercapHostsOutput output) {
+    if (_pendingDiscoveries.isEmpty) {
+      throw StateError('No hay descubrimientos pendientes');
+    }
+    _pendingDiscoveries.removeLast().complete(output);
+  }
 
   @override
   Future<ListBettercapInterfacesOutput> listInterfaces(
@@ -121,12 +156,12 @@ final class FakeBettercapEngineService implements IBettercapEngineService {
   @override
   Future<DiscoverBettercapHostsOutput> discoverHosts(
     DiscoverBettercapHostsInput input,
-  ) async {
+  ) {
     discoverCalls++;
     lastDiscover = input;
-    final completer = discoverCompleter;
-    if (completer != null) return completer.future;
-    return discoverOutput;
+    final completer = Completer<DiscoverBettercapHostsOutput>();
+    _pendingDiscoveries.add(completer);
+    return completer.future;
   }
 
   @override
@@ -134,6 +169,11 @@ final class FakeBettercapEngineService implements IBettercapEngineService {
     CancelBettercapDiscoveryInput input,
   ) async {
     cancelCalls++;
+    if (_pendingDiscoveries.isNotEmpty) {
+      _pendingDiscoveries.removeFirst().complete(
+        const DiscoverBettercapHostsSuccess(BettercapDiscoveryReport()),
+      );
+    }
     return const CancelBettercapDiscoverySuccess();
   }
 
@@ -254,6 +294,69 @@ final class FakePortProbe implements IPortProbe {
     lastPorts = requested;
     return busy.intersection(requested.toSet());
   }
+}
+
+/// Servicio de ajustes falso: devuelve [settings] salvo [loadOutput] forzado.
+final class FakeBettercapSettingsService implements ISettingsService {
+  FakeBettercapSettingsService({this.settings = AppSettings.defaults});
+
+  AppSettings settings;
+  LoadSettingsOutput? loadOutput;
+  int loadCalls = 0;
+  int saveCalls = 0;
+
+  @override
+  Future<LoadSettingsOutput> load(LoadSettingsInput input) async {
+    loadCalls++;
+    return loadOutput ?? LoadSettingsSuccess(settings);
+  }
+
+  @override
+  Future<SaveSettingsOutput> save(SaveSettingsInput input) async {
+    saveCalls++;
+    settings = input.settings;
+    return SaveSettingsSuccess(settings: input.settings, persisted: true);
+  }
+
+  @override
+  Future<ListDirectoriesOutput> listDirectories(
+    ListDirectoriesInput input,
+  ) async {
+    return ListDirectoriesSuccess(
+      path: input.path.isEmpty ? '/' : input.path,
+      directories: const [],
+    );
+  }
+
+  @override
+  Future<CheckWritableOutput> checkWritable(CheckWritableInput input) async {
+    return const CheckWritableSuccess(true);
+  }
+
+  @override
+  String parentOf(String path) => '/';
+}
+
+/// Servicio de ayuda Nmap falso con contadores y resultado controlable.
+final class FakeBettercapNmapAssistService
+    implements IBettercapNmapAssistService {
+  RunNmapAssistOutput output = const RunNmapAssistSuccess([]);
+  Completer<RunNmapAssistOutput>? completer;
+  int runCalls = 0;
+  int cancelCalls = 0;
+  RunNmapAssistInput? lastInput;
+
+  @override
+  Future<RunNmapAssistOutput> run(RunNmapAssistInput input) {
+    runCalls++;
+    lastInput = input;
+    final pending = completer;
+    if (pending != null) return pending.future;
+    return Future.value(output);
+  }
+
+  @override
+  void cancel() => cancelCalls++;
 }
 
 /// Temporizador falso que los tests disparan manualmente.

@@ -44,9 +44,9 @@ BettercapCubit _fakeBettercapCubit() {
   );
 }
 
-/// Cubit con el motor ya arrancado, para probar el indicador global.
-Future<(BettercapCubit, FakeBettercapEngineService)>
-_startedBettercapCubit() async {
+/// Cubit con el motor ya arrancado, para comprobar que no quedan controles
+/// globales fuera del panel Bettercap.
+Future<BettercapCubit> _startedBettercapCubit() async {
   final engine = FakeBettercapEngineService()
     ..listInterfacesOutput = const ListBettercapInterfacesSuccess([_eth0])
     ..startOutput = StartBettercapEngineSuccess(buildBettercapEngine());
@@ -60,7 +60,7 @@ _startedBettercapCubit() async {
   addTearDown(() async {
     if (!cubit.isClosed) await cubit.close();
   });
-  return (cubit, engine);
+  return cubit;
 }
 
 /// Cubit con motor arrancado y un plan listo para validar y ejecutar.
@@ -137,38 +137,35 @@ void main() {
     },
   );
 
-  testWidgets('shows the global indicator and stops the engine elsewhere', (
+  testWidgets('does not show a global indicator outside Bettercap', (
     tester,
   ) async {
     setViewport(tester, const Size(480, 320));
-    final (bettercapCubit, engine) = await _startedBettercapCubit();
+    final bettercapCubit = await _startedBettercapCubit();
     registerIoc(bettercapCubit: bettercapCubit);
     final shellCubit = AppShellCubit(appLifecycle: FakeAppLifecycle())
       ..select(FeatureOption.bettercap)
       ..togglePanel();
 
     await tester.pumpWidget(shell(shellCubit));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump();
     expect(find.byType(BettercapPanel), findsOneWidget);
     expect(find.text('Bettercap activo'), findsNothing);
+    expect(
+      find.byKey(const ValueKey<String>('bettercap-global-stop')),
+      findsNothing,
+    );
 
     shellCubit.select(FeatureOption.home);
     await tester.pumpAndSettle();
 
-    expect(find.text('Bettercap activo'), findsOneWidget);
+    expect(find.byType(BettercapPanel), findsNothing);
+    expect(find.text('Bettercap activo'), findsNothing);
     expect(
       find.byKey(const ValueKey<String>('bettercap-global-stop')),
-      findsOneWidget,
+      findsNothing,
     );
-    expect(tester.takeException(), isNull);
-
-    await tester.tap(
-      find.byKey(const ValueKey<String>('bettercap-global-stop')),
-    );
-    await tester.pumpAndSettle();
-
-    expect(engine.stopCalls, 1);
-    expect(find.text('Bettercap activo'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -186,7 +183,8 @@ void main() {
       ..togglePanel();
 
     await tester.pumpWidget(shell(shellCubit));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump();
     shellCubit.select(FeatureOption.home);
     await tester.pumpAndSettle();
 

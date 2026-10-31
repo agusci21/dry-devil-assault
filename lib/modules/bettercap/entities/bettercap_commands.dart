@@ -50,6 +50,18 @@ final class BettercapCommandBuilder {
   /// Fin de un descubrimiento: solo apaga el probe, deja el recon pasivo.
   static List<String> buildDiscoveryStop() => const ['net.probe off'];
 
+  /// Sondas opcionales que amplían el descubrimiento de `net.probe`.
+  ///
+  /// Son best-effort: los nombres corresponden a Bettercap ≥2.30, pero una
+  /// versión sin la opción no debe hacer fallar el descubrimiento. El motor
+  /// las envía ignorando cualquier error.
+  static List<String> discoveryTuning() => const [
+    'set net.probe.mdns true',
+    'set net.probe.nbns true',
+    'set net.probe.upnp true',
+    'set net.probe.wsd true',
+  ];
+
   /// Arranque completo de un plan.
   static List<String> buildStart(BettercapPlan plan) {
     return [

@@ -7,11 +7,15 @@ import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/core/logging/app_log_level.dart';
 import 'package:dry_devil/core/widgets/dd_alert.dart';
 import 'package:dry_devil/core/widgets/dd_button.dart';
+import 'package:dry_devil/core/widgets/dd_expansion_panel.dart';
 import 'package:dry_devil/core/widgets/dd_progress.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/cubit/settings_cubit.dart';
+import 'package:dry_devil/modules/settings/components/settings_panel/cubit/settings_state.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/settings_panel.dart';
+import 'package:dry_devil/modules/settings/components/settings_panel/widgets/bettercap_module_section.dart';
 import 'package:dry_devil/modules/settings/entities/app_settings.dart';
 import 'package:dry_devil/modules/settings/entities/directory_entry.dart';
+import 'package:dry_devil/modules/settings/entities/nmap_assist_level.dart';
 import 'package:dry_devil/modules/settings/services/settings/i_settings_service.dart';
 import 'package:dry_devil/modules/settings/services/settings/input_output/check_writable/check_writable_input.dart';
 import 'package:dry_devil/modules/settings/services/settings/input_output/check_writable/check_writable_output.dart';
@@ -184,6 +188,113 @@ void main() {
     expect(find.text('nginx'), findsOneWidget);
   });
 
+  testWidgets('starts on the general section with only its content', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(480, 320));
+    final cubit = _buildCubit(_FakeSettingsService());
+
+    await _pump(tester, cubit);
+
+    expect(cubit.state.section, SettingsSection.general);
+    expect(find.text('Nivel de log'), findsOneWidget);
+    expect(find.text('Consola de depuración'), findsOneWidget);
+    expect(find.text('Directorio de logs'), findsOneWidget);
+    expect(find.byType(BettercapModuleSection), findsNothing);
+    expect(find.byKey(const Key('settings-tab-general')), findsNothing);
+    expect(find.byKey(const Key('settings-tab-modules')), findsNothing);
+  });
+
+  testWidgets('shows the active section selected through the cubit', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(480, 320));
+    final cubit = _buildCubit(_FakeSettingsService());
+
+    await _pump(tester, cubit);
+
+    cubit.selectSection(SettingsSection.bettercap);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(BettercapModuleSection), findsOneWidget);
+    expect(find.text('Sin ayuda Nmap'), findsOneWidget);
+    expect(find.text('Nivel 1 · Ping sweep'), findsOneWidget);
+    expect(find.text('Nivel 2 · NetBIOS/mDNS'), findsOneWidget);
+    expect(find.text('Nivel de log'), findsNothing);
+    expect(find.text('Consola de depuración'), findsNothing);
+    expect(find.text('Directorio de logs'), findsNothing);
+
+    cubit.selectSection(SettingsSection.general);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(BettercapModuleSection), findsNothing);
+    expect(find.text('Nivel de log'), findsOneWidget);
+  });
+
+  testWidgets('shows the Bettercap levels and their descriptions', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(480, 320));
+    final cubit = _buildCubit(_FakeSettingsService());
+
+    await _pump(tester, cubit);
+    cubit.selectSection(SettingsSection.bettercap);
+    await tester.pumpAndSettle();
+
+    for (final option in NmapAssistLevel.values) {
+      expect(
+        _button(tester, Key('settings-nmap-assist-${option.value}')).label,
+        option.label,
+      );
+    }
+    expect(
+      _button(tester, const Key('settings-nmap-assist-1')).selected,
+      isTrue,
+    );
+    expect(find.text(NmapAssistLevel.pingSweep.description), findsOneWidget);
+    expect(find.text(NmapAssistLevel.deepNames.description), findsOneWidget);
+    // The off level is self-explanatory: its description is not rendered.
+    expect(find.text(NmapAssistLevel.off.description), findsNothing);
+    // The section body is flat: no expansion panel, intro or trailing note.
+    expect(find.byType(DdExpansionPanel), findsNothing);
+    expect(
+      find.textContaining('Bettercap siempre descubre primero'),
+      findsNothing,
+    );
+    expect(find.textContaining('Los cambios se aplican'), findsNothing);
+    expect(find.byType(DdAlert), findsNothing);
+  });
+
+  testWidgets('picks the Nmap level from the Bettercap section', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(480, 320));
+    final cubit = _buildCubit(_FakeSettingsService());
+
+    await _pump(tester, cubit);
+    cubit.selectSection(SettingsSection.bettercap);
+    await tester.pumpAndSettle();
+
+    await _tapKey(tester, const Key('settings-nmap-assist-2'));
+    expect(
+      cubit.state.settings.bettercapNmapAssistLevel,
+      NmapAssistLevel.deepNames,
+    );
+    expect(
+      _button(tester, const Key('settings-nmap-assist-2')).selected,
+      isTrue,
+    );
+    expect(find.byType(DdAlert), findsNothing);
+
+    await _tapKey(tester, const Key('settings-nmap-assist-0'));
+    expect(cubit.state.settings.bettercapNmapAssistLevel, NmapAssistLevel.off);
+    expect(
+      _button(tester, const Key('settings-nmap-assist-0')).selected,
+      isTrue,
+    );
+    expect(find.byType(DdAlert), findsNothing);
+  });
+
   testWidgets('edits level, toggle and port with touch controls', (
     tester,
   ) async {
@@ -250,7 +361,9 @@ void main() {
     expect(_button(tester, const Key('settings-log-reset')).onPressed, isNull);
   });
 
-  testWidgets('saves and restarts from the confirmation', (tester) async {
+  testWidgets('shows the restart popup after saving and restarts', (
+    tester,
+  ) async {
     setViewport(tester, const Size(480, 320));
     final lifecycle = FakeAppLifecycle();
     final service = _FakeSettingsService()
@@ -258,16 +371,47 @@ void main() {
     final cubit = _buildCubit(service, lifecycle: lifecycle);
 
     await _pump(tester, cubit);
-    await _tapKey(tester, const Key('settings-save'));
+    expect(find.byKey(const Key('settings-save')), findsNothing);
+
+    await cubit.save();
+    await tester.pumpAndSettle();
 
     expect(service.saveCalls, 1);
+    expect(find.text('Reinicio necesario'), findsOneWidget);
+    expect(find.byKey(const Key('settings-restart-now')), findsOneWidget);
+    expect(find.byKey(const Key('settings-restart-later')), findsOneWidget);
     expect(
       find.text('Ajustes guardados. Reinicia para aplicarlos.'),
-      findsOneWidget,
+      findsNothing,
     );
+    expect(find.byKey(const Key('settings-restart')), findsNothing);
 
-    await _tapKey(tester, const Key('settings-restart'));
+    await _tapKey(tester, const Key('settings-restart-now'));
     expect(lifecycle.closeCalls, 1);
+    expect(find.text('Reinicio necesario'), findsNothing);
+  });
+
+  testWidgets('dismisses the restart popup with later without restarting', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(480, 320));
+    final lifecycle = FakeAppLifecycle();
+    final service = _FakeSettingsService()
+      ..loadResult = const LoadSettingsSuccess(AppSettings.defaults);
+    final cubit = _buildCubit(service, lifecycle: lifecycle);
+
+    await _pump(tester, cubit);
+    await cubit.save();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Reinicio necesario'), findsOneWidget);
+
+    await _tapKey(tester, const Key('settings-restart-later'));
+    expect(lifecycle.closeCalls, 0);
+    expect(find.text('Reinicio necesario'), findsNothing);
+
+    await tester.pumpAndSettle();
+    expect(find.text('Reinicio necesario'), findsNothing);
   });
 
   testWidgets('shows the save error in an alert', (tester) async {
@@ -277,7 +421,8 @@ void main() {
     final cubit = _buildCubit(service);
 
     await _pump(tester, cubit);
-    await _tapKey(tester, const Key('settings-save'));
+    await cubit.save();
+    await tester.pumpAndSettle();
 
     expect(find.byType(DdAlert), findsOneWidget);
     expect(find.text('settings_save_failed'), findsOneWidget);
@@ -323,6 +468,29 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('fits the Bettercap section on the kiosk without scrolling', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(480, 320));
+    final cubit = _buildCubit(_FakeSettingsService());
+
+    await _pump(tester, cubit);
+    cubit.selectSection(SettingsSection.bettercap);
+    await tester.pumpAndSettle();
+
+    final position = tester
+        .state<ScrollableState>(find.byType(Scrollable))
+        .position;
+    expect(position.maxScrollExtent, 0);
+    expect(find.byIcon(Icons.keyboard_arrow_down), findsNothing);
+    expect(find.byIcon(Icons.keyboard_arrow_up), findsNothing);
+
+    await _tapKey(tester, const Key('settings-nmap-assist-2'));
+
+    expect(find.text(NmapAssistLevel.deepNames.description), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('shows the empty directory state', (tester) async {
     setViewport(tester, const Size(480, 320));
     final service = _FakeSettingsService()
@@ -342,13 +510,15 @@ void main() {
     final cubit = _buildCubit(service);
 
     await _pump(tester, cubit);
-    await tester.tap(find.byKey(const Key('settings-save')));
+    final pending = cubit.save();
+    await tester.pump();
     await tester.pump();
 
     expect(find.text('Guardando…'), findsOneWidget);
-    expect(_button(tester, const Key('settings-save')).onPressed, isNull);
+    expect(find.byKey(const Key('settings-save')), findsNothing);
 
     service.saveGate!.complete();
+    await pending;
     await tester.pumpAndSettle();
 
     expect(find.text('Guardando…'), findsNothing);

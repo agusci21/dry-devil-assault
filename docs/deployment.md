@@ -208,20 +208,32 @@ terminal de la tarea muestra el build y los errores de la app; la tarea
 `raspi: terminal` abre una shell remota y `raspi: logs en vivo` sigue el log.
 Guía completa: [`docs/debugging-raspi.md`](debugging-raspi.md).
 
-## Herramientas nativas requeridas (root)
+## Herramientas nativas (root)
 
 Las features de auditoría ejecutarán herramientas nativas. Instalar en el
 dispositivo:
 
 ```bash
+# nmap es recomendado (módulo Nmap y ayuda de Bettercap) pero opcional
 sudo apt-get install -y nmap aircrack-ng iw hashcat pocl-opencl-icd
 # opcional para HCX y conversión .22000:
 sudo apt-get install -y hcxtools hcxdumptool
+# opcional: motor de descubrimiento del módulo Bettercap
+sudo apt-get install -y bettercap
 ```
 
-El `.deb` instala `hashcat` y `pocl-opencl-icd` como `Depends`; `hcxtools`
-queda en `Recommends` y `hcxdumptool` en `Suggests` para que una instalación
-limpia no fuerce las herramientas de captura.
+El `.deb` instala `hashcat` y `pocl-opencl-icd` como `Depends`; `nmap`,
+`hcxtools`, `bettercap` y `network-manager` quedan en `Recommends`, y
+`hcxdumptool` en `Suggests` para que una instalación limpia no fuerce las
+herramientas de captura.
+
+**`nmap` es opcional/recomendado.** La app arranca y funciona sin él:
+
+- el módulo **Nmap** interactivo lo exige para escanear y falla de forma
+  controlada si falta;
+- el módulo **Bettercap** lo usa solo como ayuda opcional en segundo plano
+  (Ajustes → Bettercap). Si falta, avisa una vez
+  (`Ayuda Nmap no disponible`) y sigue con su descubrimiento nativo.
 
 ### Hashcat (cracking WPA)
 
@@ -317,6 +329,10 @@ requiere root y conexión a Internet. Si la app no corre como root intenta
 `sudo -n`. Para hcxdumptool 7.x compilado desde upstream, usa la instalación
 manual de esta sección.
 
+> La tarjeta sigue mostrando **Nmap** entre los requeridos (es el binario del
+> módulo interactivo), aunque el `.deb` lo declare en `Recommends` y Bettercap
+> funcione sin él. Es una discrepancia conocida entre la UI y el empaquetado.
+
 Si usas NetworkManager, instala `nmcli` (paquete `network-manager`). La app
 detiene NetworkManager y wpa_supplicant mientras usa el adaptador
 (`systemctl stop`), los vuelve a arrancar desde **Reconectar WiFi** (junto con
@@ -369,8 +385,9 @@ operador debe pulsar el icono de reproducción de la cabecera.
 - Una interfaz con IPv4. El panel lista las interfaces detectadas con `ip`.
 
 El paquete `.deb` declara `bettercap` en `Recommends` (no en `Depends`) para no
-romper instalaciones mínimas sin repositorio de Bettercap. Comprueba el estado
-con:
+romper instalaciones mínimas sin repositorio de Bettercap. `nmap` también está
+en `Recommends`; el módulo funciona sin él (solo se pierde la ayuda opcional de
+descubrimiento). Comprueba el estado con:
 
 ```bash
 which bettercap

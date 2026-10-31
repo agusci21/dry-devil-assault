@@ -10,13 +10,10 @@ import 'package:dry_devil/core/widgets/dd_button.dart';
 import 'package:dry_devil/core/widgets/dd_icon_button.dart';
 import 'package:dry_devil/core/widgets/dd_scaffold.dart';
 import 'package:dry_devil/core/widgets/dd_speed_dial.dart';
-import 'package:dry_devil/core/widgets/dd_status_indicator.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
 import 'package:dry_devil/modules/bettercap/components/bettercap_panel/bettercap_panel.dart';
 import 'package:dry_devil/modules/bettercap/components/bettercap_panel/cubit/bettercap_cubit.dart';
-import 'package:dry_devil/modules/bettercap/components/bettercap_panel/cubit/bettercap_state.dart';
-import 'package:dry_devil/modules/bettercap/entities/bettercap_engine_phase.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_cubit.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_state.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/handshake_panel.dart';
@@ -36,6 +33,8 @@ import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_state.da
 import 'package:dry_devil/modules/nmap/components/nmap_panel/nmap_panel.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_host.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_scan_config.dart';
+import 'package:dry_devil/modules/settings/components/settings_panel/cubit/settings_cubit.dart';
+import 'package:dry_devil/modules/settings/components/settings_panel/cubit/settings_state.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/settings_panel.dart';
 import 'package:dry_devil/modules/shell/components/app_shell/cubit/app_shell_cubit.dart';
 import 'package:dry_devil/modules/shell/components/app_shell/cubit/app_shell_state.dart';
@@ -66,6 +65,7 @@ class _AppShellState extends State<AppShell> {
   HandshakeCubit? _handshakeCubit;
   HashcatCubit? _hashcatCubit;
   BettercapCubit? _bettercapCubit;
+  SettingsCubit? _settingsCubit;
   HashcatLaunchData? _hashcatData;
   HistoryFeature _historyFeature = HistoryFeature.networkScans;
   bool _historyDetailOpen = false;
@@ -78,6 +78,8 @@ class _AppShellState extends State<AppShell> {
     _disposeHashcatCubit();
     _bettercapCubit?.close();
     _bettercapCubit = null;
+    _settingsCubit?.close();
+    _settingsCubit = null;
     super.dispose();
   }
 
@@ -112,6 +114,10 @@ class _AppShellState extends State<AppShell> {
   /// del shell lo cierra.
   BettercapCubit _bettercapCubitFor() =>
       _bettercapCubit ??= IoCManager.get<BettercapCubit>();
+
+  /// Cubit cacheado de Ajustes, cerrado al destruir el shell.
+  SettingsCubit _settingsCubitFor() =>
+      _settingsCubit ??= IoCManager.get<SettingsCubit>();
 
   void _rescanHost(NmapHost host) {
     _scanCubit().rescanHost(host);
@@ -391,118 +397,107 @@ class _AppShellState extends State<AppShell> {
     final bettercapCubit = state.selected == FeatureOption.bettercap
         ? _bettercapCubitFor()
         : _bettercapCubit;
+    final settingsCubit = state.selected == FeatureOption.settings
+        ? _settingsCubitFor()
+        : null;
     final hideHeader =
         (state.selected == FeatureOption.history && _historyDetailOpen) ||
         state.selected == FeatureOption.bettercap;
 
-    Widget buildContent(BettercapState? bettercapState) {
-      final globalCubit = state.selected == FeatureOption.bettercap
-          ? null
-          : _bettercapCubit;
-      final showGlobal =
-          bettercapState != null && _bettercapActive(bettercapState);
-
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (!hideHeader && hashcatCubit != null)
-            _buildHashcatHeaderScope(
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!hideHeader && hashcatCubit != null)
+          _buildHashcatHeaderScope(
+            compact,
+            cubit: hashcatCubit,
+            handshakeCubit: handshakeCubit,
+          )
+        else if (!hideHeader && nmapCubit != null)
+          BlocBuilder<NmapCubit, NmapState>(
+            bloc: nmapCubit,
+            buildWhen: (previous, current) {
+              final stepChanged = previous.step != current.step;
+              final phaseChanged = previous.phase != current.phase;
+              final nextChanged = previous.canGoNext != current.canGoNext;
+              final previousChanged =
+                  previous.hasPrevious != current.hasPrevious;
+              final viewChanged = previous.view != current.view;
+              final paneChanged = previous.resultPane != current.resultPane;
+              final reportChanged = previous.report != current.report;
+              final savedChanged =
+                  previous.historySaved != current.historySaved;
+              final hostChanged =
+                  previous.selectedHostIndex != current.selectedHostIndex;
+              final detailChanged =
+                  previous.hostDetailOpen != current.hostDetailOpen;
+              return stepChanged ||
+                  phaseChanged ||
+                  nextChanged ||
+                  previousChanged ||
+                  viewChanged ||
+                  paneChanged ||
+                  reportChanged ||
+                  savedChanged ||
+                  hostChanged ||
+                  detailChanged;
+            },
+            builder: (context, nmapState) => _buildHeader(
+              state,
               compact,
-              cubit: hashcatCubit,
-              handshakeCubit: handshakeCubit,
-            )
-          else if (!hideHeader && nmapCubit != null)
-            BlocBuilder<NmapCubit, NmapState>(
-              bloc: nmapCubit,
-              buildWhen: (previous, current) {
-                final stepChanged = previous.step != current.step;
-                final phaseChanged = previous.phase != current.phase;
-                final nextChanged = previous.canGoNext != current.canGoNext;
-                final previousChanged =
-                    previous.hasPrevious != current.hasPrevious;
-                final viewChanged = previous.view != current.view;
-                final paneChanged = previous.resultPane != current.resultPane;
-                final reportChanged = previous.report != current.report;
-                final savedChanged =
-                    previous.historySaved != current.historySaved;
-                final hostChanged =
-                    previous.selectedHostIndex != current.selectedHostIndex;
-                final detailChanged =
-                    previous.hostDetailOpen != current.hostDetailOpen;
-                return stepChanged ||
-                    phaseChanged ||
-                    nextChanged ||
-                    previousChanged ||
-                    viewChanged ||
-                    paneChanged ||
-                    reportChanged ||
-                    savedChanged ||
-                    hostChanged ||
-                    detailChanged;
-              },
-              builder: (context, nmapState) => _buildHeader(
-                state,
-                compact,
-                nmapCubit: nmapCubit,
-                nmapState: nmapState,
-              ),
-            )
-          else if (!hideHeader && handshakeHeaderCubit != null)
-            BlocBuilder<HandshakeCubit, HandshakeState>(
-              bloc: handshakeHeaderCubit,
-              buildWhen: (previous, current) =>
-                  previous.phase != current.phase ||
-                  previous.step != current.step ||
-                  previous.config != current.config ||
-                  previous.canGoNext != current.canGoNext ||
-                  previous.hasPrevious != current.hasPrevious ||
-                  previous.scanning != current.scanning ||
-                  previous.stats != current.stats ||
-                  previous.outcome != current.outcome ||
-                  previous.autoStopped != current.autoStopped ||
-                  previous.interfaceMode != current.interfaceMode ||
-                  previous.elapsed != current.elapsed ||
-                  previous.historySaved != current.historySaved ||
-                  previous.view != current.view,
-              builder: (context, handshakeState) => _buildHandshakeHeader(
-                state,
-                compact,
-                cubit: handshakeHeaderCubit,
-                handshakeState: handshakeState,
-              ),
-            )
-          else if (!hideHeader)
-            _buildHeader(state, compact),
-          if (!hideHeader)
-            SizedBox(height: compact ? DdSpacing.xs : DdSpacing.sm),
-          if (showGlobal && globalCubit != null)
-            _buildBettercapIndicator(globalCubit),
-          Expanded(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(padding, 0, padding, padding),
-              child: _contentFor(
-                state.selected,
-                nmapCubit,
-                handshakeCubit,
-                hashcatCubit,
-                bettercapCubit,
-              ),
+              nmapCubit: nmapCubit,
+              nmapState: nmapState,
+            ),
+          )
+        else if (!hideHeader && handshakeHeaderCubit != null)
+          BlocBuilder<HandshakeCubit, HandshakeState>(
+            bloc: handshakeHeaderCubit,
+            buildWhen: (previous, current) =>
+                previous.phase != current.phase ||
+                previous.step != current.step ||
+                previous.config != current.config ||
+                previous.canGoNext != current.canGoNext ||
+                previous.hasPrevious != current.hasPrevious ||
+                previous.scanning != current.scanning ||
+                previous.stats != current.stats ||
+                previous.outcome != current.outcome ||
+                previous.autoStopped != current.autoStopped ||
+                previous.interfaceMode != current.interfaceMode ||
+                previous.elapsed != current.elapsed ||
+                previous.historySaved != current.historySaved ||
+                previous.view != current.view,
+            builder: (context, handshakeState) => _buildHandshakeHeader(
+              state,
+              compact,
+              cubit: handshakeHeaderCubit,
+              handshakeState: handshakeState,
+            ),
+          )
+        else if (!hideHeader && settingsCubit != null)
+          BlocBuilder<SettingsCubit, SettingsState>(
+            bloc: settingsCubit,
+            builder: (context, settingsState) =>
+                _buildSettingsHeader(compact, settingsCubit, settingsState),
+          )
+        else if (!hideHeader)
+          _buildHeader(state, compact),
+        if (!hideHeader)
+          SizedBox(height: compact ? DdSpacing.xs : DdSpacing.sm),
+        Expanded(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(padding, 0, padding, padding),
+            child: _contentFor(
+              state.selected,
+              nmapCubit,
+              handshakeCubit,
+              hashcatCubit,
+              bettercapCubit,
+              settingsCubit,
             ),
           ),
-        ],
-      );
-    }
-
-    final content =
-        state.selected != FeatureOption.bettercap && _bettercapCubit != null
-        ? BlocBuilder<BettercapCubit, BettercapState>(
-            bloc: _bettercapCubit,
-            buildWhen: (previous, current) =>
-                previous.enginePhase != current.enginePhase ||
-                previous.planPhase != current.planPhase,
-            builder: (context, bettercapState) => buildContent(bettercapState),
-          )
-        : buildContent(null);
+        ),
+      ],
+    );
     if (handshakeCubit == null) return content;
     return BlocListener<HandshakeCubit, HandshakeState>(
       bloc: handshakeCubit,
@@ -518,49 +513,6 @@ class _AppShellState extends State<AppShell> {
       },
       child: content,
     );
-  }
-
-  /// Indicador compacto de Bettercap que viaja con el header de otras features.
-  Widget _buildBettercapIndicator(BettercapCubit cubit) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        DdSpacing.sm,
-        DdSpacing.xs,
-        DdSpacing.sm,
-        0,
-      ),
-      child: Row(
-        children: [
-          const Expanded(
-            child: DdStatusIndicator(
-              color: AppColors.success,
-              label: 'Bettercap activo',
-            ),
-          ),
-          DdIconButton(
-            key: const ValueKey<String>('bettercap-global-stop'),
-            icon: Icons.stop_circle_outlined,
-            danger: true,
-            size: 40,
-            onPressed: cubit.stopAll,
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// Motor o plan en marcha: el indicador global debe seguir visible.
-  bool _bettercapActive(BettercapState state) {
-    final engine = state.enginePhase;
-    final plan = state.planPhase;
-    return engine == BettercapEnginePhase.starting ||
-        engine == BettercapEnginePhase.ready ||
-        engine == BettercapEnginePhase.running ||
-        engine == BettercapEnginePhase.stopping ||
-        engine == BettercapEnginePhase.degraded ||
-        plan == BettercapPlanPhase.starting ||
-        plan == BettercapPlanPhase.running ||
-        plan == BettercapPlanPhase.stopping;
   }
 
   Widget _buildHandshakeHeader(
@@ -677,6 +629,115 @@ class _AppShellState extends State<AppShell> {
       1 => targets.first.displayName,
       _ => '${targets.length} redes',
     };
+  }
+
+  /// Compact appbar for the settings feature.
+  ///
+  /// Section arrows replace the old in-panel tabs and the save action moves
+  /// here as an icon, leaving the body free for the active section.
+  Widget _buildSettingsHeader(
+    bool compact,
+    SettingsCubit cubit,
+    SettingsState settingsState,
+  ) {
+    final padding = compact ? DdSpacing.xs : DdSpacing.md;
+    final gap = compact ? DdSpacing.sm : DdSpacing.md;
+    final controlSize = compact ? 40.0 : 48.0;
+    final section = settingsState.section;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        padding,
+        compact ? DdSpacing.xs : DdSpacing.md,
+        padding,
+        0,
+      ),
+      child: Row(
+        children: [
+          DdIconButton(
+            icon: Icons.menu,
+            size: controlSize,
+            onPressed: _toggleFeaturePanel,
+          ),
+          SizedBox(width: gap),
+          Semantics(
+            button: true,
+            label: 'Sección anterior',
+            child: DdIconButton(
+              key: const ValueKey<String>('settings-prev-section'),
+              icon: Icons.chevron_left,
+              size: controlSize,
+              onPressed: cubit.previousSection,
+            ),
+          ),
+          const SizedBox(width: DdSpacing.xs),
+          Icon(
+            section == SettingsSection.general
+                ? Icons.tune
+                : Icons.radar_outlined,
+            key: const ValueKey<String>('settings-section-icon'),
+            size: compact ? 24 : 28,
+            color: AppColors.primary,
+          ),
+          const SizedBox(width: DdSpacing.xs),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DdText(
+                  section.headerTitle,
+                  variant: compact ? DdTextVariant.body : DdTextVariant.heading,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                DdText(
+                  section.headerSubtitle,
+                  variant: DdTextVariant.caption,
+                  color: AppColors.textSecondary,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: DdSpacing.xs),
+          Semantics(
+            button: true,
+            label: 'Sección siguiente',
+            child: DdIconButton(
+              key: const ValueKey<String>('settings-next-section'),
+              icon: Icons.chevron_right,
+              size: controlSize,
+              onPressed: cubit.nextSection,
+            ),
+          ),
+          SizedBox(width: gap),
+          Semantics(
+            button: true,
+            label: 'Guardar ajustes',
+            child: DdIconButton(
+              key: const ValueKey<String>('settings-save'),
+              icon: Icons.save,
+              size: controlSize,
+              onPressed: settingsState.isLoading || settingsState.isSaving
+                  ? null
+                  : cubit.save,
+            ),
+          ),
+          SizedBox(width: gap),
+          Semantics(
+            button: true,
+            label: 'Apagar',
+            child: DdIconButton(
+              icon: Icons.power_settings_new,
+              size: controlSize,
+              onPressed: _cubit.closeApp,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildHeader(
@@ -1115,6 +1176,7 @@ class _AppShellState extends State<AppShell> {
     HandshakeCubit? handshakeCubit,
     HashcatCubit? hashcatCubit,
     BettercapCubit? bettercapCubit,
+    SettingsCubit? settingsCubit,
   ) => switch (option) {
     FeatureOption.home => const HomePanel(),
     FeatureOption.networkScan => NmapPanel(cubit: nmapCubit, ownsCubit: false),
@@ -1140,7 +1202,10 @@ class _AppShellState extends State<AppShell> {
         }
       },
     ),
-    FeatureOption.settings => const SettingsPanel(),
+    FeatureOption.settings => SettingsPanel(
+      cubit: settingsCubit,
+      ownsCubit: false,
+    ),
     _ => ComingSoon(featureLabel: option.label),
   };
 }

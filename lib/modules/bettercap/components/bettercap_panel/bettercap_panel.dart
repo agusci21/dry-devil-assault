@@ -10,16 +10,14 @@ import 'package:dry_devil/core/widgets/dd_text.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
 import 'package:dry_devil/modules/bettercap/components/bettercap_panel/cubit/bettercap_cubit.dart';
 import 'package:dry_devil/modules/bettercap/components/bettercap_panel/cubit/bettercap_state.dart';
-import 'package:dry_devil/modules/bettercap/components/bettercap_panel/views/host_detail_view.dart';
 import 'package:dry_devil/modules/bettercap/components/bettercap_panel/views/hosts_view.dart';
 import 'package:dry_devil/modules/bettercap/entities/bettercap_engine_phase.dart';
-import 'package:dry_devil/modules/bettercap/entities/bettercap_host.dart';
 
 /// Componente contenedor del módulo Bettercap.
 ///
-/// Por ahora la UI expone deliberadamente solo la lista de hosts y su detalle.
-/// El motor se controla desde la cabecera; el resto de vistas del módulo sigue
-/// existiendo en la capa de dominio pero no se enruta desde esta pantalla.
+/// Por ahora la UI expone deliberadamente solo la lista de hosts. El motor se
+/// controla desde la cabecera; el resto de vistas del módulo sigue existiendo en
+/// la capa de dominio pero no se enruta desde esta pantalla.
 final class BettercapPanel extends StatefulWidget {
   const BettercapPanel({
     super.key,
@@ -48,13 +46,14 @@ class _BettercapPanelState extends State<BettercapPanel> {
   late final BettercapCubit _cubit =
       widget.cubit ?? IoCManager.get<BettercapCubit>();
 
-  BettercapHost? _detailHost;
-
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_cubit.initialize());
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      await _cubit.initialize();
+      if (!mounted) return;
+      await _cubit.refreshOperatorSettings();
     });
   }
 
@@ -86,7 +85,7 @@ class _BettercapPanelState extends State<BettercapPanel> {
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.all(DdSpacing.sm),
-                  child: _content(state),
+                  child: BettercapHostsView(cubit: _cubit),
                 ),
               ),
             ],
@@ -116,22 +115,6 @@ class _BettercapPanelState extends State<BettercapPanel> {
           current.error,
           current.busy,
         );
-  }
-
-  Widget _content(BettercapState state) {
-    final host = _detailHost;
-    if (host != null) {
-      return BettercapHostDetailView(host: host, onBack: _closeHostDetail);
-    }
-    return BettercapHostsView(cubit: _cubit, onOpenDetail: _openHostDetail);
-  }
-
-  void _openHostDetail(BettercapHost host) {
-    setState(() => _detailHost = host);
-  }
-
-  void _closeHostDetail() {
-    setState(() => _detailHost = null);
   }
 
   /// Inicia o detiene el motor desde la cabecera.

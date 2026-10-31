@@ -132,9 +132,9 @@ El nivel se elige en **Ajustes** entre `debug`, `info`, `warning` y `error`
 - `debug`: además, creación/cierre de cubits y detalles de sondeo de software.
   Úsalo solo mientras diagnosticas: genera más escrituras en la tarjeta SD.
 
-Abre **Ajustes → Nivel de log**, elige el nivel, pulsa **Guardar** y luego
-**Reiniciar ahora**. El servicio systemd (`Restart=always`) vuelve a levantar la
-app con el nuevo nivel.
+Abre **Ajustes → Nivel de log**, elige el nivel y pulsa **Guardar**. Aparece el
+popup **Reinicio necesario**: pulsa **Reiniciar ahora**. El servicio systemd
+(`Restart=always`) vuelve a levantar la app con el nuevo nivel.
 
 ## Rotación y limpieza
 

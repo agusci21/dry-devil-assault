@@ -143,6 +143,14 @@ de `bettercap_settings`.
 - **No se persisten**: objetivos, credenciales,
   estado de ejecución ni eventos.
 
+## Nivel de ayuda Nmap
+
+El nivel de ayuda Nmap de Bettercap **no** vive en `bettercap_settings`: es un
+ajuste global del operador y se guarda en la caja
+`dry_devil_settings` (`app_settings`) como `bettercapNmapAssistLevel`
+(`0`/`1`/`2`, defecto `1`). Ver
+[`settings/data-model.md`](../settings/data-model.md).
+
 ## Archivos fuera de Hive
 
 | Ruta | Permisos | Contenido |

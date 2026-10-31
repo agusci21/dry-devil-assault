@@ -21,7 +21,8 @@ Hive es NoSQL: no hay tablas ni adapters generados. Los ajustes se guardan como
   "logDirectory": "/var/log/dry_devil",
   "logLevel": "info",
   "debugHttpEnabled": false,
-  "debugHttpPort": 80
+  "debugHttpPort": 80,
+  "bettercapNmapAssistLevel": 1
 }
 ```
 
@@ -32,6 +33,22 @@ Hive es NoSQL: no hay tablas ni adapters generados. Los ajustes se guardan como
 | `logLevel` | `String` | `"info"` | `debug`/`info`/`warning`/`error`/`fatal`; `warn` → `warning`; desconocido → `info` (`AppLogLevel.fromName`). |
 | `debugHttpEnabled` | `bool` | `false` | Solo `true` literal activa el servidor. |
 | `debugHttpPort` | `int` | `80` | Entero en `1..65535`; otro valor → `80` al leer. El servicio revalida al guardar. |
+| `bettercapNmapAssistLevel` | `int` | `1` | Nivel de ayuda Nmap que puede usar Bettercap: `0` = sin ayuda, `1` = ping sweep + DNS inverso, `2` = nivel 1 + NetBIOS/mDNS por host sin nombre. Ausente, no entero o fuera de `0..2` → `1` (`NmapAssistLevel.fromValue`). |
+
+### `bettercapNmapAssistLevel`
+
+- Se guarda como **int**, no como enum: añadir un nivel futuro no rompe
+  documentos antiguos ni exige migración.
+- Se serializa siempre (`AppSettings.toMap`) y se lee con tolerancia
+  (`AppSettings.fromMap`); el valor inválido **no** invalida el resto del
+  documento.
+- **No** cambia `schemaVersion` (sigue en `1`): el campo es opcional y su
+  ausencia equivale al defecto.
+- El nivel solo afecta al descubrimiento de Bettercap; no interviene en el
+  módulo Nmap interactivo ni en el historial `nmap_scans`.
+- El cambio se persiste al pulsar **Guardar** (icono del appbar) y se aplica al
+  volver al módulo Bettercap, sin reiniciar la app. El resto de ajustes de
+  General siguen necesitando reinicio.
 
 ## Reglas de tolerancia
 

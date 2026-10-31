@@ -48,7 +48,6 @@ class _BettercapSessionViewState extends State<BettercapSessionView> {
       bloc: _cubit,
       builder: (context, state) {
         final phase = state.enginePhase;
-        final ready = state.isEngineReady;
         final engineActive =
             state.engine != null ||
             phase == BettercapEnginePhase.ready ||
@@ -94,41 +93,6 @@ class _BettercapSessionViewState extends State<BettercapSessionView> {
                     value: state.engine!.gatewayIpv4!,
                     mono: true,
                   ),
-                const SizedBox(height: DdSpacing.xs),
-                Row(
-                  children: [
-                    Expanded(
-                      child: DdButton(
-                        key: const ValueKey<String>('bettercap-discover'),
-                        label: state.hostsLoading ? 'Cancelar' : 'Descubrir',
-                        icon: state.hostsLoading
-                            ? Icons.close
-                            : Icons.radar_outlined,
-                        dense: true,
-                        onPressed: state.hostsLoading
-                            ? _cubit.cancelDiscovery
-                            : ready && !state.busy
-                            ? _cubit.startDiscovery
-                            : null,
-                      ),
-                    ),
-                    const SizedBox(width: DdSpacing.xs),
-                    Expanded(
-                      child: DdButton(
-                        key: const ValueKey<String>(
-                          'bettercap-session-refresh',
-                        ),
-                        label: 'Actualizar hosts',
-                        icon: Icons.refresh,
-                        dense: true,
-                        onPressed: ready && !state.hostsLoading && !state.busy
-                            ? () => _cubit.refreshHosts(force: true)
-                            : null,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: DdSpacing.xs),
                 DdText(
                   state.planLabel,
                   key: const ValueKey<String>('bettercap-session-plan-label'),

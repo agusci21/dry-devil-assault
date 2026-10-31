@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:dry_devil/core/logging/app_log_level.dart';
 import 'package:dry_devil/modules/settings/entities/app_settings.dart';
+import 'package:dry_devil/modules/settings/entities/nmap_assist_level.dart';
 
 void main() {
   group('AppSettings defaults', () {
@@ -12,6 +13,10 @@ void main() {
       expect(AppSettings.defaults.logLevel, AppLogLevel.info);
       expect(AppSettings.defaults.debugHttpEnabled, isFalse);
       expect(AppSettings.defaults.debugHttpPort, 80);
+      expect(
+        AppSettings.defaults.bettercapNmapAssistLevel,
+        NmapAssistLevel.pingSweep,
+      );
       expect(const AppSettings(), AppSettings.defaults);
     });
   });
@@ -23,6 +28,7 @@ void main() {
         'logLevel': 'info',
         'debugHttpEnabled': false,
         'debugHttpPort': 80,
+        'bettercapNmapAssistLevel': 1,
       });
     });
 
@@ -32,6 +38,7 @@ void main() {
         logLevel: AppLogLevel.debug,
         debugHttpEnabled: true,
         debugHttpPort: 8080,
+        bettercapNmapAssistLevel: NmapAssistLevel.deepNames,
       );
 
       expect(settings.toMap(), {
@@ -40,7 +47,19 @@ void main() {
         'logLevel': 'debug',
         'debugHttpEnabled': true,
         'debugHttpPort': 8080,
+        'bettercapNmapAssistLevel': 2,
       });
+    });
+
+    test('round-trips every Bettercap Nmap assist level', () {
+      for (final level in NmapAssistLevel.values) {
+        final settings = AppSettings(bettercapNmapAssistLevel: level);
+
+        expect(
+          AppSettings.fromMap(settings.toMap()).bettercapNmapAssistLevel,
+          level,
+        );
+      }
     });
   });
 
@@ -137,6 +156,50 @@ void main() {
       expect(AppSettings.fromMap({'debugHttpPort': null}).debugHttpPort, 80);
       expect(AppSettings.fromMap(const {}).debugHttpPort, 80);
     });
+
+    test('parses every Bettercap Nmap assist level from an int', () {
+      expect(
+        AppSettings.fromMap({'bettercapNmapAssistLevel': 0})
+            .bettercapNmapAssistLevel,
+        NmapAssistLevel.off,
+      );
+      expect(
+        AppSettings.fromMap({'bettercapNmapAssistLevel': 1})
+            .bettercapNmapAssistLevel,
+        NmapAssistLevel.pingSweep,
+      );
+      expect(
+        AppSettings.fromMap({'bettercapNmapAssistLevel': 2})
+            .bettercapNmapAssistLevel,
+        NmapAssistLevel.deepNames,
+      );
+    });
+
+    test('falls back to the default for invalid Nmap assist levels', () {
+      for (final raw in <Object?>['2', 3, -1, null]) {
+        expect(
+          AppSettings.fromMap({'bettercapNmapAssistLevel': raw})
+              .bettercapNmapAssistLevel,
+          NmapAssistLevel.defaultLevel,
+        );
+      }
+    });
+
+    test('builds an old document without the new key intact', () {
+      final settings = AppSettings.fromMap({
+        'schemaVersion': 1,
+        'logDirectory': '/var/log',
+        'logLevel': 'debug',
+        'debugHttpEnabled': true,
+        'debugHttpPort': 8080,
+      });
+
+      expect(settings.logDirectory, '/var/log');
+      expect(settings.logLevel, AppLogLevel.debug);
+      expect(settings.debugHttpEnabled, isTrue);
+      expect(settings.debugHttpPort, 8080);
+      expect(settings.bettercapNmapAssistLevel, NmapAssistLevel.pingSweep);
+    });
   });
 
   group('AppSettings.copyWith', () {
@@ -159,6 +222,18 @@ void main() {
       expect(updated.logLevel, AppLogLevel.debug);
       expect(updated.debugHttpEnabled, isFalse);
       expect(updated.debugHttpPort, 9090);
+    });
+
+    test('updates only the Bettercap Nmap assist level', () {
+      final updated = original.copyWith(
+        bettercapNmapAssistLevel: NmapAssistLevel.off,
+      );
+
+      expect(updated.bettercapNmapAssistLevel, NmapAssistLevel.off);
+      expect(updated.logDirectory, '/old');
+      expect(updated.logLevel, AppLogLevel.warning);
+      expect(updated.debugHttpEnabled, isTrue);
+      expect(updated.debugHttpPort, 8080);
     });
 
     test('keeps the current values when no argument is provided', () {
@@ -203,7 +278,13 @@ void main() {
 
       expect(settings, same);
       expect(settings.hashCode, same.hashCode);
-      expect(settings.props, ['/logs', AppLogLevel.error, true, 9090]);
+      expect(settings.props, [
+        '/logs',
+        AppLogLevel.error,
+        true,
+        9090,
+        NmapAssistLevel.pingSweep,
+      ]);
       expect(
         settings,
         isNot(

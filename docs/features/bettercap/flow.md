@@ -24,43 +24,90 @@ motor al abrir el módulo ni al iniciar la aplicación**.
 
 ## Flujo de usuario
 
-### Sesión (vista por defecto)
+### Sesión (no ruteada)
 
 1. En el panel lateral se elige **Bettercap**. Se monta `BettercapPanel` y se
-   abre la vista **Sesión**; no se lanza ningún proceso.
+   abre la vista **Hosts**; no se lanza ningún proceso. La vista **Sesión**
+   existe en el módulo pero no se rutea desde el panel.
 2. El componente carga interfaces (`ip`), el último borrador saneado de Hive y
    las últimas ejecuciones.
-3. El operador elige interfaz (se preselecciona la de la ruta por defecto) y
-   pulsa el icono de reproducción de la cabecera. El repositorio hace el
-   preflight completo y, si todo pasa, arranca el proceso y espera readiness.
-4. La vista muestra estado, versión detectada, IPv4/CIDR, gateway y el estado
-   del plan. Los contadores viven en el desplegable de métricas de la cabecera
-   (`Hosts`, `Eventos`, `Objetivos`, `Tiempo`); la navegación a Hosts, Eventos,
-   Plan e Historial vive en el menú lateral. Sesión no duplica esos accesos.
+3. El operador arranca el motor con el icono de reproducción de la cabecera,
+   usando la interfaz preseleccionada (la de la ruta por defecto). El
+   repositorio hace el preflight completo y, si todo pasa, arranca el proceso y
+   espera readiness.
+4. La cabecera muestra `Hosts (N) · <fase del motor>`; no hay desplegable de
+   métricas ni menú jerárquico de acciones. La vista Sesión, si se montara,
+   muestra estado, versión detectada, IPv4/CIDR, gateway y el estado del plan.
 5. El icono de parada de la cabecera apaga módulos, envía SIGINT, cierra API/WS
    y borra el caplet. Si había un plan, el historial ya quedó registrado por el
    repositorio.
-6. El panel plegable **Últimas ejecuciones** muestra las 5 más recientes y abre
-   el detalle. Si el último stop no confirmó la restauración ARP, queda un
-   banner persistente con **Reintentar restauración**.
+6. La vista Sesión conserva el panel plegable **Últimas ejecuciones** con las 5
+   más recientes y su detalle. Si el último stop no confirmó la restauración
+   ARP, queda un banner persistente con **Reintentar restauración**.
 
 ### Hosts
 
-1. Con el motor **listo**, **Descubrir** ejecuta `net.recon on` + `net.probe on`,
-   mantiene el probe 15 s y lo apaga. El recon queda como escucha pasiva.
-2. El appbar muestra `Hosts (N) · M objetivos`; la vista no repite esa fila.
-   Las acciones **Actualizar**, **Descubrir/Cancelar** y **Limpiar objetivos**
-   viven en la rama **Hosts** del menú jerárquico, no en una fila fija.
-3. La lista ocupa todo el alto restante, se ordena por IPv4 ascendente (sin
-   IPv4 al final) y **no se pagina**: `DdScrollArea` scrollea solo si el
-   contenido no cabe. Cada fila muestra IP, indicador de objetivo, nombre,
-   MAC y el botón `i`; el vendor y el resto de datos quedan en el detalle.
-4. Tocar la fila alterna el objetivo (máximo **16**). El botón `i` abre el
-   detalle (IP, IPv6, MAC, hostname, alias, vendor, first/last seen y hasta 8
-   entradas de `meta`).
-5. Los eventos `endpoint.new` / `endpoint.update` / `endpoint.lost` actualizan
-   la lista de forma incremental. Un objetivo perdido se quita de la selección
-   con aviso; durante un plan se conserva el snapshot.
+1. El panel monta la vista **Hosts** y la cabecera muestra
+   `Hosts (N) · <fase del motor>`. La vista no repite ese contador. La vista
+   **Sesión** existe en el módulo pero no está ruteada y tampoco tiene acciones
+   manuales de descubrimiento.
+2. El descubrimiento es automático: cuando `startEngine` termina en éxito, el
+   cubit arranca un bucle permanente. Ya no existen los botones **Descubrir**,
+   **Cancelar**, **Actualizar** ni **Limpiar objetivos**, ni un aviso de
+   "descubrimiento finalizado".
+3. Cada ciclo llama a `discoverHosts`: el servicio ejecuta `net.recon on`,
+   enciende `net.probe`, lo mantiene **15 s** y lo apaga. Antes de
+   `net.probe on` envía, **best-effort**, `set net.probe.mdns true`,
+   `set net.probe.nbns true`, `set net.probe.upnp true` y
+   `set net.probe.wsd true`: amplían las sondas nativas y, si la versión de
+   Bettercap no conoce una opción, el error se ignora y el ciclo continúa.
+   Después el cubit hace `refreshHosts(force: true)` y repite el ciclo sin
+   intervención.
+4. Si un ciclo falla, el cubit emite `hostsError` y reintenta cada **5 s**
+   (`discoveryRetryDelay`). `hostsLoading` solo se muestra en la primera carga
+   (lista vacía); en los ciclos posteriores no hay spinner.
+5. El bucle se detiene al parar el motor, cuando el proceso sale o falla y al
+   cerrar el cubit. `stopEngine` cancela el descubrimiento en vuelo antes de
+   apagar el motor.
+6. Los eventos `endpoint.new` / `endpoint.update` / `endpoint.lost` actualizan
+   la lista de forma incremental.
+7. La vista muestra las alertas de error (con reintento de la lista) y, cuando
+   hay hosts, el contador `N de 16 seleccionados`. La lista ocupa todo el alto
+   restante, se ordena por IPv4 ascendente (sin IPv4 al final) y **no se
+   pagina**: `DdScrollArea` scrollea solo si el contenido no cabe.
+8. Cada fila muestra el hostname/alias como título y la IPv4 como subtítulo; si
+   el host no tiene nombre, la IPv4 es el título. No se muestra la MAC y no hay
+   botón de información ni pantalla de detalle.
+9. Tocar una fila alterna su selección (uno o muchos) mediante
+   `targetMacs` / `toggleTarget`, con máximo **16** y solo para hosts con IPv4.
+   La selección se poda cuando el host desaparece, con aviso. En este punto no
+   hay acción de aplicar objetivos ni cambios en el wizard/plan.
+
+#### Ayuda Nmap (opcional, segundo plano)
+
+Bettercap descubre primero; Nmap solo completa el inventario. El ajuste vive en
+**Ajustes → Bettercap** (subtítulo `Descubrimiento de hosts` en el appbar; se
+guarda con **Guardar** y se aplica al volver al módulo, sin reiniciar): ver
+[`settings/flow.md`](../settings/flow.md).
+
+| Nivel | Comando |
+|---|---|
+| `0` | — |
+| `1` (defecto) | `nmap -sn -R <CIDR>`: ping sweep + DNS inverso |
+| `2` | Nivel 1 + `-sU -p137,5353 --script nbstat,dns-service-discovery` sobre hasta 16 IPs sin nombre: NetBIOS/mDNS |
+
+- Se lanza **tras cada refresco** de hosts, con **throttle de 60 s**
+  (`nmapAssistInterval`) y **una sesión a la vez**.
+- Se cancela al parar el motor, salir del módulo, cerrar la app o cambiar de
+  interfaz; el resultado de una sesión cancelada se descarta.
+- Reutiliza `INmapService`, `INmapCommandBuilder` y `NmapReportParser` del
+  módulo Nmap: no hay segunda implementación de procesos ni de XML.
+- Si `nmap` falta o falla, el cubit emite un aviso único
+  `Ayuda Nmap no disponible`, desactiva la ayuda hasta el siguiente arranque del
+  motor y **no** interrumpe el descubrimiento nativo.
+- **Merge**: los datos nativos ganan; Nmap solo rellena `ipv4`, `hostname` y
+  `vendor` vacíos. Los hosts vistos solo por Nmap se añaden con su MAC, son
+  seleccionables y se podan como cualquier otro cuando desaparecen.
 
 ### Eventos (crudo)
 
@@ -97,8 +144,8 @@ motor al abrir el módulo ni al iniciar la aplicación**.
    `planAutoStopped`. La UI solo refleja el aviso.
 8. **Detener plan** apaga los módulos intentados en orden inverso, restaura ARP
    y deja el motor listo. **Detener todo** hace lo anterior y además detiene el
-   motor (SIGINT). El botón global `bettercap-global-stop` sigue disponible
-   desde cualquier otra feature.
+   motor (SIGINT). La parada del motor se hace únicamente desde la cabecera de
+   Bettercap; el shell no tiene un botón global de parada.
 
 ### Historial
 
@@ -121,6 +168,8 @@ flowchart LR
   CUBIT --> ES[IBettercapEngineService]
   CUBIT --> PS[IBettercapPlanService]
   CUBIT --> HS[IBettercapHistoryService]
+  CUBIT --> NA[IBettercapNmapAssistService]
+  NA --> NS[INmapService + builder/parser de Nmap]
 
   ES --> ER[IBettercapEngineRepository]
   PS --> ER
@@ -158,6 +207,8 @@ Notas de la cadena:
   exportador y arranca el temporizador de auto-parada.
 - `IBettercapRunRecorder` desacopla el motor del historial: la ejecución se
   guarda aunque la UI ya no esté viva.
+- `IBettercapNmapAssistService` es opcional y solo lo usa el cubit cuando el
+  nivel de ayuda es distinto de `0`. No conoce el motor ni el plan.
 - `dart:io` queda confinado a `lib/integrations/**`; el módulo no habla sockets
   ni procesos directamente.
 

@@ -59,6 +59,8 @@ import 'package:dry_devil/modules/bettercap/services/bettercap_engine/bettercap_
 import 'package:dry_devil/modules/bettercap/services/bettercap_engine/i_bettercap_engine_service.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_history/bettercap_history_service.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_history/i_bettercap_history_service.dart';
+import 'package:dry_devil/modules/bettercap/services/bettercap_nmap_assist/bettercap_nmap_assist_service.dart';
+import 'package:dry_devil/modules/bettercap/services/bettercap_nmap_assist/i_bettercap_nmap_assist_service.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_plan/bettercap_plan_service.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_plan/i_bettercap_plan_service.dart';
 import 'package:dry_devil/modules/debug_http/repositories/debug_events/debug_events_repository.dart';
@@ -339,12 +341,21 @@ abstract final class IoCManager {
           repository: i.resolve<IBettercapHistoryRepository>(),
         ),
       )
+      ..registerLazySingleton<IBettercapNmapAssistService>(
+        () => BettercapNmapAssistService(
+          commandBuilder: i.resolve<INmapCommandBuilder>(),
+          nmapService: i.resolve<INmapService>(),
+          reportParser: i.resolve<INmapReportParser>(),
+        ),
+      )
       ..registerFactory<BettercapCubit>(
         () => BettercapCubit(
           engineService: i.resolve<IBettercapEngineService>(),
           planService: i.resolve<IBettercapPlanService>(),
           historyService: i.resolve<IBettercapHistoryService>(),
           portProbe: i.resolve<IPortProbe>(),
+          settingsService: i.resolve<ISettingsService>(),
+          nmapAssistService: i.resolve<IBettercapNmapAssistService>(),
         ),
       )
       ..registerLazySingleton<ISoftwareRepository>(

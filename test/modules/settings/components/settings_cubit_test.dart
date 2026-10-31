@@ -9,6 +9,7 @@ import 'package:dry_devil/modules/settings/components/settings_panel/cubit/setti
 import 'package:dry_devil/modules/settings/components/settings_panel/cubit/settings_state.dart';
 import 'package:dry_devil/modules/settings/entities/app_settings.dart';
 import 'package:dry_devil/modules/settings/entities/directory_entry.dart';
+import 'package:dry_devil/modules/settings/entities/nmap_assist_level.dart';
 import 'package:dry_devil/modules/settings/services/settings/i_settings_service.dart';
 import 'package:dry_devil/modules/settings/services/settings/input_output/check_writable/check_writable_input.dart';
 import 'package:dry_devil/modules/settings/services/settings/input_output/check_writable/check_writable_output.dart';
@@ -41,6 +42,7 @@ final class _FakeSettingsService implements ISettingsService {
   String? lastListPath;
   String? lastWritablePath;
   String? lastParentPath;
+  AppSettings? lastSavedSettings;
   final List<String> listedPaths = <String>[];
 
   @override
@@ -76,6 +78,7 @@ final class _FakeSettingsService implements ISettingsService {
   @override
   Future<SaveSettingsOutput> save(SaveSettingsInput input) async {
     saveCalls++;
+    lastSavedSettings = input.settings;
     final result = saveResult;
     if (result != null) return result;
     final error = saveError;
@@ -105,6 +108,7 @@ void main() {
     const state = SettingsState();
 
     expect(state.settings, AppSettings.defaults);
+    expect(state.section, SettingsSection.general);
     expect(state.browsePath, AppConstants.defaultLogDirectory);
     expect(state.directories, isEmpty);
     expect(state.isLoading, isTrue);
@@ -365,6 +369,109 @@ void main() {
     expect(cubit.state.settings.debugHttpPort, 65535);
   });
 
+  group('SettingsCubit sections', () {
+    test('selectSection switches sections without touching saved', () async {
+      final cubit = _cubit(_FakeSettingsService());
+      await cubit.save();
+      expect(cubit.state.saved, isTrue);
+
+      cubit.selectSection(SettingsSection.bettercap);
+
+      expect(cubit.state.section, SettingsSection.bettercap);
+      expect(cubit.state.saved, isTrue);
+    });
+
+    test('selectSection ignores the current section', () async {
+      final cubit = _cubit(_FakeSettingsService());
+      await cubit.save();
+      final states = <SettingsState>[];
+      final subscription = cubit.stream.listen(states.add);
+      addTearDown(subscription.cancel);
+
+      cubit.selectSection(SettingsSection.general);
+      await pumpEventQueue();
+
+      expect(states, isEmpty);
+      expect(cubit.state.section, SettingsSection.general);
+    });
+
+    test('nextSection and previousSection cycle through the values', () {
+      final cubit = _cubit(_FakeSettingsService());
+
+      expect(cubit.state.section, SettingsSection.general);
+
+      cubit.nextSection();
+      expect(cubit.state.section, SettingsSection.bettercap);
+
+      cubit.nextSection();
+      expect(cubit.state.section, SettingsSection.general);
+
+      cubit.previousSection();
+      expect(cubit.state.section, SettingsSection.bettercap);
+
+      cubit.previousSection();
+      expect(cubit.state.section, SettingsSection.general);
+    });
+
+    test('section headers expose the title and subtitle', () {
+      expect(SettingsSection.general.headerTitle, 'General');
+      expect(SettingsSection.general.headerSubtitle, 'Ajustes');
+      expect(SettingsSection.bettercap.headerTitle, 'Bettercap');
+      expect(
+        SettingsSection.bettercap.headerSubtitle,
+        'Descubrimiento de hosts',
+      );
+    });
+
+    test('setNmapAssistLevel edits the settings and clears saved', () async {
+      final cubit = _cubit(_FakeSettingsService());
+      await cubit.save();
+      expect(cubit.state.saved, isTrue);
+
+      cubit.setNmapAssistLevel(NmapAssistLevel.deepNames);
+
+      expect(
+        cubit.state.settings.bettercapNmapAssistLevel,
+        NmapAssistLevel.deepNames,
+      );
+      expect(cubit.state.saved, isFalse);
+    });
+
+    test('setNmapAssistLevel clears a previous error', () async {
+      final error = CouldNotExecute('settings_save_failed');
+      final service = _FakeSettingsService()..saveError = error;
+      final cubit = _cubit(service);
+      await cubit.save();
+      expect(cubit.state.error, same(error));
+
+      cubit.setNmapAssistLevel(NmapAssistLevel.off);
+
+      expect(cubit.state.error, isNull);
+      expect(
+        cubit.state.settings.bettercapNmapAssistLevel,
+        NmapAssistLevel.off,
+      );
+    });
+
+    test('save persists the selected Nmap level', () async {
+      final service = _FakeSettingsService();
+      final cubit = _cubit(service);
+      cubit.setNmapAssistLevel(NmapAssistLevel.deepNames);
+
+      await cubit.save();
+
+      expect(
+        service.lastSavedSettings?.bettercapNmapAssistLevel,
+        NmapAssistLevel.deepNames,
+      );
+      expect(
+        cubit.state.settings.bettercapNmapAssistLevel,
+        NmapAssistLevel.deepNames,
+      );
+      expect(cubit.state.saved, isTrue);
+    });
+  });
+
   group('SettingsCubit.save', () {
     test('persists and stores the service-normalized settings', () async {
       const normalized = AppSettings(
@@ -420,6 +527,7 @@ void main() {
     ];
     final updated = const SettingsState().copyWith(
       settings: const AppSettings(logDirectory: '/tmp/logs'),
+      section: SettingsSection.bettercap,
       browsePath: '/tmp/logs',
       directories: entries,
       isLoading: false,
@@ -431,6 +539,7 @@ void main() {
     );
 
     expect(updated.settings.logDirectory, '/tmp/logs');
+    expect(updated.section, SettingsSection.bettercap);
     expect(updated.browsePath, '/tmp/logs');
     expect(updated.directories, entries);
     expect(updated.isLoading, isFalse);
@@ -447,6 +556,7 @@ void main() {
 
     final equal = SettingsState(
       settings: const AppSettings(logDirectory: '/tmp/logs'),
+      section: SettingsSection.bettercap,
       browsePath: '/tmp/logs',
       directories: entries,
       isLoading: false,

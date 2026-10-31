@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -54,18 +55,41 @@ final class FakeViewEngine implements IBettercapEngineService {
   );
   RefreshBettercapHostsOutput refreshOutput =
       const RefreshBettercapHostsSuccess(<BettercapHost>[]);
-  DiscoverBettercapHostsOutput discoverOutput =
-      const DiscoverBettercapHostsSuccess(BettercapDiscoveryReport());
 
   Completer<RefreshBettercapHostsOutput>? refreshCompleter;
-  Completer<DiscoverBettercapHostsOutput>? discoverCompleter;
   Completer<StopBettercapEngineOutput>? stopCompleter;
+
+  /// Descubrimientos en vuelo, en orden de llegada.
+  ///
+  /// El descubrimiento automático queda aparcado hasta que el test complete
+  /// uno: así el bucle del cubit no gira en vacío dentro de `pumpAndSettle`.
+  final Queue<Completer<DiscoverBettercapHostsOutput>> _pendingDiscoveries =
+      Queue<Completer<DiscoverBettercapHostsOutput>>();
 
   int refreshCalls = 0;
   int discoverCalls = 0;
   int cancelCalls = 0;
   int startCalls = 0;
   int stopCalls = 0;
+
+  /// Descubrimientos que siguen esperando a que el test los complete.
+  int get pendingDiscoveries => _pendingDiscoveries.length;
+
+  /// Completa el descubrimiento más antiguo pendiente.
+  void completeDiscovery(DiscoverBettercapHostsOutput output) {
+    if (_pendingDiscoveries.isEmpty) {
+      throw StateError('No hay descubrimientos pendientes');
+    }
+    _pendingDiscoveries.removeFirst().complete(output);
+  }
+
+  /// Completa el descubrimiento más reciente pendiente.
+  void completeLatestDiscovery(DiscoverBettercapHostsOutput output) {
+    if (_pendingDiscoveries.isEmpty) {
+      throw StateError('No hay descubrimientos pendientes');
+    }
+    _pendingDiscoveries.removeLast().complete(output);
+  }
 
   @override
   Stream<BettercapEvent> get events => const Stream<BettercapEvent>.empty();
@@ -108,11 +132,11 @@ final class FakeViewEngine implements IBettercapEngineService {
   @override
   Future<DiscoverBettercapHostsOutput> discoverHosts(
     DiscoverBettercapHostsInput input,
-  ) async {
+  ) {
     discoverCalls++;
-    final completer = discoverCompleter;
-    if (completer != null) return completer.future;
-    return discoverOutput;
+    final completer = Completer<DiscoverBettercapHostsOutput>();
+    _pendingDiscoveries.add(completer);
+    return completer.future;
   }
 
   @override
@@ -120,6 +144,11 @@ final class FakeViewEngine implements IBettercapEngineService {
     CancelBettercapDiscoveryInput input,
   ) async {
     cancelCalls++;
+    if (_pendingDiscoveries.isNotEmpty) {
+      _pendingDiscoveries.removeFirst().complete(
+        const DiscoverBettercapHostsSuccess(BettercapDiscoveryReport()),
+      );
+    }
     return const CancelBettercapDiscoverySuccess();
   }
 
@@ -138,6 +167,7 @@ final class BettercapViewHarness {
       engineService: engine,
       planService: plan,
       historyService: history,
+      discoveryRetryDelay: Duration.zero,
     );
   }
 
