@@ -85,6 +85,7 @@ final class BettercapCubit extends Cubit<BettercapState> {
        _timerFactory = timerFactory ?? periodicBettercapTimer,
        super(const BettercapState.initial()) {
     _targetsBuffer = {...state.targetMacs};
+    _allTargets = state.allTargets;
   }
 
   /// Ventana de agrupación de eventos antes de emitir a la UI.
@@ -124,6 +125,7 @@ final class BettercapCubit extends Cubit<BettercapState> {
   List<BettercapHost> _hostBuffer = const [];
   final List<BettercapEvent> _eventBuffer = [];
   Set<String> _targetsBuffer = {};
+  bool _allTargets = true;
   Map<String, int> _tagCounts = {};
   int _receivedTotal = 0;
   int _malformedTotal = 0;
@@ -276,11 +278,13 @@ final class BettercapCubit extends Cubit<BettercapState> {
     _cancelNmapAssist(clearOverlay: true);
     final draft = state.draft.copyWith(interfaceName: name);
     _targetsBuffer = {};
+    _allTargets = true;
     _emit(
       state.copyWith(
         selectedInterface: name,
         draft: draft,
         targetMacs: const {},
+        allTargets: true,
         notice: null,
       ),
     );
@@ -399,6 +403,8 @@ final class BettercapCubit extends Cubit<BettercapState> {
         final warning = report.restored
             ? null
             : BettercapExceptionTexts.textFor('bettercap_restore_failed');
+        _targetsBuffer = {};
+        _allTargets = true;
         _emit(
           state.copyWith(
             engine: null,
@@ -411,11 +417,11 @@ final class BettercapCubit extends Cubit<BettercapState> {
             busy: false,
             hostsLoading: false,
             targetMacs: const {},
+            allTargets: true,
             restoreWarning: warning,
             notice: warning,
           ),
         );
-        _targetsBuffer = {};
         await loadHistory();
       case StopBettercapEngineFailed(error: final error):
         _emit(
@@ -584,8 +590,10 @@ final class BettercapCubit extends Cubit<BettercapState> {
   void _emitMergedHosts() {
     final merged = _mergedHosts(_hostBuffer);
     final alive = {for (final host in merged) host.mac};
-    final targets = _targetsBuffer.intersection(alive);
-    _targetsBuffer = {...targets};
+    final targets = _allTargets
+        ? _targetsBuffer
+        : _targetsBuffer.intersection(alive);
+    if (!_allTargets) _targetsBuffer = {...targets};
     _emit(
       state.copyWith(
         hosts: merged,
@@ -635,8 +643,10 @@ final class BettercapCubit extends Cubit<BettercapState> {
         }
         _hostBuffer = sortedNative;
         _hostsDirty = false;
-        final nextTargets = _targetsBuffer.intersection(alive);
-        _targetsBuffer = {...nextTargets};
+        final nextTargets = _allTargets
+            ? _targetsBuffer
+            : _targetsBuffer.intersection(alive);
+        if (!_allTargets) _targetsBuffer = {...nextTargets};
         if (isClosed) return;
         _emit(
           state.copyWith(
@@ -662,6 +672,11 @@ final class BettercapCubit extends Cubit<BettercapState> {
   }
 
   /// Marca o desmarca un host como objetivo.
+  ///
+  /// Con «todos» activo, tocar un host lo excluye: pasa a una selección
+  /// explícita con el resto de hosts accionables. [selectAllTargets] vuelve a
+  /// todos; [deselectAllTargets] quita la selección por completo. Nunca se
+  /// vuelve a «todos» automáticamente.
   void toggleTarget(String mac) {
     BettercapHost? host;
     for (final candidate in state.hosts) {
@@ -672,9 +687,33 @@ final class BettercapCubit extends Cubit<BettercapState> {
     }
     if (host == null) return;
 
+    if (_allTargets) {
+      final ipv4 = host.ipv4?.trim();
+      if (ipv4 == null || ipv4.isEmpty) return;
+      _allTargets = false;
+      _targetsBuffer = {
+        for (final candidate in state.allTargetHosts)
+          if (candidate.mac != mac) candidate.mac,
+      };
+      _emit(
+        state.copyWith(
+          targetMacs: {..._targetsBuffer},
+          allTargets: false,
+          error: null,
+        ),
+      );
+      return;
+    }
+
     if (_targetsBuffer.contains(mac)) {
       _targetsBuffer.remove(mac);
-      _emit(state.copyWith(targetMacs: {..._targetsBuffer}, error: null));
+      _emit(
+        state.copyWith(
+          targetMacs: {..._targetsBuffer},
+          allTargets: _allTargets,
+          error: null,
+        ),
+      );
       return;
     }
 
@@ -687,13 +726,35 @@ final class BettercapCubit extends Cubit<BettercapState> {
     }
 
     _targetsBuffer.add(mac);
-    _emit(state.copyWith(targetMacs: {..._targetsBuffer}, error: null));
+    _emit(
+      state.copyWith(
+        targetMacs: {..._targetsBuffer},
+        allTargets: _allTargets,
+        error: null,
+      ),
+    );
   }
 
-  void clearTargets() {
-    if (_targetsBuffer.isEmpty && state.targetMacs.isEmpty) return;
+  /// Vuelve a «todos los objetivos»; no-op si ya estaba activo y vacío.
+  void selectAllTargets() {
+    if (_allTargets && _targetsBuffer.isEmpty && state.targetMacs.isEmpty) {
+      return;
+    }
+    _allTargets = true;
     _targetsBuffer = {};
-    _emit(state.copyWith(targetMacs: const {}, notice: null));
+    _emit(state.copyWith(targetMacs: const {}, allTargets: true, notice: null));
+  }
+
+  /// Quita todos los objetivos (ni «todos» ni selección explícita).
+  void deselectAllTargets() {
+    if (!_allTargets && _targetsBuffer.isEmpty && state.targetMacs.isEmpty) {
+      return;
+    }
+    _allTargets = false;
+    _targetsBuffer = {};
+    _emit(
+      state.copyWith(targetMacs: const {}, allTargets: false, notice: null),
+    );
   }
 
   void pauseEvents() {
@@ -777,35 +838,6 @@ final class BettercapCubit extends Cubit<BettercapState> {
   void selectEvent(BettercapEvent? event) {
     if (state.selectedEvent?.seq == event?.seq) return;
     _emit(state.copyWith(selectedEvent: event));
-  }
-
-  void setPlanStep(int step) {
-    final last = BettercapState.planSteps - 1;
-    final clamped = step < 0
-        ? 0
-        : step > last
-        ? last
-        : step;
-    if (clamped == state.planStep) return;
-    _emit(
-      state.copyWith(
-        planStep: clamped,
-        planPhase: state.planPhase == BettercapPlanPhase.idle
-            ? BettercapPlanPhase.configuring
-            : state.planPhase,
-        notice: null,
-      ),
-    );
-  }
-
-  void nextPlanStep() {
-    if (!state.canGoNext) return;
-    setPlanStep(state.planStep + 1);
-  }
-
-  void previousPlanStep() {
-    if (!state.canGoBack) return;
-    setPlanStep(state.planStep - 1);
   }
 
   void updateDraft(BettercapPlanDraft draft) {
@@ -1018,10 +1050,13 @@ final class BettercapCubit extends Cubit<BettercapState> {
     final output = await _planService.validatePlan(
       ValidateBettercapPlanInput(
         draft: draft,
-        hosts: [
-          for (final host in state.hosts)
-            if (_targetsBuffer.contains(host.mac)) host,
-        ],
+        hosts: _allTargets
+            ? state.allTargetHosts
+            : [
+                for (final host in state.hosts)
+                  if (_targetsBuffer.contains(host.mac)) host,
+              ],
+        implicitTargets: _allTargets,
         interfaces: state.interfaces,
         busyPorts: busy,
         gatewayAvailable: state.engine?.gatewayIpv4 != null,
@@ -1273,8 +1308,10 @@ final class BettercapCubit extends Cubit<BettercapState> {
     _hostNotice = null;
     final merged = _mergedHosts(_hostBuffer);
     final alive = {for (final host in merged) host.mac};
-    final targets = _targetsBuffer.intersection(alive);
-    _targetsBuffer = {...targets};
+    final targets = _allTargets
+        ? _targetsBuffer
+        : _targetsBuffer.intersection(alive);
+    if (!_allTargets) _targetsBuffer = {...targets};
     return next.copyWith(
       hosts: merged,
       hostsRevision: next.hostsRevision + 1,

@@ -1,14 +1,21 @@
 # Feature: Bettercap — modelo de datos
 
 El módulo usa **dos cajas Hive** y **archivos de auditoría opcionales**. No
-guarda eventos crudos, credenciales ni el estado del motor.
+guarda eventos crudos, credenciales ni el estado del motor. La técnica
+`arp.ban` **no añade cajas nuevas**: reutiliza el borrador y el historial.
+
+> **UI vigente.** El borrador se sigue persistiendo en `bettercap_settings`,
+> pero la UI ya no expone el asistente de plan: la pantalla de ataques usa sus
+> **valores por defecto** y la configuración avanzada queda pendiente.
+> `allTargets`/`targetMacs` son estado efímero del cubit y el run guarda el
+> snapshot de lo ejecutado.
 
 ## Cajas Hive
 
 | Caja | Clave | Contenido | Apertura |
 |---|---|---|---|
 | `bettercap_runs` | `run_<id>` | JSON de `BettercapRun` + `schema_version: 1` | `HiveBettercapStore` (integración) |
-| `bettercap_settings` | `config` | Último plan saneado (`BettercapPlanDraft`) + `schema_version: 1` | `HiveBettercapStore` (integración) |
+| `bettercap_settings` | `config` | Último borrador saneado (`BettercapPlanDraft`) + `schema_version: 1` | `HiveBettercapStore` (integración) |
 
 - Las cajas se abren de forma perezosa dentro de `HiveBettercapStore`, nunca en
   la UI ni en el cubit.
@@ -62,8 +69,8 @@ erDiagram
   BETTERCAP_PLAN_DRAFT {
     string interface_name "opcional"
     int duration_minutes "1..30"
-    string techniques "ids ordenados"
-    string arp "full_duplex, internal, interval_ms"
+    string techniques "ids ordenados; arp.spoof XOR arp.ban"
+    string arp "full_duplex (solo arp.spoof), internal, interval_ms"
     string sniff "verbose, local, filter, save_pcap"
     string dns "domains, address_mode, all, ttl"
     string http "port, redirect, sslstrip"
@@ -74,7 +81,37 @@ erDiagram
 
 `BETTERCAP_RUN_TARGET` no es una caja: se serializa dentro del array `targets`
 del run. `BETTERCAP_PLAN_DRAFT` tampoco es una caja: es el payload decodificado
-de `bettercap_settings`.
+de `bettercap_settings`. Los objetivos **no** se persisten en
+`bettercap_settings`: el run guarda el snapshot en `targets[]` (todos los IPv4 o
+solo los seleccionados, según `allTargets`).
+
+## Objetivos en memoria (estado efímero de UI)
+
+| Campo | Tipo | Regla |
+|---|---|---|
+| `allTargets` | bool | Default `true`. Con `true` el plan usa **todos** los hosts con IPv4 (`effectiveTargetHosts`) y todos sus checkboxes se ven marcados. |
+| `targetMacs` | set | Solo la **selección explícita** cuando `allTargets` es `false`. |
+| `implicitTargets` | bool | Entra a la validación; con `true` se omite `targets_max` (>16). |
+
+- `targetMacs` se poda al desaparecer un host; `allTargets` no se toca.
+- Tocar un host con `allTargets: true` lo **excluye**: pasa a selección
+  explícita con todos los demás. Volver a tocarlo lo incluye.
+- `selectAllTargets()` marca todos (`allTargets: true`, `targetMacs` vacío).
+- `deselectAllTargets()` (tacho) deja `allTargets: false` y `targetMacs` vacío:
+  cero objetivos, todos los checkboxes desmarcados. Desde ahí se puede marcar
+  uno solo.
+- Ninguno de los dos vive en Hive ni en `bettercap_settings`: solo existen en el
+  cubit y mueren con él. El run conserva el snapshot inmutable `targets[]`.
+
+## Exclusividad ARP spoof / ARP ban
+
+- `techniques[]` puede contener `arpSpoof` **o** `arpBan`, nunca ambos: activar
+  una en el borrador retira la otra (`BettercapPlanDraft.toggleTechnique`).
+- Ambas comparten el bloque `arp` (`internal`, `interval_ms`) y el requisito de
+  gateway. `full_duplex` solo lo usa `arp.spoof`; `arp.ban` fuerza
+  `set arp.spoof.forwarding false` y `set arp.spoof.fullduplex false`.
+- `arp.ban` emite `arp.ban on`; `arp.spoof` emite `arp.spoof on`.
+- No hay clave, caja ni `schema_version` nuevos para `arp.ban`.
 
 ## Documento `BettercapRun`
 
@@ -85,8 +122,8 @@ de `bettercap_settings`.
 | `started_at` | ISO-8601 UTC | Inicio real, tras arrancar el último módulo. |
 | `ended_at` | ISO-8601 UTC | Fin de la ejecución. |
 | `interface_name` | string | Interfaz usada. |
-| `targets[]` | list | Snapshot inmutable: `{mac, ipv4, hostname}`. |
-| `techniques[]` | list | Ids en orden declarado (`arpSpoof`, `netSniff`, …). |
+| `targets[]` | list | Snapshot inmutable: `{mac, ipv4, hostname}`. Contiene todos los IPv4 si el plan usó «todos», o solo los seleccionados. |
+| `techniques[]` | list | Ids en orden declarado (`arpSpoof` **o** `arpBan`, `netSniff`, …). |
 | `duration_seconds` | int | Duración efectiva; 0 en fallo de arranque. |
 | `reason` | string | `manual`, `timeout`, `engineLost`, `appExit` o `failed`. |
 | `result` | string | `stopped` o `failed`. |
@@ -108,14 +145,15 @@ de `bettercap_settings`.
 
 ## Documento `bettercap_settings`
 
-`BettercapDraftCodec` serializa solo los valores reutilizables del asistente:
+`BettercapDraftCodec` serializa solo los valores reutilizables del borrador
+(aunque la UI vigente no exponga su edición):
 
 | Campo | Tipo | Default / regla |
 |---|---|---|
 | `schema_version` | int | `1`. |
 | `interface_name` | string? | Se restaura solo si la interfaz sigue presente. |
 | `duration_minutes` | int | 1–30; fuera de rango → 5. |
-| `techniques[]` | list | Ids válidos; desconocidos se descartan. |
+| `techniques[]` | list | Ids válidos; desconocidos se descartan. `arpSpoof` y `arpBan` se excluyen. |
 | `arp.full_duplex` | bool | `true` por defecto en el codec. |
 | `arp.internal` | bool | `false`. |
 | `arp.interval_ms` | int | `500`, `1000` o `2000`; default `1000`. |
@@ -135,13 +173,15 @@ de `bettercap_settings`.
 | `https.sslstrip` | bool | `false`. |
 | `export_events` | bool | `false`. |
 
-- El guardado se hace con **debounce de 500 ms** al cambiar de paso o de valor y
-  al iniciar un plan.
+- El guardado se hace con **debounce de 500 ms** al cambiar una técnica o un
+  valor y al iniciar un ataque.
 - Un documento ausente, corrupto o con versión desconocida devuelve los valores
   por defecto y registra `bettercap.settings_missing` /
   `bettercap.settings_corrupt`, sin fallar.
-- **No se persisten**: objetivos, credenciales,
-  estado de ejecución ni eventos.
+- **No se persisten**: objetivos (`allTargets`/`targetMacs` viven solo en el
+  cubit y en el snapshot del run), credenciales, estado de ejecución ni eventos.
+- `arp.ban` no requiere un campo nuevo: usa el mismo bloque `arp` y el mismo
+  `techniques[]`. **Nunca** hay fila/estado ARP con ambas técnicas a la vez.
 
 ## Nivel de ayuda Nmap
 

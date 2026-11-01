@@ -30,6 +30,7 @@ void main() {
 
     test('golden de arranque exacto', () {
       expect(BettercapCommandBuilder.buildStart(plan), [
+        'set targets 192.168.1.20,192.168.1.30',
         'net.recon on',
         'net.probe on',
         'set arp.spoof.targets 192.168.1.20,192.168.1.30',
@@ -85,6 +86,81 @@ void main() {
         'net.probe off',
         'net.recon off',
       ]);
+    });
+
+    test('golden de parada de arp.ban sin arp.spoof off', () {
+      final ban = testPlan(techniques: const {BettercapTechnique.arpBan});
+      final commands = BettercapCommandBuilder.buildStop(ban);
+      expect(commands, ['arp.ban off', 'net.probe off', 'net.recon off']);
+      expect(commands, isNot(contains('arp.spoof off')));
+    });
+
+    test('golden de arp.ban exacto', () {
+      final ban = testPlan(
+        techniques: const {BettercapTechnique.arpBan},
+        arp: const ArpSpoofOptions(internal: true, intervalMs: 2000),
+      );
+      expect(BettercapCommandBuilder.buildArpBanCommands(ban), [
+        'set arp.spoof.targets 192.168.1.20,192.168.1.30',
+        'set arp.spoof.internal true',
+        'set arp.spoof.fullduplex false',
+        'set arp.spoof.forwarding false',
+        'set arp.spoof.skip_restore false',
+        'set arp.spoof.interval 2000',
+        'arp.ban on',
+      ]);
+    });
+
+    test('arp.ban omite el intervalo nulo', () {
+      final ban = testPlan(
+        techniques: const {BettercapTechnique.arpBan},
+        arp: const ArpSpoofOptions(intervalMs: null),
+      );
+      final commands = BettercapCommandBuilder.buildArpBanCommands(ban);
+      expect(
+        commands.where(
+          (command) => command.startsWith('set arp.spoof.interval'),
+        ),
+        isEmpty,
+      );
+      expect(commands.last, 'arp.ban on');
+    });
+
+    test('el arranque de arp.ban usa targets y el handler ban', () {
+      final ban = testPlan(techniques: const {BettercapTechnique.arpBan});
+      final commands = BettercapCommandBuilder.buildStart(ban);
+      expect(commands.first, 'set targets 192.168.1.20,192.168.1.30');
+      expect(commands, contains('arp.ban on'));
+      expect(commands, isNot(contains('arp.spoof on')));
+    });
+
+    test('sin objetivos no emite set targets', () {
+      final empty = testPlan(
+        targets: const [],
+        techniques: const {BettercapTechnique.arpBan},
+      );
+      expect(BettercapCommandBuilder.buildTargets(empty), isEmpty);
+      expect(
+        BettercapCommandBuilder.buildStart(empty)
+            .where((command) => command.startsWith('set targets ')),
+        isEmpty,
+      );
+    });
+
+    test('targets y comandos de arp.ban son válidos', () {
+      expect(
+        BettercapCommandBuilder.isValidCommand(
+          'set targets 192.168.1.20,192.168.1.30',
+        ),
+        isTrue,
+      );
+      final ban = testPlan(techniques: const {BettercapTechnique.arpBan});
+      for (final command in [
+        ...BettercapCommandBuilder.buildTargets(ban),
+        ...BettercapCommandBuilder.buildArpBanCommands(ban),
+      ]) {
+        expect(BettercapCommandBuilder.isValidCommand(command), isTrue);
+      }
     });
 
     test('setup y descubrimiento', () {
@@ -199,6 +275,14 @@ void main() {
         ),
         BettercapCommandBuilder.buildArpCommands(plan),
       );
+      final ban = testPlan(techniques: const {BettercapTechnique.arpBan});
+      expect(
+        BettercapCommandBuilder.buildTechniqueCommands(
+          ban,
+          BettercapTechnique.arpBan,
+        ),
+        BettercapCommandBuilder.buildArpBanCommands(ban),
+      );
     });
 
     test('expone los comandos por instancia para la revisión', () {
@@ -212,9 +296,12 @@ void main() {
     });
 
     test('todos los comandos generados son válidos', () {
+      final ban = testPlan(techniques: const {BettercapTechnique.arpBan});
       for (final command in [
         ...BettercapCommandBuilder.buildStart(plan),
         ...BettercapCommandBuilder.buildStop(plan),
+        ...BettercapCommandBuilder.buildStart(ban),
+        ...BettercapCommandBuilder.buildStop(ban),
       ]) {
         expect(BettercapCommandBuilder.isValidCommand(command), isTrue);
       }

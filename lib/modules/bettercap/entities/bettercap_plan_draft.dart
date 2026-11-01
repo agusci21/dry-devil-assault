@@ -46,9 +46,19 @@ final class BettercapPlanDraft extends Equatable {
       techniques.contains(technique);
 
   /// Devuelve una copia con la técnica alternada.
+  ///
+  /// `arp.spoof` y `arp.ban` son mutuamente excluyentes: activar una quita la
+  /// otra. Desactivar una no reactiva la otra.
   BettercapPlanDraft toggleTechnique(BettercapTechnique technique) {
     final next = {...techniques};
-    if (!next.remove(technique)) next.add(technique);
+    if (!next.remove(technique)) {
+      if (technique == BettercapTechnique.arpSpoof) {
+        next.remove(BettercapTechnique.arpBan);
+      } else if (technique == BettercapTechnique.arpBan) {
+        next.remove(BettercapTechnique.arpSpoof);
+      }
+      next.add(technique);
+    }
     return copyWith(techniques: next);
   }
 

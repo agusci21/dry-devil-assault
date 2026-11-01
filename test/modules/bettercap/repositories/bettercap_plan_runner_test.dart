@@ -65,6 +65,17 @@ void main() {
 
       expect(result, isA<Success<BettercapExecution>>());
       expect(api.commands, BettercapCommandBuilder.buildStart(plan));
+      expect(
+        api.commands.first,
+        BettercapCommandBuilder.buildTargets(plan).single,
+      );
+      expect(api.commands.first, startsWith('set targets '));
+      final execution = result.valueOrNull!;
+      expect(execution.runningModules, isNot(contains('targets')));
+      expect(
+        execution.modules.map((module) => module.name),
+        isNot(contains('targets')),
+      );
       expect(runner.activePlan, plan);
       expect(timers.timers.single.duration, const Duration(minutes: 7));
       expect(recorder.runs, isEmpty);
@@ -95,6 +106,61 @@ void main() {
       expect(recorder.runs.single.result, BettercapRunResult.failed);
     },
   );
+
+  test(
+    'el fallo de set targets hace rollback sin marcar un módulo inexistente',
+    () async {
+      final plan = testPlan(techniques: {BettercapTechnique.arpSpoof});
+      final targetsCommand = BettercapCommandBuilder.buildTargets(plan).single;
+      api.failCommands.add(targetsCommand);
+      final runner = buildRunner();
+
+      final result = await runner.start(plan);
+
+      expect(result, isA<Failure<BettercapExecution>>());
+      expect(result.errorOrNull!.code, 'bettercap_module_start_failed');
+      expect(
+        (result.errorOrNull! as CouldNotExecute).details,
+        startsWith('targets:'),
+      );
+      expect(runner.activeExecution, isNull);
+      expect(runner.activePlan, isNull);
+
+      final stopCommands = BettercapCommandBuilder.buildStop(plan);
+      expect(
+        api.commands.sublist(api.commands.length - stopCommands.length),
+        stopCommands,
+      );
+      expect(api.commands, isNot(contains('net.recon on')));
+      expect(recorder.runs.single.result, BettercapRunResult.failed);
+      expect(recorder.runs.single.techniques, plan.techniques);
+    },
+  );
+
+  test('sin IPs no envía set targets ni lo agrega a los módulos', () async {
+    final plan = testPlan(
+      targets: const [],
+      techniques: {BettercapTechnique.arpSpoof},
+    );
+    final runner = buildRunner();
+
+    final result = await runner.start(plan);
+
+    expect(BettercapCommandBuilder.buildTargets(plan), isEmpty);
+    expect(result, isA<Success<BettercapExecution>>());
+    expect(api.commands.first, 'net.recon on');
+    expect(
+      api.commands.where((command) => command.startsWith('set targets')),
+      isEmpty,
+    );
+    final execution = result.valueOrNull!;
+    expect(execution.runningModules, isNot(contains('targets')));
+    expect(execution.modules.map((module) => module.name), <String>[
+      'net.recon',
+      'net.probe',
+      'arp.spoof',
+    ]);
+  });
 
   test('stop es idempotente y persiste una sola vez', () async {
     final plan = testPlan(techniques: {BettercapTechnique.arpSpoof});

@@ -59,6 +59,7 @@ void main() {
       expect(state.hostsLoading, isFalse);
       expect(state.hostsError, isNull);
       expect(state.targetMacs, isEmpty);
+      expect(state.allTargets, isTrue);
       expect(state.events, isEmpty);
       expect(state.receivedEvents, 0);
       expect(state.tagCounts, isEmpty);
@@ -70,7 +71,6 @@ void main() {
       expect(state.follow, isTrue);
       expect(state.filter, BettercapEventFilter.all);
       expect(state.draft, const BettercapPlanDraft());
-      expect(state.planStep, 0);
       expect(state.plan, isNull);
       expect(state.validationErrors, isEmpty);
       expect(state.execution, isNull);
@@ -84,14 +84,16 @@ void main() {
       expect(state.selectedEvent, isNull);
       expect(state.notice, isNull);
 
-      expect(BettercapState.planSteps, 5);
       expect(state.targetHosts, isEmpty);
       expect(state.targetCount, 0);
+      expect(state.allTargetHosts, isEmpty);
+      expect(state.effectiveTargetMacs, isEmpty);
+      expect(state.effectiveTargetHosts, isEmpty);
+      expect(state.effectiveTargetCount, 0);
+      expect(state.selectsAllTargets, isTrue);
       expect(state.visibleEvents, isEmpty);
       expect(state.olderEventsCount, 0);
       expect(state.isEngineReady, isFalse);
-      expect(state.canGoNext, isTrue);
-      expect(state.canGoBack, isFalse);
       expect(state.planTotalSeconds, 300);
       expect(state.remainingSeconds, 300);
     });
@@ -144,6 +146,49 @@ void main() {
         [for (final host in state.targetHosts) host.mac],
         ['aa:bb:cc:dd:ee:01', 'aa:bb:cc:dd:ee:03'],
       );
+    });
+
+    test('allTargetHosts filtra sin IPv4 y ordena; effective* usa todos', () {
+      final hosts = [
+        _host('aa:bb:cc:dd:ee:04', ipv4: '192.168.1.30'),
+        _host('aa:bb:cc:dd:ee:03'),
+        _host('aa:bb:cc:dd:ee:02', ipv4: '192.168.1.20'),
+        _host('aa:bb:cc:dd:ee:01', ipv4: '  '),
+      ];
+      final state = const BettercapState.initial().copyWith(hosts: hosts);
+
+      expect(
+        [for (final host in state.allTargetHosts) host.mac],
+        ['aa:bb:cc:dd:ee:02', 'aa:bb:cc:dd:ee:04'],
+      );
+      expect(state.effectiveTargetMacs, {
+        'aa:bb:cc:dd:ee:02',
+        'aa:bb:cc:dd:ee:04',
+      });
+      expect(state.effectiveTargetHosts, state.allTargetHosts);
+      expect(state.effectiveTargetCount, 2);
+      expect(state.selectsAllTargets, isTrue);
+      expect(state.targetMacs, isEmpty);
+    });
+
+    test('con selección explícita effective* respeta targetMacs', () {
+      final hosts = [
+        _host('aa:bb:cc:dd:ee:01', ipv4: '192.168.1.20'),
+        _host('aa:bb:cc:dd:ee:02', ipv4: '192.168.1.21'),
+      ];
+      final state = const BettercapState.initial().copyWith(
+        hosts: hosts,
+        allTargets: false,
+        targetMacs: {'aa:bb:cc:dd:ee:02'},
+      );
+
+      expect(state.effectiveTargetMacs, {'aa:bb:cc:dd:ee:02'});
+      expect(
+        [for (final host in state.effectiveTargetHosts) host.mac],
+        ['aa:bb:cc:dd:ee:02'],
+      );
+      expect(state.effectiveTargetCount, 1);
+      expect(state.selectsAllTargets, isFalse);
     });
   });
 
@@ -232,20 +277,6 @@ void main() {
 
       final overnight = running.copyWith(elapsedSeconds: 7200);
       expect(overnight.timeLabel, '2:00:00/00:00');
-    });
-
-    test('canGoNext and canGoBack follow the step bounds', () {
-      const initial = BettercapState.initial();
-      expect(initial.canGoBack, isFalse);
-      expect(initial.canGoNext, isTrue);
-
-      final middle = initial.copyWith(planStep: 2);
-      expect(middle.canGoBack, isTrue);
-      expect(middle.canGoNext, isTrue);
-
-      final last = initial.copyWith(planStep: BettercapState.planSteps - 1);
-      expect(last.canGoBack, isTrue);
-      expect(last.canGoNext, isFalse);
     });
 
     test('isEngineReady requires a live engine in a ready phase', () {
@@ -380,6 +411,7 @@ void main() {
       expect(base.copyWith(planPhase: BettercapPlanPhase.running), isNot(base));
       expect(base.copyWith(elapsedSeconds: 1), isNot(base));
       expect(base.copyWith(notice: 'aviso'), isNot(base));
+      expect(base.copyWith(allTargets: false), isNot(base));
       expect(base.copyWith(eventsRevision: 1), isNot(base));
       expect(base.copyWith(receivedEvents: 1), isNot(base));
       expect(base.copyWith(events: [_event(1), _event(2)]), isNot(base));

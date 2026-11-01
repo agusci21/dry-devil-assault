@@ -82,12 +82,19 @@ final class HostRow extends StatelessWidget {
                   ),
                 ),
                 if (onTap != null)
-                  Icon(
-                    selected ? Icons.check_box : Icons.check_box_outline_blank,
-                    size: 24,
-                    color: selected
-                        ? AppColors.primary
-                        : AppColors.textSecondary,
+                  // Separa el indicador del borde derecho sin recortar el área
+                  // táctil: el InkWell sigue cubriendo toda la fila.
+                  Padding(
+                    padding: const EdgeInsets.only(right: DdSpacing.md),
+                    child: Icon(
+                      selected
+                          ? Icons.check_box
+                          : Icons.check_box_outline_blank,
+                      size: 24,
+                      color: selected
+                          ? AppColors.primary
+                          : AppColors.textSecondary,
+                    ),
                   ),
               ],
             ),

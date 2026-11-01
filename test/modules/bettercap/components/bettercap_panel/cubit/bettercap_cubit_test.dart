@@ -373,17 +373,22 @@ void main() {
   group('interfaces', () {
     test('selectInterface clears targets and persists the draft', () async {
       final harness = _harness();
-      final hosts = [_host('aa:bb:cc:dd:ee:01', ipv4: '192.168.1.20')];
+      final hosts = [
+        _host('aa:bb:cc:dd:ee:01', ipv4: '192.168.1.20'),
+        _host('aa:bb:cc:dd:ee:02', ipv4: '192.168.1.21'),
+      ];
       await _startEngine(harness, hosts: hosts);
 
       harness.cubit.toggleTarget('aa:bb:cc:dd:ee:01');
       expect(harness.cubit.state.targetCount, 1);
+      expect(harness.cubit.state.allTargets, isFalse);
 
       harness.cubit.selectInterface('wlan0');
 
       expect(harness.cubit.state.selectedInterface, 'wlan0');
       expect(harness.cubit.state.draft.interfaceName, 'wlan0');
       expect(harness.cubit.state.targetCount, 0);
+      expect(harness.cubit.state.allTargets, isTrue);
       expect(harness.plan.saveCalls, 0);
 
       harness.timers.fireFor(_draftDebounce);
@@ -534,7 +539,9 @@ void main() {
 
     test('stopEngine clears the engine and reloads history', () async {
       final harness = _harness();
-      await _startEngine(harness);
+      await _startEngine(harness, hosts: _hosts(2));
+      harness.cubit.toggleTarget('aa:bb:cc:dd:ee:00');
+      expect(harness.cubit.state.allTargets, isFalse);
       harness.history.listOutput = ListBettercapRunsSuccess([_run('run-1')]);
 
       await harness.cubit.stopEngine();
@@ -547,6 +554,7 @@ void main() {
       expect(state.busy, isFalse);
       expect(state.hostsLoading, isFalse);
       expect(state.targetMacs, isEmpty);
+      expect(state.allTargets, isTrue);
       expect(state.restoreWarning, isNull);
       expect(state.notice, isNull);
       expect(state.history.single.id, 'run-1');
@@ -689,9 +697,12 @@ void main() {
       () async {
         final harness = _harness();
         final target = _host('aa:bb:cc:dd:ee:02', ipv4: '10.0.0.200');
-        await _startEngine(harness, hosts: [target]);
+        final other = _host('aa:bb:cc:dd:ee:05', ipv4: '10.0.0.5');
+        await _startEngine(harness, hosts: [target, other]);
+        harness.cubit.deselectAllTargets();
         harness.cubit.toggleTarget(target.mac);
         expect(harness.cubit.state.targetCount, 1);
+        expect(harness.cubit.state.allTargets, isFalse);
 
         harness.engine.refreshOutput = RefreshBettercapHostsSuccess([
           _host('aa:bb:cc:dd:ee:03', ipv4: '10.0.0.3'),
@@ -737,27 +748,30 @@ void main() {
     test('toggleTarget enforces the selection limit', () async {
       final harness = _harness();
       await _startEngine(harness, hosts: _hosts(17));
+      expect(harness.cubit.state.allTargets, isTrue);
 
-      for (var index = 0; index < BettercapConstants.maxTargets; index++) {
-        harness.cubit.toggleTarget(
-          'aa:bb:cc:dd:ee:${index.toString().padLeft(2, '0')}',
-        );
-      }
+      // Con «todos» activo, tocar un host lo excluye: quedan 16 explícitos.
+      harness.cubit.toggleTarget('aa:bb:cc:dd:ee:00');
+      expect(harness.cubit.state.allTargets, isFalse);
       expect(harness.cubit.state.targetCount, 16);
       expect(harness.cubit.state.error, isNull);
 
-      harness.cubit.toggleTarget('aa:bb:cc:dd:ee:16');
+      // Volver a incluir el excluido supera el tope de 16.
+      harness.cubit.toggleTarget('aa:bb:cc:dd:ee:00');
 
       expect(harness.cubit.state.targetCount, 16);
       expect(harness.cubit.state.error?.code, 'targets_max');
       expect(harness.cubit.state.validationErrors.single.code, 'targets_max');
       expect(harness.cubit.state.notice, 'Máximo 16 objetivos');
 
-      harness.cubit.toggleTarget('aa:bb:cc:dd:ee:00');
+      // Desmarcar otro host vuelve a 15.
+      harness.cubit.toggleTarget('aa:bb:cc:dd:ee:01');
       expect(harness.cubit.state.targetCount, 15);
 
-      harness.cubit.clearTargets();
+      harness.cubit.selectAllTargets();
+      expect(harness.cubit.state.allTargets, isTrue);
       expect(harness.cubit.state.targetCount, 0);
+      expect(harness.cubit.state.effectiveTargetCount, 17);
     });
 
     test('toggleTarget ignores hosts without IPv4 or unknown MACs', () async {
@@ -769,10 +783,12 @@ void main() {
       harness.cubit.toggleTarget('ff:ff:ff:ff:ff:ff');
 
       expect(harness.cubit.state.targetCount, 0);
+      expect(harness.cubit.state.allTargets, isTrue);
       expect(harness.cubit.state.error, isNull);
 
-      harness.cubit.clearTargets();
+      harness.cubit.selectAllTargets();
       expect(harness.cubit.state.targetCount, 0);
+      expect(harness.cubit.state.allTargets, isTrue);
     });
 
     test('host events update the list and prune lost targets', () async {
@@ -785,29 +801,119 @@ void main() {
           tag: 'endpoint.new',
           rawJson: '{"mac":"aa:bb:cc:dd:ee:01","ipv4":"192.168.1.20"}',
         ),
-      ]);
-      await _flush(harness);
-
-      expect(harness.cubit.state.hosts.single.mac, 'aa:bb:cc:dd:ee:01');
-      harness.cubit.toggleTarget('aa:bb:cc:dd:ee:01');
-      expect(harness.cubit.state.targetCount, 1);
-
-      await _deliver(harness, [
         _event(
           2,
-          tag: 'endpoint.lost',
-          rawJson: '{"mac":"aa:bb:cc:dd:ee:01","ipv4":"192.168.1.20"}',
+          tag: 'endpoint.new',
+          rawJson: '{"mac":"aa:bb:cc:dd:ee:02","ipv4":"192.168.1.21"}',
         ),
       ]);
       await _flush(harness);
 
-      expect(harness.cubit.state.hosts, isEmpty);
+      expect(harness.cubit.state.hosts, hasLength(2));
+      expect(harness.cubit.state.allTargets, isTrue);
+
+      // En modo «todos», perder un host no rompe la selección.
+      await _deliver(harness, [
+        _event(
+          3,
+          tag: 'endpoint.lost',
+          rawJson: '{"mac":"aa:bb:cc:dd:ee:02","ipv4":"192.168.1.21"}',
+        ),
+      ]);
+      await _flush(harness);
+
+      expect(harness.cubit.state.hosts.single.mac, 'aa:bb:cc:dd:ee:01');
       expect(harness.cubit.state.targetCount, 0);
+      expect(harness.cubit.state.allTargets, isTrue);
+      expect(harness.cubit.state.effectiveTargetCount, 1);
+
+      // Recuperamos el segundo host y pasamos a selección explícita.
+      await _deliver(harness, [
+        _event(
+          4,
+          tag: 'endpoint.new',
+          rawJson: '{"mac":"aa:bb:cc:dd:ee:02","ipv4":"192.168.1.21"}',
+        ),
+      ]);
+      await _flush(harness);
+
+      harness.cubit.deselectAllTargets();
+      harness.cubit.toggleTarget('aa:bb:cc:dd:ee:02');
+      expect(harness.cubit.state.allTargets, isFalse);
+      expect(harness.cubit.state.targetCount, 1);
+
+      // La poda explícita sí avisa cuando cae un objetivo seleccionado.
+      await _deliver(harness, [
+        _event(
+          5,
+          tag: 'endpoint.lost',
+          rawJson: '{"mac":"aa:bb:cc:dd:ee:02","ipv4":"192.168.1.21"}',
+        ),
+      ]);
+      await _flush(harness);
+
+      expect(harness.cubit.state.hosts.single.mac, 'aa:bb:cc:dd:ee:01');
+      expect(harness.cubit.state.targetCount, 0);
+      expect(harness.cubit.state.allTargets, isFalse);
       expect(
         harness.cubit.state.notice,
-        'Objetivo ya no visible: 192.168.1.20',
+        'Objetivo ya no visible: 192.168.1.21',
       );
     });
+
+    test('el estado inicial apunta a todos los objetivos', () {
+      final harness = _harness();
+
+      expect(harness.cubit.state.allTargets, isTrue);
+      expect(harness.cubit.state.selectsAllTargets, isTrue);
+      expect(harness.cubit.state.targetCount, 0);
+    });
+
+    test('toggleTarget desde todos excluye el host tocado', () async {
+      final harness = _harness();
+      await _startEngine(harness, hosts: _hosts(3));
+
+      harness.cubit.toggleTarget('aa:bb:cc:dd:ee:00');
+
+      final state = harness.cubit.state;
+      expect(state.allTargets, isFalse);
+      expect(state.targetCount, 2);
+      expect(state.effectiveTargetCount, 2);
+      expect(state.targetMacs, {'aa:bb:cc:dd:ee:01', 'aa:bb:cc:dd:ee:02'});
+    });
+
+    test('deselectAllTargets deja la selección vacía', () async {
+      final harness = _harness();
+      await _startEngine(harness, hosts: _hosts(3));
+
+      harness.cubit.deselectAllTargets();
+
+      final state = harness.cubit.state;
+      expect(state.allTargets, isFalse);
+      expect(state.targetMacs, isEmpty);
+      expect(state.effectiveTargetCount, 0);
+
+      harness.cubit.deselectAllTargets();
+      expect(harness.cubit.state.allTargets, isFalse);
+    });
+
+    test(
+      'selectAllTargets vuelve a todos y limpia la selección explícita',
+      () async {
+        final harness = _harness();
+        await _startEngine(harness, hosts: _hosts(3));
+
+        harness.cubit.toggleTarget('aa:bb:cc:dd:ee:00');
+        expect(harness.cubit.state.allTargets, isFalse);
+
+        harness.cubit.selectAllTargets();
+
+        final state = harness.cubit.state;
+        expect(state.allTargets, isTrue);
+        expect(state.targetCount, 0);
+        expect(state.effectiveTargetCount, 3);
+      },
+    );
   });
 
   group('discovery', () {
@@ -1178,31 +1284,7 @@ void main() {
     });
   });
 
-  group('plan navigation', () {
-    test('setPlanStep clamps and moves the phase to configuring', () async {
-      final harness = _harness();
-
-      harness.cubit.setPlanStep(99);
-      expect(harness.cubit.state.planStep, BettercapState.planSteps - 1);
-      expect(harness.cubit.state.planPhase, BettercapPlanPhase.configuring);
-      expect(harness.cubit.state.canGoNext, isFalse);
-
-      harness.cubit.nextPlanStep();
-      expect(harness.cubit.state.planStep, BettercapState.planSteps - 1);
-
-      harness.cubit.setPlanStep(-5);
-      expect(harness.cubit.state.planStep, 0);
-      expect(harness.cubit.state.canGoBack, isFalse);
-
-      harness.cubit.previousPlanStep();
-      expect(harness.cubit.state.planStep, 0);
-
-      harness.cubit.nextPlanStep();
-      expect(harness.cubit.state.planStep, 1);
-      harness.cubit.previousPlanStep();
-      expect(harness.cubit.state.planStep, 0);
-    });
-
+  group('plan draft', () {
     test('updateDraft debounces persistence and cancels older saves', () async {
       final harness = _harness();
       await harness.cubit.initialize();
@@ -1296,6 +1378,50 @@ void main() {
       expect(harness.cubit.state.planPhase, BettercapPlanPhase.configuring);
       expect(harness.cubit.state.error, isNull);
     });
+
+    test('validatePlan en modo todos envía solo los hosts con IPv4', () async {
+      final harness = _harness();
+      await _startEngine(
+        harness,
+        hosts: [
+          _host('aa:bb:cc:dd:ee:01', ipv4: '192.168.1.20'),
+          _host('aa:bb:cc:dd:ee:02', ipv4: '192.168.1.21'),
+          _host('aa:bb:cc:dd:ee:03'),
+        ],
+      );
+      expect(harness.cubit.state.allTargets, isTrue);
+
+      await harness.cubit.validatePlan();
+
+      final input = harness.plan.lastValidate!;
+      expect(input.implicitTargets, isTrue);
+      expect(
+        [for (final host in input.hosts) host.mac],
+        ['aa:bb:cc:dd:ee:01', 'aa:bb:cc:dd:ee:02'],
+      );
+      expect(input.hosts.length, harness.cubit.state.effectiveTargetCount);
+      expect(harness.cubit.state.effectiveTargetCount, 2);
+    });
+
+    test(
+      'validatePlan con selección explícita envía solo el MAC elegido',
+      () async {
+        final harness = _harness();
+        await _startEngine(harness, hosts: _hosts(2));
+        harness.cubit.deselectAllTargets();
+        harness.cubit.toggleTarget('aa:bb:cc:dd:ee:01');
+        expect(harness.cubit.state.allTargets, isFalse);
+
+        await harness.cubit.validatePlan();
+
+        final input = harness.plan.lastValidate!;
+        expect(input.implicitTargets, isFalse);
+        expect(
+          [for (final host in input.hosts) host.mac],
+          ['aa:bb:cc:dd:ee:01'],
+        );
+      },
+    );
 
     test('validatePlan exposes every error returned by the service', () async {
       final harness = _harness();
@@ -1920,7 +2046,9 @@ void main() {
 
         await _startEngine(harness);
         await pumpEventQueue();
+        harness.cubit.deselectAllTargets();
         harness.cubit.toggleTarget(suggestion.mac);
+        expect(harness.cubit.state.allTargets, isFalse);
         expect(harness.cubit.state.targetMacs, contains(suggestion.mac));
 
         await harness.cubit.refreshHosts(force: true);
@@ -2089,7 +2217,9 @@ void main() {
             harness.cubit.state.hosts.map((host) => host.mac),
             contains(suggestion.mac),
           );
+          harness.cubit.deselectAllTargets();
           harness.cubit.toggleTarget(suggestion.mac);
+          expect(harness.cubit.state.allTargets, isFalse);
           expect(harness.cubit.state.targetMacs, contains(suggestion.mac));
 
           settings.settings = const AppSettings(

@@ -40,6 +40,7 @@ final class BettercapPlanService implements IBettercapPlanService {
       BettercapPlanValidationInput(
         draft: input.draft,
         hosts: input.hosts,
+        implicitTargets: input.implicitTargets,
         availableInterfaces: input.interfaces,
         busyPorts: input.busyPorts,
         gatewayAvailable: input.gatewayAvailable,

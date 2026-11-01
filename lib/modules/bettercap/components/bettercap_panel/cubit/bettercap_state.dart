@@ -34,6 +34,7 @@ final class BettercapState extends Equatable {
     required this.hostsLoading,
     required this.hostsError,
     required this.targetMacs,
+    required this.allTargets,
     required this.events,
     required this.receivedEvents,
     required this.tagCounts,
@@ -45,7 +46,6 @@ final class BettercapState extends Equatable {
     required this.follow,
     required this.filter,
     required this.draft,
-    required this.planStep,
     required this.plan,
     required this.validationErrors,
     required this.execution,
@@ -73,6 +73,7 @@ final class BettercapState extends Equatable {
       hostsLoading = false,
       hostsError = null,
       targetMacs = const {},
+      allTargets = true,
       events = const [],
       receivedEvents = 0,
       tagCounts = const {},
@@ -84,7 +85,6 @@ final class BettercapState extends Equatable {
       follow = true,
       filter = BettercapEventFilter.all,
       draft = const BettercapPlanDraft(),
-      planStep = 0,
       plan = null,
       validationErrors = const [],
       execution = null,
@@ -98,9 +98,6 @@ final class BettercapState extends Equatable {
       selectedEvent = null,
       notice = null;
 
-  /// Cantidad de pasos del asistente de plan.
-  static const int planSteps = 5;
-
   final BettercapView view;
   final BettercapEnginePhase enginePhase;
   final BettercapPlanPhase planPhase;
@@ -113,6 +110,12 @@ final class BettercapState extends Equatable {
   final bool hostsLoading;
   final AppError? hostsError;
   final Set<String> targetMacs;
+
+  /// `true` significa «todos los objetivos»: cada host con IPv4.
+  ///
+  /// [targetMacs] guarda solo la selección explícita; cuando este flag está
+  /// activo la UI y la validación usan los getters `effective*`.
+  final bool allTargets;
   final List<BettercapEvent> events;
   final int receivedEvents;
   final Map<String, int> tagCounts;
@@ -124,7 +127,6 @@ final class BettercapState extends Equatable {
   final bool follow;
   final BettercapEventFilter filter;
   final BettercapPlanDraft draft;
-  final int planStep;
   final BettercapPlan? plan;
   final List<AppError> validationErrors;
   final BettercapExecution? execution;
@@ -169,6 +171,33 @@ final class BettercapState extends Equatable {
   /// Cantidad de objetivos seleccionados.
   int get targetCount => targetMacs.length;
 
+  /// Hosts accionables cuando el plan apunta a «todos».
+  ///
+  /// Solo incluye hosts con IPv4 no vacía, en el orden de [BettercapHost.sorted];
+  /// los hosts sin IPv4 viven al final de la lista y no son accionables.
+  List<BettercapHost> get allTargetHosts {
+    return BettercapHost.sorted([
+      for (final host in hosts)
+        if (host.ipv4?.trim().isNotEmpty ?? false) host,
+    ]);
+  }
+
+  /// MACs realmente usadas por el plan.
+  Set<String> get effectiveTargetMacs {
+    if (allTargets) return {for (final host in allTargetHosts) host.mac};
+    return targetMacs;
+  }
+
+  /// Hosts realmente usados por el plan, en el orden de la lista.
+  List<BettercapHost> get effectiveTargetHosts =>
+      allTargets ? allTargetHosts : targetHosts;
+
+  /// Cantidad de objetivos que ejecutará el plan.
+  int get effectiveTargetCount => effectiveTargetHosts.length;
+
+  /// El plan apunta a todos los hosts accionables.
+  bool get selectsAllTargets => allTargets;
+
   /// Eventos que cumplen el filtro y caen en la ventana visible.
   ///
   /// `visibleFrom` cuenta los eventos más nuevos ocultos para mostrar el bloque
@@ -196,10 +225,6 @@ final class BettercapState extends Equatable {
     if (end < 0) return 0;
     return end > filteredLength ? filteredLength : end;
   }
-
-  bool get canGoNext => planStep < planSteps - 1;
-
-  bool get canGoBack => planStep > 0;
 
   /// Duración total del plan activo (o del borrador) en segundos.
   int get planTotalSeconds =>
@@ -249,6 +274,7 @@ final class BettercapState extends Equatable {
     bool? hostsLoading,
     Object? hostsError = _unset,
     Set<String>? targetMacs,
+    bool? allTargets,
     List<BettercapEvent>? events,
     int? receivedEvents,
     Map<String, int>? tagCounts,
@@ -260,7 +286,6 @@ final class BettercapState extends Equatable {
     bool? follow,
     BettercapEventFilter? filter,
     BettercapPlanDraft? draft,
-    int? planStep,
     Object? plan = _unset,
     List<AppError>? validationErrors,
     Object? execution = _unset,
@@ -293,6 +318,7 @@ final class BettercapState extends Equatable {
           ? this.hostsError
           : hostsError as AppError?,
       targetMacs: targetMacs ?? this.targetMacs,
+      allTargets: allTargets ?? this.allTargets,
       events: events ?? this.events,
       receivedEvents: receivedEvents ?? this.receivedEvents,
       tagCounts: tagCounts ?? this.tagCounts,
@@ -304,7 +330,6 @@ final class BettercapState extends Equatable {
       follow: follow ?? this.follow,
       filter: filter ?? this.filter,
       draft: draft ?? this.draft,
-      planStep: planStep ?? this.planStep,
       plan: identical(plan, _unset) ? this.plan : plan as BettercapPlan?,
       validationErrors: validationErrors ?? this.validationErrors,
       execution: identical(execution, _unset)
@@ -341,6 +366,7 @@ final class BettercapState extends Equatable {
     hostsError,
     targetMacs.length,
     targetMacs.hashCode,
+    allTargets,
     eventsRevision,
     events.length,
     receivedEvents,
@@ -353,7 +379,6 @@ final class BettercapState extends Equatable {
     follow,
     filter,
     draft,
-    planStep,
     plan?.id,
     plan?.createdAt,
     validationErrors.map((error) => error.code).join(','),

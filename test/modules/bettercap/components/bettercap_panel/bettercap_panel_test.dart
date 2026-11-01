@@ -8,14 +8,18 @@ import 'package:dry_devil/modules/bettercap/components/bettercap_panel/bettercap
 import 'package:dry_devil/modules/bettercap/components/bettercap_panel/cubit/bettercap_cubit.dart';
 import 'package:dry_devil/modules/bettercap/entities/bettercap_constants.dart';
 import 'package:dry_devil/modules/bettercap/entities/bettercap_discovery_report.dart';
+import 'package:dry_devil/modules/bettercap/entities/bettercap_execution.dart';
 import 'package:dry_devil/modules/bettercap/entities/bettercap_host.dart';
 import 'package:dry_devil/modules/bettercap/entities/bettercap_interface.dart';
+import 'package:dry_devil/modules/bettercap/entities/bettercap_technique.dart';
 import 'package:dry_devil/modules/bettercap/entities/nmap_assist_suggestion.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_engine/input_output/discover_hosts/discover_hosts_output.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_engine/input_output/list_interfaces/list_interfaces_output.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_engine/input_output/refresh_hosts/refresh_hosts_output.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_engine/input_output/start_engine/start_engine_output.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_nmap_assist/input_output/run_nmap_assist/run_nmap_assist_output.dart';
+import 'package:dry_devil/modules/bettercap/services/bettercap_plan/input_output/start_plan/start_plan_output.dart';
+import 'package:dry_devil/modules/bettercap/services/bettercap_plan/input_output/validate_plan/validate_plan_output.dart';
 import 'package:dry_devil/modules/settings/entities/app_settings.dart';
 import 'package:dry_devil/modules/settings/entities/nmap_assist_level.dart';
 
@@ -164,11 +168,11 @@ void main() {
       );
       expect(
         find.byKey(const ValueKey<String>('bettercap-header-prev')),
-        findsNothing,
+        findsOneWidget,
       );
       expect(
         find.byKey(const ValueKey<String>('bettercap-header-next')),
-        findsNothing,
+        findsOneWidget,
       );
       expect(
         find.byKey(const ValueKey<String>('bettercap-stop-all')),
@@ -206,6 +210,22 @@ void main() {
         find.byKey(const ValueKey<String>('bettercap-power-off')),
         findsOneWidget,
       );
+      final attackButton = tester.widget<DdIconButton>(
+        find.byKey(const ValueKey<String>('bettercap-header-next')),
+      );
+      expect(attackButton.icon, Icons.chevron_right);
+      expect(attackButton.onPressed, isNull);
+
+      final selectAll = tester.widget<DdIconButton>(
+        find.byKey(const ValueKey<String>('bettercap-select-all-targets')),
+      );
+      final clear = tester.widget<DdIconButton>(
+        find.byKey(const ValueKey<String>('bettercap-clear-targets')),
+      );
+      expect(selectAll.icon, Icons.select_all);
+      expect(selectAll.onPressed, isNull);
+      expect(clear.icon, Icons.delete_outline);
+      expect(clear.onPressed, isNull);
 
       await tester.tap(
         find.byKey(const ValueKey<String>('bettercap-app-menu')),
@@ -218,6 +238,108 @@ void main() {
       );
       await tester.pump();
       expect(powers, 1);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('la cabecera ordena < título > y las acciones', (tester) async {
+      setLcdViewport(tester);
+      final harness = _harness();
+      await harness.startWithHosts(const [_host]);
+      await _pumpPanel(
+        tester,
+        harness.cubit,
+        onTogglePanel: () {},
+        onPowerOff: () {},
+      );
+
+      final menu = find.byKey(const ValueKey<String>('bettercap-app-menu'));
+      final title = find.text('Bettercap');
+      final prev = find.byKey(const ValueKey<String>('bettercap-header-prev'));
+      final next = find.byKey(const ValueKey<String>('bettercap-header-next'));
+      final selectAll = find.byKey(
+        const ValueKey<String>('bettercap-select-all-targets'),
+      );
+      final clear = find.byKey(
+        const ValueKey<String>('bettercap-clear-targets'),
+      );
+      final engine = find.byKey(_engineToggleKey);
+      final power = find.byKey(const ValueKey<String>('bettercap-power-off'));
+
+      for (final finder in [
+        menu,
+        title,
+        prev,
+        next,
+        selectAll,
+        clear,
+        engine,
+        power,
+      ]) {
+        expect(finder, findsOneWidget);
+      }
+      final positions = [
+        tester.getCenter(menu).dx,
+        tester.getCenter(prev).dx,
+        tester.getCenter(title).dx,
+        tester.getCenter(next).dx,
+        tester.getCenter(selectAll).dx,
+        tester.getCenter(clear).dx,
+        tester.getCenter(engine).dx,
+        tester.getCenter(power).dx,
+      ];
+      for (var index = 1; index < positions.length; index++) {
+        expect(positions[index - 1], lessThan(positions[index]));
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('marca todos y borra objetivos desde la cabecera', (
+      tester,
+    ) async {
+      setLcdViewport(tester);
+      final harness = _harness();
+      await harness.startWithHosts(const [_host, _host2]);
+      await _pumpPanel(tester, harness.cubit);
+
+      final selectAll = find.byKey(
+        const ValueKey<String>('bettercap-select-all-targets'),
+      );
+      final clear = find.byKey(
+        const ValueKey<String>('bettercap-clear-targets'),
+      );
+      expect(tester.widget<DdIconButton>(selectAll).onPressed, isNull);
+      expect(tester.widget<DdIconButton>(clear).onPressed, isNotNull);
+
+      await tester.tap(
+        find.byKey(
+          const ValueKey<String>('bettercap-host-row-aa:bb:cc:dd:ee:20'),
+        ),
+      );
+      await tester.pump();
+      expect(harness.cubit.state.allTargets, isFalse);
+      expect(tester.widget<DdIconButton>(selectAll).onPressed, isNotNull);
+
+      await tester.tap(selectAll);
+      await tester.pump();
+      expect(harness.cubit.state.allTargets, isTrue);
+      expect(find.byIcon(Icons.check_box), findsNWidgets(2));
+
+      await tester.tap(clear);
+      await tester.pump();
+      expect(harness.cubit.state.allTargets, isFalse);
+      expect(harness.cubit.state.targetMacs, isEmpty);
+      expect(harness.cubit.state.effectiveTargetCount, 0);
+      expect(find.byIcon(Icons.check_box), findsNothing);
+      expect(tester.widget<DdIconButton>(clear).onPressed, isNull);
+
+      await tester.tap(
+        find.byKey(
+          const ValueKey<String>('bettercap-host-row-aa:bb:cc:dd:ee:20'),
+        ),
+      );
+      await tester.pump();
+      expect(harness.cubit.state.targetMacs, {_host.mac});
+      expect(find.byIcon(Icons.check_box), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -310,15 +432,14 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('selecciona un host desde el panel y lo refleja el contador', (
-      tester,
-    ) async {
+    testWidgets('excluye un host desde el panel y lo refleja', (tester) async {
       setLcdViewport(tester);
       final harness = _harness();
-      await harness.startWithHosts(const [_host]);
+      await harness.startWithHosts(const [_host, _host2]);
       await _pumpPanel(tester, harness.cubit);
 
-      expect(find.text('0 de 16 seleccionados'), findsOneWidget);
+      expect(harness.cubit.state.allTargets, isTrue);
+      expect(find.byIcon(Icons.check_box), findsNWidgets(2));
 
       await tester.tap(
         find.byKey(
@@ -327,9 +448,130 @@ void main() {
       );
       await tester.pump();
 
-      expect(harness.cubit.state.targetMacs, contains(_host.mac));
+      expect(harness.cubit.state.allTargets, isFalse);
+      expect(harness.cubit.state.targetMacs, {_host2.mac});
       expect(harness.cubit.state.targetCount, 1);
-      expect(find.text('1 de 16 seleccionados'), findsOneWidget);
+      expect(find.byIcon(Icons.check_box), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('abre la pantalla de ataques y vuelve a hosts', (tester) async {
+      setLcdViewport(tester);
+      final harness = _harness();
+      await harness.startWithHosts(const [_host]);
+      await _pumpPanel(tester, harness.cubit);
+
+      expect(
+        find.byKey(const ValueKey<String>('bettercap-view-attack')),
+        findsNothing,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('bettercap-header-next')),
+      );
+      await tester.pump();
+
+      expect(
+        find.byKey(const ValueKey<String>('bettercap-view-attack')),
+        findsOneWidget,
+      );
+      expect(find.byKey(_hostsKey), findsNothing);
+      expect(find.text('Todos los objetivos (1)'), findsOneWidget);
+      expect(
+        tester
+            .widget<DdIconButton>(
+              find.byKey(const ValueKey<String>('bettercap-header-next')),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('bettercap-select-all-targets')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('bettercap-clear-targets')),
+        findsNothing,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('bettercap-header-prev')),
+      );
+      await tester.pump();
+
+      expect(find.byKey(_hostsKey), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('bettercap-view-attack')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('bettercap-select-all-targets')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('bettercap-clear-targets')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('inicia el ataque con el chevron > de la cabecera', (
+      tester,
+    ) async {
+      setLcdViewport(tester);
+      final harness = _harness();
+      final plan = buildBettercapPlan().copyWith(
+        techniques: {BettercapTechnique.arpSpoof},
+      );
+      harness.plan.validateOutput = ValidateBettercapPlanSuccess(plan);
+      harness.plan.startOutput = StartBettercapPlanSuccess(
+        BettercapExecution(plan: plan, startedAt: DateTime(2026, 10, 31, 12)),
+      );
+      await harness.startWithHosts(const [_host, _host2]);
+      await _pumpPanel(tester, harness.cubit);
+
+      final next = find.byKey(const ValueKey<String>('bettercap-header-next'));
+      await tester.tap(next);
+      await tester.pump();
+      expect(tester.widget<DdIconButton>(next).onPressed, isNull);
+
+      await tester.tap(
+        find.byKey(
+          ValueKey<String>(
+            'bettercap-technique-${BettercapTechnique.arpSpoof.id}',
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump();
+      expect(tester.widget<DdIconButton>(next).onPressed, isNotNull);
+
+      await tester.tap(next);
+      await tester.pump();
+      await tester.pump();
+
+      expect(harness.plan.startCalls, 1);
+      expect(find.text('Ataques · En ejecución'), findsOneWidget);
+      expect(tester.widget<DdIconButton>(next).onPressed, isNull);
+      expect(
+        find.byKey(const ValueKey<String>('bettercap-start-attack')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('bettercap-attack-status')),
+        findsNothing,
+      );
+      final stop = find.byKey(const ValueKey<String>('bettercap-stop-attack'));
+      expect(stop, findsOneWidget);
+      expect(tester.widget<DdIconButton>(stop).onPressed, isNotNull);
+
+      await tester.tap(stop);
+      await tester.pump();
+      await tester.pump();
+
+      expect(harness.plan.stopCalls, 1);
+      expect(find.text('Ataques · Finalizado'), findsOneWidget);
+      expect(stop, findsNothing);
       expect(tester.takeException(), isNull);
     });
 

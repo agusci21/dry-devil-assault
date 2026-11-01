@@ -17,6 +17,7 @@ void main() {
     BettercapPlanValidationInput input({
       BettercapPlanDraft? draft,
       List<BettercapHost>? hosts,
+      bool implicitTargets = false,
       List<BettercapInterface>? interfaces,
       Set<int> busyPorts = const {},
       bool gatewayAvailable = true,
@@ -28,6 +29,7 @@ void main() {
       return BettercapPlanValidationInput(
         draft: draft ?? testDraft(),
         hosts: hosts ?? [testHost()],
+        implicitTargets: implicitTargets,
         availableInterfaces: interfaces ?? [testInterface()],
         busyPorts: busyPorts,
         gatewayAvailable: gatewayAvailable,
@@ -123,6 +125,28 @@ void main() {
       final overflow = validate(input(hosts: manyHosts(17)));
       expect(overflow.isValid, isFalse);
       expect(overflow.codes, contains(BettercapValidationCodes.targetsMax));
+    });
+
+    test('implicitTargets omite el tope de objetivos', () {
+      final hosts = manyHosts(17);
+
+      final implicit = validate(input(hosts: hosts, implicitTargets: true));
+      expect(implicit.isValid, isTrue);
+      expect(
+        implicit.codes,
+        isNot(contains(BettercapValidationCodes.targetsMax)),
+      );
+
+      final explicit = validate(input(hosts: hosts));
+      expect(explicit.isValid, isFalse);
+      expect(explicit.codes, contains(BettercapValidationCodes.targetsMax));
+
+      final empty = validate(input(hosts: [], implicitTargets: true));
+      expect(empty.codes, contains(BettercapValidationCodes.targetsEmpty));
+      expect(
+        empty.codes,
+        isNot(contains(BettercapValidationCodes.targetsMax)),
+      );
     });
 
     test('objetivos inválidos o duplicados', () {
@@ -248,6 +272,27 @@ void main() {
       );
     });
 
+    test('gateway requerido por ARP ban', () {
+      final draft = testDraft(
+        techniques: const {
+          BettercapTechnique.arpBan,
+          BettercapTechnique.netSniff,
+        },
+      );
+
+      final withoutGateway = validate(
+        input(draft: draft, gatewayAvailable: false),
+      );
+      expect(withoutGateway.isValid, isFalse);
+      expect(withoutGateway.codes, [
+        BettercapValidationCodes.gatewayUnavailable,
+      ]);
+
+      final withGateway = validate(input(draft: draft));
+      expect(withGateway.isValid, isTrue);
+      expect(withGateway.plan!.techniqueIds, ['arp.ban', 'net.sniff']);
+    });
+
     test('puertos de proxy inválidos, ocupados y repetidos', () {
       final proxies = testDraft(
         techniques: const {
@@ -329,6 +374,14 @@ void main() {
       expect(firstInput, secondInput);
       expect(firstInput.props, secondInput.props);
       expect(firstInput, isNot(input(now: now, random: Random(8))));
+      expect(
+        firstInput,
+        isNot(input(now: now, random: random, implicitTargets: true)),
+      );
+      expect(
+        input(now: now, random: random, implicitTargets: true).props,
+        isNot(firstInput.props),
+      );
 
       final first = validate(firstInput);
       final second = BettercapPlanValidationResult.valid(first.plan!);

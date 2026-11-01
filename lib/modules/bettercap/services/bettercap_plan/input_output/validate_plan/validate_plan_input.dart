@@ -4,13 +4,15 @@ import 'package:dry_devil/modules/bettercap/entities/bettercap_plan_draft.dart';
 
 /// Entrada de la validación pura de un plan.
 ///
-/// [hosts] son solo los objetivos seleccionados; [interfaces] las disponibles
-/// y [busyPorts] los puertos ya ocupados. El servicio no abre sockets: la UI
-/// aporta el estado del entorno.
+/// [hosts] son los objetivos efectivos (todos los accionables cuando
+/// [implicitTargets] está activo, o la selección explícita), [interfaces] las
+/// disponibles y [busyPorts] los puertos ya ocupados. El servicio no abre
+/// sockets: la UI aporta el estado del entorno.
 final class ValidateBettercapPlanInput {
   const ValidateBettercapPlanInput({
     required this.draft,
     required this.hosts,
+    this.implicitTargets = false,
     this.interfaces = const [],
     this.busyPorts = const {},
     this.gatewayAvailable = true,
@@ -21,8 +23,11 @@ final class ValidateBettercapPlanInput {
   /// Borrador editable que se congela si la validación pasa.
   final BettercapPlanDraft draft;
 
-  /// Objetivos seleccionados por el operador.
+  /// Objetivos efectivos del plan.
   final List<BettercapHost> hosts;
+
+  /// Los objetivos son todos los accionables, no una selección explícita.
+  final bool implicitTargets;
 
   /// Interfaces de red vivas para resolver la elegida.
   final List<BettercapInterface> interfaces;

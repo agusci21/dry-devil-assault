@@ -62,12 +62,26 @@ final class BettercapCommandBuilder {
     'set net.probe.wsd true',
   ];
 
+  /// Objetivos como variable de entorno (`targets`) para caplets.
+  ///
+  /// Es el comando explícito pedido al iniciar el run, pero no sustituye a
+  /// `arp.spoof.targets`, que sigue siendo el parámetro efectivo de las
+  /// acciones ARP. Sin objetivos no se emite nada.
+  static List<String> buildTargets(BettercapPlan plan) {
+    final ips = plan.targetIps;
+    if (ips.isEmpty) return const [];
+    return ['set targets $ips'];
+  }
+
   /// Arranque completo de un plan.
   static List<String> buildStart(BettercapPlan plan) {
     return [
+      ...buildTargets(plan),
       ...buildDiscovery(),
       if (plan.hasTechnique(BettercapTechnique.arpSpoof))
         ...buildArpCommands(plan),
+      if (plan.hasTechnique(BettercapTechnique.arpBan))
+        ...buildArpBanCommands(plan),
       if (plan.hasTechnique(BettercapTechnique.netSniff))
         ...buildSniffCommands(plan),
       if (plan.hasTechnique(BettercapTechnique.dnsSpoof))
@@ -89,7 +103,10 @@ final class BettercapCommandBuilder {
       if (plan.hasTechnique(BettercapTechnique.httpProxy)) 'http.proxy off',
       if (plan.hasTechnique(BettercapTechnique.dnsSpoof)) 'dns.spoof off',
       if (plan.hasTechnique(BettercapTechnique.netSniff)) 'net.sniff off',
-      if (plan.hasTechnique(BettercapTechnique.arpSpoof)) 'arp.spoof off',
+      if (plan.hasTechnique(BettercapTechnique.arpSpoof))
+        'arp.spoof off'
+      else if (plan.hasTechnique(BettercapTechnique.arpBan))
+        'arp.ban off',
       'net.probe off',
       'net.recon off',
     ];
@@ -102,6 +119,7 @@ final class BettercapCommandBuilder {
   ) {
     return switch (technique) {
       BettercapTechnique.arpSpoof => buildArpCommands(plan),
+      BettercapTechnique.arpBan => buildArpBanCommands(plan),
       BettercapTechnique.netSniff => buildSniffCommands(plan),
       BettercapTechnique.dnsSpoof => buildDnsCommands(plan),
       BettercapTechnique.httpProxy => buildHttpProxyCommands(plan),
@@ -120,6 +138,24 @@ final class BettercapCommandBuilder {
       'set arp.spoof.skip_restore false',
       if (arp.intervalMs != null) 'set arp.spoof.interval ${arp.intervalMs}',
       'arp.spoof on',
+    ];
+  }
+
+  /// `arp.ban`: como `arp.spoof` pero sin forwarding ni full duplex.
+  ///
+  /// `arp.ban` es un handler de `arp.spoof`; los targets efectivos siguen
+  /// siendo `arp.spoof.targets`. `skip_restore` no está en el modelo y se
+  /// mantiene en `false` para restaurar las tablas ARP al parar.
+  static List<String> buildArpBanCommands(BettercapPlan plan) {
+    final arp = plan.arp;
+    return [
+      'set arp.spoof.targets ${plan.targetIps}',
+      'set arp.spoof.internal ${arp.internal}',
+      'set arp.spoof.fullduplex false',
+      'set arp.spoof.forwarding false',
+      'set arp.spoof.skip_restore false',
+      if (arp.intervalMs != null) 'set arp.spoof.interval ${arp.intervalMs}',
+      'arp.ban on',
     ];
   }
 

@@ -381,7 +381,7 @@ operador debe pulsar el icono de reproducción de la cabecera.
 
 - `bettercap` **>= 2.30** en `PATH`.
 - La app debe correr como **root** (ADR 0003) para `net.recon`, `net.probe`,
-  `arp.spoof`, `net.sniff` y los proxies.
+  `arp.spoof`, `arp.ban`, `net.sniff` y los proxies.
 - Una interfaz con IPv4. El panel lista las interfaces detectadas con `ip`.
 
 El paquete `.deb` declara `bettercap` en `Recommends` (no en `Depends`) para no
@@ -428,10 +428,11 @@ de restauración ARP.
 
 ### Red y restauración
 
-- Las técnicas de ataque requieren una red propia o autorizada; el botón de
-  inicio es de mantener 1,5 s.
-- Al detener el plan se ejecutan los `off` en orden inverso y `arp.spoof off`
-  antes de apagar `net.probe`/`net.recon`.
+- Las técnicas de ataque requieren una red propia o autorizada; el inicio se
+  hace desde la pantalla de ataques con el chevron `>` de la cabecera. **ARP
+  ban corta la conectividad** de los objetivos mientras esté activo.
+- Al detener el plan se ejecutan los `off` en orden inverso y
+  `arp.spoof off` **o** `arp.ban off` antes de apagar `net.probe`/`net.recon`.
 - Si la restauración falla, la UI muestra un aviso persistente
   `Restauración ARP pendiente/fallida`. Cierra el motor, detén procesos
   `bettercap` y, si hace falta, reinicia la red del equipo.

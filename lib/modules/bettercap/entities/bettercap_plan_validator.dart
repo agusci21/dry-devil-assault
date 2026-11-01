@@ -34,13 +34,16 @@ abstract final class BettercapValidationCodes {
 
 /// Entrada pura de la validación.
 ///
-/// [hosts] son los objetivos seleccionados (no la lista completa del motor),
-/// [busyPorts] los puertos ya ocupados y [availableInterfaces] las interfaces
-/// vivas. No se abre ningún socket ni se ejecuta nada.
+/// [hosts] son los objetivos efectivos (no necesariamente la lista completa del
+/// motor), [busyPorts] los puertos ya ocupados y [availableInterfaces] las
+/// interfaces vivas. Con [implicitTargets] activo el plan cubre todos los
+/// accionables y no se aplica el tope de [BettercapConstants.maxTargets].
+/// No se abre ningún socket ni se ejecuta nada.
 final class BettercapPlanValidationInput extends Equatable {
   const BettercapPlanValidationInput({
     required this.draft,
     required this.hosts,
+    this.implicitTargets = false,
     this.availableInterfaces = const [],
     this.busyPorts = const {},
     this.gatewayAvailable = true,
@@ -52,6 +55,9 @@ final class BettercapPlanValidationInput extends Equatable {
 
   final BettercapPlanDraft draft;
   final List<BettercapHost> hosts;
+
+  /// Los objetivos representan a todos los accionables del descubrimiento.
+  final bool implicitTargets;
   final List<BettercapInterface> availableInterfaces;
   final Set<int> busyPorts;
   final bool gatewayAvailable;
@@ -70,6 +76,7 @@ final class BettercapPlanValidationInput extends Equatable {
   List<Object?> get props => [
     draft,
     hosts.map((host) => host.mac).join(','),
+    implicitTargets,
     availableInterfaces.map((interface) => interface.name).join(','),
     (busyPorts.toList()..sort()).join(','),
     gatewayAvailable,
@@ -123,7 +130,11 @@ abstract final class BettercapPlanValidator {
       );
     }
 
-    final targets = _targets(input.hosts, failures);
+    final targets = _targets(
+      input.hosts,
+      failures,
+      implicitTargets: input.implicitTargets,
+    );
 
     if (draft.durationMinutes < BettercapConstants.minPlanMinutes ||
         draft.durationMinutes > BettercapConstants.maxPlanMinutes) {
@@ -141,8 +152,13 @@ abstract final class BettercapPlanValidator {
       _validateDns(draft.dns, input, failures);
     }
 
-    if (draft.techniques.contains(BettercapTechnique.arpSpoof) &&
-        !input.gatewayAvailable) {
+    // `arp.spoof` y `arp.ban` comparten requisito de gateway. El validador no
+    // rechaza que ambas lleguen activas: la exclusividad la garantiza
+    // `BettercapPlanDraft.toggleTechnique`.
+    final usesArp =
+        draft.techniques.contains(BettercapTechnique.arpSpoof) ||
+        draft.techniques.contains(BettercapTechnique.arpBan);
+    if (usesArp && !input.gatewayAvailable) {
       failures.add(
         const InvalidOperation(BettercapValidationCodes.gatewayUnavailable),
       );
@@ -190,15 +206,16 @@ abstract final class BettercapPlanValidator {
 
   static List<BettercapRunTarget> _targets(
     List<BettercapHost> hosts,
-    _Failures failures,
-  ) {
+    _Failures failures, {
+    required bool implicitTargets,
+  }) {
     if (hosts.isEmpty) {
       failures.add(
         const InvalidOperation(BettercapValidationCodes.targetsEmpty),
       );
       return const [];
     }
-    if (hosts.length > BettercapConstants.maxTargets) {
+    if (!implicitTargets && hosts.length > BettercapConstants.maxTargets) {
       failures.add(const InvalidOperation(BettercapValidationCodes.targetsMax));
     }
 

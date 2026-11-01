@@ -6,6 +6,15 @@
 > laboratorio/consentimiento quedan como referencia de diseño, no como
 > requisitos vigentes.
 
+> **Nota de deprecación (2026-10-31).** El asistente de plan de 5 pasos y la
+> navegación Sesión/Hosts/Plan/Eventos están **deprecados y desconectados** de
+> la UI. La UI vigente es la detección de hosts con cabecera contextual
+> (`BettercapPanel`) y la pantalla de ataques (`BettercapAttackView`), que usa
+> los valores por defecto del borrador. El backend de ejecución (borrador,
+> validador, comandos, runner, servicios, `startPlan`/`stopPlan`) se conserva.
+> Las secciones de esta spec que describen el wizard o las cuatro vistas quedan
+> como referencia histórica, no como requisitos vigentes.
+
 # SPEC — Módulo Bettercap (Spec-Driven Development)
 
 | Campo | Valor |
@@ -200,25 +209,26 @@ una descripción de una línea y enlace a `docs/features/bettercap/flow.md`.
 
 ## 3. Requisitos funcionales
 
-### RF-01 — Entrada en el panel lateral y navegación
+### RF-01 — Entrada en el panel lateral, navegación y cabecera
 
 - Añadir `FeatureOption.bettercap(label: 'Bettercap', icon: Icons.bolt)` al enum,
   **después** de `hashcat` y antes de `settings`.
 - El panel lateral DEBE mostrar “Bettercap” y, al pulsarlo, abrir
   `BettercapPanel`, nunca `ComingSoon`.
-- La vista inicial DEBE ser **Sesión**; la pantalla de eventos crudos nunca se
-  abre automáticamente.
-- El header del shell DEBE ofrecer: título `Bettercap`, subtítulo de estado,
-  chevrones anterior/siguiente, `DdSpeedDial` con las 4 vistas y un botón rojo
-  de **Detener todo** visible mientras haya un plan. Los chevrones cambian de
-  vista fuera de `Plan`; dentro de `Plan` cambian de paso del wizard (y se
-  ocultan durante la ejecución).
-- **Indicador global de seguridad:** mientras haya un plan Bettercap en
-  ejecución, cualquier feature DEBE mostrar en el header un indicador rojo
-  compacto (`Bettercap activo`) con acción `Detener` de un toque
-  (`bettercap-global-stop`). Navegar a otra feature no oculta la emergencia.
+- El panel DEBE aterrizar en **Hosts** y no lanzar ningún proceso. Las vistas
+  Sesión, Eventos e Historial **NO tienen ruta** en la UI vigente: se conservan
+  para features futuras.
+- El shell DEBE ocultar su header para Bettercap. `BettercapPanel` trae su
+  cabecera contextual: menú (`bettercap-app-menu`), chevron `<`, título
+  `Bettercap`, chevron `>`, subtítulo `Hosts (N) · <fase>` (en ataques,
+  `Ataques · <fase>`), acciones de objetivos solo en Hosts (`Todos` y tacho),
+  botón de motor `bettercap-engine-toggle` (play/stop) y apagar
+  (`bettercap-power-off`).
+- **No** DEBE haber menú de vistas. La navegación vigente es
+  **Hosts ⇄ Ataques** con los chevrones de la cabecera: `>` abre la pantalla de
+  ataques y `<` vuelve a la detección.
 - Navegar a otra feature y volver DEBE conservar motor, hosts, objetivos,
-  filtros y plan en curso (cubit cacheado por el shell).
+  filtros y ataque en curso (cubit cacheado por el shell).
 
 ### RF-02 — Preflight y prerrequisitos
 
@@ -283,19 +293,12 @@ herramienta. `pgrep` con `0` indica proceso existente. `id -u` debe imprimir
   “Detén el plan antes de desactivar el modo laboratorio”.
 - El consentimiento por plan NO se persiste ni se reutiliza.
 
-### RF-06 — Vista Sesión (por defecto)
+### RF-06 — Vista Sesión (deprecada)
 
-DEBE mostrar, sin scroll anidado y con un único `DdScrollArea`:
-
-- Banner legal de una línea.
-- Estado del motor + versión detectada.
-- Selector de interfaz (compacto) + IP/CIDR + gateway.
-- Acciones: `Iniciar motor` / `Detener motor` / `Reintentar` / `Detener proceso
-  huérfano`, según estado.
-- Contadores: hosts, eventos totales, objetivos seleccionados, plan activo.
-- Accesos directos a `Hosts`, `Eventos` y `Plan`.
-- Panel plegable `Últimas ejecuciones` con las 5 más recientes.
-- Aviso de restauración ARP pendiente si el último stop falló.
+La vista Sesión **no se rutea** en el flujo vigente. El motor se controla desde
+el header contextual de la pantalla de hosts (play/stop) y el selector de
+interfaz queda para una feature futura. El código de la vista se conserva sin
+ruta para no perder el trabajo de dominio.
 
 ### RF-07 — Descubrimiento de hosts
 
@@ -309,35 +312,47 @@ DEBE mostrar, sin scroll anidado y con un único `DdScrollArea`:
   completo.
 - Refresco manual (`Actualizar`) con throttle de 1 s.
 
-### RF-08 — Vista Hosts activos
+### RF-08 — Vista Hosts activos (vigente)
 
-- Tabla/lista paginada de **3 filas por página** en 480x320.
+- Lista de hosts en un único `DdScrollArea`; sin paginación ni botón de detalle.
 - Orden: IPv4 ascendente (numérico), luego MAC. Sin IP: al final.
-- Por host mostrar: IP (mono), hostname/alias, MAC, vendor (truncado), indicador
-  de objetivo y botón `i` de detalle.
-- Cabecera: `N hosts · M objetivos`.
-- Acciones: `Actualizar`, `Descubrir`, `Limpiar objetivos`.
-- Paginación con botones 40 px y texto `Página X/Y`; claves estables.
+- Por host mostrar: IP (mono), hostname/alias, MAC, vendor (truncado) e
+  indicador de selección (checkbox verde cuando está incluido).
+- Sin fila de contador. Por defecto `allTargets: true`: **todos** los hosts con
+  IPv4 se ven marcados. Tocar uno lo excluye; volver a tocarlo lo incluye.
+- La cabecera muestra, en orden: `<` título `>` y, solo en Hosts, `Todos`
+  (`bettercap-select-all-targets`, marca todos), tacho
+  (`bettercap-clear-targets`, deja la selección vacía), motor y apagar. Las
+  flechas de scroll permanecen en su columna, sin moverlas.
+- Chevron `>` (`bettercap-header-next`) abre Ataques y, dentro de Ataques,
+  inicia el ataque; deshabilitado sin objetivos o sin técnicas.
 - Estados: vacío (“Sin hosts todavía”), cargando, error con `Reintentar`.
-- Con el motor detenido: muestra el último listado y un banner; `Actualizar` y
-  `Descubrir` quedan deshabilitados.
+- Con el motor detenido: muestra el último listado y un banner.
 - Tope 512 hosts; si se supera, mostrar `+N no mostrados`.
 
 ### RF-09 — Selección de objetivos
 
-- Tocar una fila alterna la selección (indicador ✓); el botón `i` abre detalle.
-- Máximo **16** objetivos. Al intentar el 17 → `InvalidOperation('targets_max')`.
+- Por defecto `allTargets: true`: no hay selección explícita y el plan usa
+  **todos los hosts con IPv4** (`effectiveTargetHosts`).
+- Tocar una fila con «todos» activo la **excluye** y pasa a selección explícita
+  con el resto. Con selección explícita, tocar alterna uno o muchos mediante
+  `targetMacs`.
+- Máximo **16** objetivos explícitos. Al intentar el 17 →
+  `InvalidOperation('targets_max')`; con `implicitTargets` («todos») se omite.
 - Solo se pueden marcar hosts con IPv4 (ARP es IPv4); los IPv6-only se muestran
   pero el indicador de objetivo queda deshabilitado.
-- La selección persiste entre vistas y pasos; se limpia al detener el motor o
-  cambiar de interfaz.
+- La selección se conserva al ir a la pantalla de ataques y volver; se limpia al
+  detener el motor o cambiar de interfaz.
 - Si llega `endpoint.lost` de un objetivo, se elimina de la selección y se
   muestra `Objetivo ya no visible: <ip>`.
 - Si un objetivo desaparece **durante** un plan, la ejecución continúa con el
   snapshot y se muestra un aviso; el plan no se aborta por ello.
-- Al iniciar un plan se toma un **snapshot** de los objetivos; cambios
-  posteriores no afectan la ejecución.
-- `Limpiar objetivos` pide confirmación de dos toques.
+- Al iniciar un plan se toma un **snapshot** de los objetivos (todos los IPv4 o
+  los seleccionados); cambios posteriores no afectan la ejecución.
+- `Todos` (`bettercap-select-all-targets`, en Hosts) marca todos los checkboxes
+  y vuelve a `allTargets: true`. El tacho (`bettercap-clear-targets`) quita la
+  selección por completo (`allTargets: false`, `targetMacs` vacío); desde ahí se
+  puede marcar un solo host.
 
 ### RF-10 — Vista Eventos (crudo)
 
@@ -363,25 +378,30 @@ DEBE mostrar, sin scroll anidado y con un único `DdScrollArea`:
 - La pantalla DEBE funcionar con el motor detenido (muestra el último buffer
   como “congelado” e indica `Motor detenido`).
 
-### RF-11 — Asistente de plan (5 pasos)
+### RF-11 — Pantalla de ataques (vigente; wizard deprecado)
 
-Pasos: `Entorno`, `Objetivos`, `Técnicas`, `Parámetros`, `Revisión`.
+El asistente de plan de 5 pasos (`Entorno`, `Objetivos`, `Técnicas`,
+`Parámetros`, `Revisión`) queda **deprecado y desconectado**. La UI vigente es
+una única pantalla `BettercapAttackView` a la que se llega desde
+`Elegir ataque` en Hosts:
 
-- Navegación con chevrones del header y botones `Atrás`/`Siguiente` (48 px);
-  los chevrones cambian de paso cuando la vista activa es `Plan`.
-- `Siguiente` deshabilitado si el paso actual no valida.
-- El estado del borrador persiste al cambiar de vista y al volver.
-- Con el motor detenido se puede configurar el borrador, pero `Siguiente` en el
-  último paso e `Iniciar` bloquean con `engine_not_ready`.
-- `Salir`/`Nuevo plan` resetea el borrador (no afecta al motor).
-- Paso 1: modo laboratorio (mismo estado compartido que en Sesión), interfaz,
-  duración (stepper 1–30 min), exportar eventos (toggle), aviso legal.
-- Paso 2: resumen de objetivos con quitar individual y botón `Ir a Hosts`.
-- Paso 3: tarjetas de técnicas (5) con selección múltiple.
-- Paso 4: parámetros condicionales por técnica; los nichos van en
-  `DdExpansionPanel('Opciones avanzadas')` al final del paso.
-- Paso 5: resumen, lista exacta de comandos, advertencias, consentimiento y
-  `DdHoldButton('Mantener para iniciar', 1500 ms)`.
+- Tarjetas de ataque con selección múltiple: `arp.spoof`, `arp.ban`,
+  `net.sniff`, `dns.spoof`, `http.proxy`, `https.proxy` (claves
+  `bettercap-technique-<id>`). `arp.spoof` y `arp.ban` son mutuamente
+  excluyentes; `arp.spoof` mantiene el aviso de conectividad y `arp.ban` no
+  agrega un aviso propio (el disclaimer legal vive en el README).
+- Chevron `>` (`bettercap-header-next`) inicia el ataque, deshabilitado sin
+  técnicas o con el plan activo. Ejecuta el backend de plan existente
+  (`startPlan`) con los objetivos efectivos; los parámetros avanzados usan los
+  valores por defecto del borrador.
+- Mientras corre, la cabecera muestra la fase y `Detener ataque`
+  (`bettercap-stop-attack`), que ejecuta la parada limpia. El cuerpo no
+  duplica estado ni acciones de ejecución.
+- Errores de validación en `DdAlert` (`bettercap-attack-errors`).
+- El chevron `<` de la cabecera (`bettercap-header-prev`) vuelve a la
+  detección.
+- La configuración de duración, opciones ARP, dominios DNS y puertos de proxy
+  queda pendiente para próximas iteraciones.
 
 ### RF-12 — Técnicas y parámetros
 
@@ -403,20 +423,22 @@ dominios en el comando es el orden fijo de los presets.
 Los objetivos se ordenan por IPv4 ascendente antes de construir el comando
 (orden determinista para los tests golden).
 
-Tras cada plan se ejecuta siempre `net.recon on` + `net.probe on` como setup
-implícito (no es una tarjeta seleccionable).
+Tras cada ataque se ejecuta siempre `net.recon on` + `net.probe on` como setup
+implícito (no es una tarjeta seleccionable). La pantalla de ataques usa los
+parámetros por defecto de la tabla; la edición de esos parámetros queda
+pendiente hasta que se reimplemente la configuración.
 
 ### RF-13 — Validación del plan
 
-Validaciones puras, sin red, ejecutadas al cambiar de paso y al iniciar:
+Validaciones puras, sin red, ejecutadas al iniciar el ataque:
 
 | Regla | Error | Mensaje UI |
 |---|---|---|
 | Motor no listo | `InvalidOperation('engine_not_ready')` | `Inicia el motor antes de ejecutar un plan` |
 | Modo laboratorio OFF | `InvalidOperation('lab_mode_off')` | `Activa el modo laboratorio` |
 | Consentimiento ausente | `InvalidOperation('consent_missing')` | `Confirma la autorización del entorno` |
-| 0 objetivos | `InvalidOperation('targets_empty')` | `Selecciona al menos un objetivo` |
-| >16 objetivos | `InvalidOperation('targets_max')` | `Máximo 16 objetivos` |
+| Sin hosts con IPv4 accionables | `InvalidOperation('targets_empty')` | `Selecciona al menos un objetivo` |
+| >16 objetivos explícitos | `InvalidOperation('targets_max')` | `Máximo 16 objetivos` |
 | 0 técnicas | `InvalidOperation('techniques_empty')` | `Selecciona al menos una técnica` |
 | Dominio inválido | `InvalidOperation('dns_domain_invalid')` | `Dominio no permitido` |
 | 0 dominios | `InvalidOperation('dns_domains_empty')` | `Selecciona al menos un dominio` |
@@ -425,15 +447,16 @@ Validaciones puras, sin red, ejecutadas al cambiar de paso y al iniciar:
 | Puertos HTTP/HTTPS iguales | `InvalidOperation('proxy_same_port')` | `Los proxies no pueden usar el mismo puerto` |
 | Duración fuera de rango | `InvalidOperation('plan_duration_invalid')` | `Duración entre 1 y 30 minutos` |
 | Objetivo desaparecido | `InvalidOperation('target_stale')` | `Un objetivo ya no está visible` |
-| ARP sin gateway | `InvalidOperation('gateway_unavailable')` | `La interfaz no tiene gateway; ARP no está disponible` (solo si `arpSpoof` está seleccionada) |
+| ARP sin gateway | `InvalidOperation('gateway_unavailable')` | `La interfaz no tiene gateway; ARP no está disponible` (solo si `arpSpoof`/`arpBan` está seleccionada) |
 
 La validación de puertos usa `ServerSocket.bind(anyIPv4, port)` y cierra
 inmediatamente. El puerto efímero de la API se excluye explícitamente.
 
-**Decisión de seguridad:** todo plan exige al menos un objetivo, aunque la
-técnica elegida no lo use directamente. Así el consentimiento queda acotado a
-un conjunto concreto de equipos y el ARP spoof nunca se ejecuta “contra toda la
-red” por accidente.
+**Decisión de objetivos:** el default «sin selección = todos los IPv4» no quita
+el gate: el ataque exige al menos un host accionable (`targets_empty` solo sin
+hosts con IPv4) y el operador ve `Todos (N)` antes de usar el chevron `>`. Al tocar
+un host la cobertura de ARP se acota a los elegidos; `Todos` en Hosts vuelve a
+ampliarla. El snapshot del run conserva exactamente lo ejecutado.
 
 ### RF-14 — Ejecución
 
@@ -653,117 +676,74 @@ red” por accidente.
 ### 4.2 Header del módulo
 
 ```
-┌ Bettercap   [<]  Hosts · 12 hosts · 3 obj.  [>]        [☰] [■] ┐
-│ ● Listo · eth0 · 192.168.1.10/24 · Eventos 1.340             │
-└──────────────────────────────────────────────────────────────┘
+┌ [☰] [<] Bettercap [>] [☑] [🗑] [▶] [⏻] ┐
+│ Hosts (12) · Listo                       │
+└──────────────────────────────────────────┘
 ```
 
-- `[<]`/`[>]`: vista anterior/siguiente (40 px) fuera de `Plan`; dentro de
-  `Plan` cambian de paso. Deshabilitados si hay un diálogo modal, si el paso no
-  valida o durante la ejecución (se ocultan).
-- `[☰]`: `DdSpeedDial` con `Sesión`, `Hosts`, `Plan`, `Eventos`.
-- `[■]`: solo visible con plan en ejecución; `Detener todo` inmediato.
-- Indicador global: cuando el plan corre y el usuario está en otra feature, el
-  header muestra `● Bettercap activo` + `[■]` (`bettercap-global-stop`).
-- Subtítulo: estado + interfaz + contador de eventos + objetivos.
+- Header propio del panel; el shell oculta su header para Bettercap.
+- `[☰]`: abre el panel de navegación de la app (`bettercap-app-menu`).
+- `[<]`/`[>]`: chevrones `bettercap-header-prev/next`, alrededor del título.
+  `>` abre Ataques; `<` vuelve a Hosts. Sin menú de vistas ni speed dial.
+- `[☑]`/`[🗑]`: `Todos` y tacho, solo en Hosts.
+- `[▶]`/`[■]`: inicia o detiene el motor (`bettercap-engine-toggle`).
+- `[⏻]`: apaga la app (`bettercap-power-off`).
+- Subtítulo: `Hosts (N) · <fase>` o `Ataques · <fase>`.
 
-### 4.3 Vista Sesión
+### 4.3 Vista Sesión (deprecada)
 
-```
-│ ⚠ Solo para auditorías autorizadas en entornos de prueba.           │
-│ ┌ Motor ───────────────────────────────────────────────────────────┐ │
-│ │ ● Detenido                bettercap 2.32.0                       │ │
-│ │ Interfaz  [eth0 ▾]  192.168.1.10/24  gw 192.168.1.1             │ │
-│ │ [            Iniciar motor            ]                          │ │
-│ └──────────────────────────────────────────────────────────────────┘ │
-│ ┌ Estado ──────────────────────────────────────────────────────────┐ │
-│ │ Hosts 12 · Eventos 1.340 · Objetivos 3 · Plan —                │ │
-│ │ [ Hosts ]  [ Eventos ]  [ Planificar ]                          │ │
-│ └──────────────────────────────────────────────────────────────────┘ │
-│ ▸ Últimas ejecuciones (2)                                          │
-└────────────────────────────────────────────────────────────────────┘
-```
-
-Estados y acciones:
-
-| Estado | Banner | Acción principal |
-|---|---|---|
-| `sin instalar` | `Bettercap no está instalado` | `Instalar bettercap` (Home/Software) + `Reintentar` |
-| `huérfano` | `Hay un proceso bettercap en ejecución` | `Detener proceso huérfano` |
-| `detenido` | `Motor detenido` | `Iniciar motor` |
-| `iniciando` | `Iniciando motor…` | `Cancelar` |
-| `listo` | `Listo para descubrir y planificar` | `Descubrir` + plan |
-| `ejecutando` | `Plan en ejecución` | `Ver ejecución` + `Detener todo` |
-| `deteniendo` | `Deteniendo y restaurando red…` | — |
-| `error` | Mensaje normalizado | `Reintentar` |
-| `degraded` | `Eventos desconectados` | `Reconectar` |
+No se rutea. El arranque/parada del motor y el estado viven en el header de
+Hosts. La vista se conserva en código para una feature futura.
 
 ### 4.4 Vista Hosts
 
 ```
-│ [Actualizar] [Descubrir]                 12 hosts · 3 objetivos   │
-│ ┌ ✓ 192.168.1.23  impresora   b8:27:eb:…  Raspberry Pi      [i] ┐ │
-│ ┌ ✓ 192.168.1.31  —           a4:2b:8c:…  Apple, Inc.       [i] ┐ │
-│ ┌ ☐ 192.168.1.44  nas         00:11:32:…  Synology           [i] ┐ │
-│ [▲]                     Página 1/4                     [▼]        │
+│ ┌ ☑ 192.168.1.23  impresora   b8:27:eb:…  Raspberry Pi  ┐      [▲]│
+│ ┌ ☑ 192.168.1.31  —           a4:2b:8c:…  Apple, Inc.   ┐      [▼]│
+│ ┌ ☑ 192.168.1.44  nas         00:11:32:…  Synology       ┐         │
 └────────────────────────────────────────────────────────────────────┘
 ```
 
-- Tocar la fila = marcar/desmarcar objetivo.
-- `[i]` = detalle del host (reemplaza la lista; `Volver` en el header).
-- El detalle muestra: IP, IPv6, MAC, hostname, alias, vendor, first/last seen y
-  hasta 8 entradas de `meta`.
-- Vacío: `Sin hosts todavía` + `Inicia el motor y pulsa Descubrir`.
+- Sin fila de contador. Por defecto todos los hosts con IPv4 están marcados.
+- Tocar una fila la excluye; volver a tocarla la incluye.
+- `Todos` y tacho viven en la cabecera. Las flechas de scroll se quedan en su
+  columna, sin moverlas.
+- El tacho deja la selección vacía; desde ahí se puede marcar un solo host.
+- `>` en la cabecera abre Ataques; sin objetivos efectivos queda deshabilitado.
+- Vacío: `Sin hosts todavía` + espera al descubrimiento automático.
 
-### 4.5 Vista Plan (wizard)
+### 4.5 Pantalla de ataques (vigente)
 
-**Paso 1 — Entorno**
+El wizard de 5 pasos (Entorno, Objetivos, Técnicas, Parámetros, Revisión) queda
+**deprecado**. La pantalla vigente se abre con el chevron `>` de la cabecera:
 
 ```
-│ Modo laboratorio                     [ OFF ] (mantener 1,5 s)      │
-│ Interfaz   [ eth0 ]  [ wlan0 ]                                     │
-│ Duración   [−] 5 min [+]     Auto-parada obligatoria               │
-│ Guardar eventos en .jsonl            [ OFF ]                       │
-│ ⚠ Solo redes propias o con autorización escrita.                   │
-│ [ Atrás ]                                          [ Siguiente > ] │
+│ [<] Ataques [>] [■]    Todos los objetivos (12)                   │
+│ Ataques                                                           │
+│ Elegí qué ejecutar contra los objetivos seleccionados.            │
+│ 1 ataque seleccionado                                             │
+│ ┌ ✓ ARP spoof   Envenena ARP…                      ⚠            ┐ │
+│ ┌ ☐ ARP ban     Corta la conectividad…                            ┐ │
+│ ┌ ☐ Sniff       Captura tráfico…                                 ┐ │
+│ ┌ ☐ DNS spoof   Responde DNS…                                    ┐ │
+│ ┌ ☐ Proxy HTTP  …                                                ┐ │
+│ ┌ ☐ Proxy HTTPS …                                                ┐ │
+│ ⚠ ARP spoof interrumpe la conectividad…                            │
 └────────────────────────────────────────────────────────────────────┘
 ```
 
-**Paso 2 — Objetivos**: chips con IP+hostname y `×` para quitar; `Ir a Hosts`;
-texto `3/16 objetivos`.
+- El chevron `>` (`bettercap-header-next`) inicia el ataque con los objetivos
+  efectivos y los parámetros por defecto del borrador; no hay pasos
+  intermedios. Se deshabilita sin técnicas o con el plan activo.
+- Mientras corre, la cabecera muestra `Ataques · En ejecución` y el botón
+  `Detener ataque` (`bettercap-stop-attack`). Al terminar, la cabecera muestra
+  la fase final y el chevron `>` permite iniciar otro. El cuerpo no repite
+  estado ni acciones.
+- Errores de validación en `DdAlert`; las tarjetas se deshabilitan mientras el
+  ataque está activo.
+- La configuración avanzada (duración, ARP, DNS, proxies) queda pendiente.
 
-**Paso 3 — Técnicas**: 5 tarjetas con icono, nombre y subtítulo de impacto.
-`ARP spoof` muestra `Interrumpe la conectividad de los objetivos`.
-
-**Paso 4 — Parámetros**: solo las tarjetas de las técnicas elegidas; cada una
-con sus toggles/steppers. `DdExpansionPanel('Opciones avanzadas')` al final con
-`intervalMs`, `ttl`, `sslstrip` y `savePcap`.
-
-**Paso 5 — Revisión**
-
-```
-│ Objetivos (3): 192.168.1.23, .31, .44                              │
-│ Técnicas: ARP spoof, Sniff, DNS spoof                              │
-│ Duración: 5 min · eth0 · Exportación OFF                           │
-│ ⚠ ARP interrumpe la conectividad y tarda en restaurarse.            │
-│ ☐ Confirmo autorización expresa del entorno de pruebas.            │
-│ [ MANTENER PARA INICIAR ]  1,5 s                                   │
-│ [ Atrás ]                                                          │
-└────────────────────────────────────────────────────────────────────┘
-```
-
-**Paso 6 (implícito) — Ejecución**
-
-```
-│ ● Ejecutando · 02:13 / 05:00                    [Detener plan]      │
-│ Módulos: arp.spoof · net.sniff · dns.spoof                          │
-│ Eventos: 412 · Hosts: 3 · Sniff: 98 · Spoof: 12                     │
-│ Últimos: 12:03:11 net.sniff.dns …                                  │
-│ [ Ver eventos ]                       [ Detener todo ]              │
-└────────────────────────────────────────────────────────────────────┘
-```
-
-### 4.6 Vista Eventos (crudo)
+### 4.6 Vista Eventos (crudo, sin ruta)
 
 ```
 │ Eventos (crudo)   1.340 · descartados 0 · malformados 0             │
@@ -785,32 +765,28 @@ con sus toggles/steppers. `DdExpansionPanel('Opciones avanzadas')` al final con
 | Clave | Widget |
 |---|---|
 | `bettercap-panel` | raíz del módulo |
-| `bettercap-view-session` | vista Sesión |
-| `bettercap-view-hosts` | vista Hosts |
-| `bettercap-view-events` | vista Eventos |
-| `bettercap-view-plan` | vista Plan |
+| `bettercap-view-hosts` | vista Hosts (vigente) |
+| `bettercap-view-attack` | pantalla de ataques (vigente) |
+| `bettercap-view-session` | vista Sesión (sin ruta, futura) |
+| `bettercap-view-events` | vista Eventos (sin ruta, futura) |
+| `bettercap-app-menu` | menú de navegación del panel |
+| `bettercap-power-off` | apagar la app |
 | `bettercap-engine-toggle` | Iniciar/Detener motor |
-| `bettercap-discover` | Descubrir |
-| `bettercap-lab-toggle` | Modo laboratorio |
+| `bettercap-header-prev` | chevron `<` (volver a Hosts) |
+| `bettercap-header-next` | chevron `>` (abrir Ataques / iniciar ataque) |
+| `bettercap-select-all-targets` | botón `Todos` (marca todos) |
+| `bettercap-clear-targets` | tacho (quita todos) |
 | `bettercap-host-row-<mac>` | fila de host |
-| `bettercap-host-detail-<mac>` | botón `i` |
-| `bettercap-target-<mac>` | indicador de objetivo |
-| `bettercap-hosts-page-down/up` | paginación |
-| `bettercap-events-list` | ventana de eventos |
-| `bettercap-events-pause` | Pausar/Reanudar |
-| `bettercap-events-filter` | filtro |
-| `bettercap-events-clear` | limpiar |
-| `bettercap-event-<n>` | línea de evento |
-| `bettercap-plan-next/back` | navegación del wizard |
-| `bettercap-header-prev/next` | chevrones del header (vista o paso) |
-| `bettercap-plan-step-<n>` | paso del wizard |
-| `bettercap-technique-<id>` | tarjeta de técnica |
-| `bettercap-start-hold` | `DdHoldButton` de inicio |
-| `bettercap-consent` | checkbox de consentimiento |
-| `bettercap-stop-plan` | Detener plan |
-| `bettercap-stop-all` | Detener todo |
-| `bettercap-global-stop` | Detener plan/motor desde cualquier feature |
-| `bettercap-history-toggle` | Últimas ejecuciones |
+| `bettercap-events-list` | ventana de eventos (futura) |
+| `bettercap-events-pause` | Pausar/Reanudar (futura) |
+| `bettercap-events-filter` | filtro (futura) |
+| `bettercap-events-clear` | limpiar (futura) |
+| `bettercap-event-<n>` | línea de evento (futura) |
+| `bettercap-attack-targets` | resumen de objetivos |
+| `bettercap-attack-count` | ataques seleccionados |
+| `bettercap-attack-errors` | errores de validación |
+| `bettercap-technique-<id>` | tarjeta de ataque |
+| `bettercap-stop-attack` | detener ataque (cabecera) |
 | `feature-panel-page-up/down` | paginación del panel lateral (existente) |
 
 ---

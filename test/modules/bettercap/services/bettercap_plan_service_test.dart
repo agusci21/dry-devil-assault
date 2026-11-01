@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/core/result/result.dart';
+import 'package:dry_devil/modules/bettercap/entities/bettercap_constants.dart';
 import 'package:dry_devil/modules/bettercap/entities/bettercap_engine_phase.dart';
 import 'package:dry_devil/modules/bettercap/entities/bettercap_execution.dart';
 import 'package:dry_devil/modules/bettercap/entities/bettercap_plan_validator.dart';
@@ -51,6 +52,42 @@ void main() {
       expect(plan.targets, hasLength(1));
       expect(plan.targets.single.ipv4, '192.168.1.20');
       expect(plan.gatewayIpv4, '192.168.1.1');
+    });
+
+    test('propaga implicitTargets y omite el tope de objetivos', () async {
+      final service = _service(FakeBettercapEngineRepository());
+      final hosts = [
+        for (var index = 0; index <= BettercapConstants.maxTargets; index++)
+          testHost(
+            mac: 'aa:bb:cc:dd:ee:${index.toString().padLeft(2, '0')}',
+            ipv4: '192.168.1.${index + 1}',
+          ),
+      ];
+
+      final implicit = await service.validatePlan(
+        ValidateBettercapPlanInput(
+          draft: testDraft(),
+          hosts: hosts,
+          implicitTargets: true,
+          interfaces: [testInterface()],
+        ),
+      );
+      expect(implicit, isA<ValidateBettercapPlanSuccess>());
+
+      final explicit = await service.validatePlan(
+        ValidateBettercapPlanInput(
+          draft: testDraft(),
+          hosts: hosts,
+          interfaces: [testInterface()],
+        ),
+      );
+      expect(explicit, isA<ValidateBettercapPlanFailed>());
+      expect(
+        (explicit as ValidateBettercapPlanFailed).errors.map(
+          (error) => error.code,
+        ),
+        contains(BettercapValidationCodes.targetsMax),
+      );
     });
 
     test('devuelve todos los errores cuando la validación falla', () async {

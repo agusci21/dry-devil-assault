@@ -5,16 +5,17 @@
 Controlar el motor real de **Bettercap** desde la pantalla táctil de 3,5"
 (480x320) de la Raspberry Pi, sin teclado y sin consola interactiva. El motor se
 lanza como proceso hijo y se habla con él por su **API REST + WebSocket en
-loopback**. El módulo cubre auditoría LAN: descubrimiento, ARP spoofing,
+loopback**. El módulo cubre auditoría LAN: descubrimiento, ARP spoofing/ban,
 sniffing, DNS spoofing y proxies HTTP/HTTPS.
 
 > ⚠️ **Solo entornos de prueba autorizados.** Las técnicas activas interceptan o
 > modifican tráfico. Usa el módulo únicamente en redes propias o con
 > autorización escrita. Ver el disclaimer del [`README`](../../../README.md).
 
-El inicio del plan se confirma con una pulsación sostenida de 1,5 s. Todo plan
-tiene auto-parada (1–30 min) y botón **Detener todo**. La app **no arranca el
-motor al abrir el módulo ni al iniciar la aplicación**.
+El inicio del ataque se confirma con el chevron `>` de la cabecera en la
+pantalla de ataques. Todo plan tiene auto-parada (1–30 min) y botón **Detener
+ataque**.
+La app **no arranca el motor al abrir el módulo ni al iniciar la aplicación**.
 
 - Requiere `bettercap` >= 2.30.0 en `PATH`, root y al menos una interfaz con
   IPv4.
@@ -24,37 +25,48 @@ motor al abrir el módulo ni al iniciar la aplicación**.
 
 ## Flujo de usuario
 
-### Sesión (no ruteada)
+### Navegación y appbar
 
-1. En el panel lateral se elige **Bettercap**. Se monta `BettercapPanel` y se
-   abre la vista **Hosts**; no se lanza ningún proceso. La vista **Sesión**
-   existe en el módulo pero no se rutea desde el panel.
+1. En el panel lateral se elige **Bettercap**. El shell oculta su header para
+   esta feature y monta `BettercapPanel`, que trae su propia cabecera
+   contextual: menú (`bettercap-app-menu`), chevron `<`, título `Bettercap`,
+   chevron `>`, subtítulo `Hosts (N) · <fase>` (en ataques, `Ataques · <fase>`),
+   acciones de objetivos (solo en Hosts): **Todos**
+   (`bettercap-select-all-targets`) y **tacho** (`bettercap-clear-targets`),
+   botón de motor `bettercap-engine-toggle` (play/stop) y apagar
+   (`bettercap-power-off`). No hay menú de vistas: el panel aterriza siempre en
+   **Hosts** y no lanza ningún proceso.
 2. El componente carga interfaces (`ip`), el último borrador saneado de Hive y
    las últimas ejecuciones.
-3. El operador arranca el motor con el icono de reproducción de la cabecera,
-   usando la interfaz preseleccionada (la de la ruta por defecto). El
-   repositorio hace el preflight completo y, si todo pasa, arranca el proceso y
-   espera readiness.
-4. La cabecera muestra `Hosts (N) · <fase del motor>`; no hay desplegable de
-   métricas ni menú jerárquico de acciones. La vista Sesión, si se montara,
-   muestra estado, versión detectada, IPv4/CIDR, gateway y el estado del plan.
-5. El icono de parada de la cabecera apaga módulos, envía SIGINT, cierra API/WS
-   y borra el caplet. Si había un plan, el historial ya quedó registrado por el
-   repositorio.
-6. La vista Sesión conserva el panel plegable **Últimas ejecuciones** con las 5
-   más recientes y su detalle. Si el último stop no confirmó la restauración
-   ARP, queda un banner persistente con **Reintentar restauración**.
+3. El botón de motor arranca el motor con la interfaz preseleccionada (la de la
+   ruta por defecto). El repositorio hace el preflight completo y, si todo
+   pasa, arranca el proceso y espera readiness. Con el motor vivo, el mismo
+   botón ejecuta la parada ordenada.
+4. La navegación vigente es **Hosts ⇄ Ataques** con los chevrones `<`/`>`
+   (`bettercap-header-prev/next`), ubicados inmediatamente a la izquierda del
+   control del motor, como en Nmap: `>` abre `BettercapAttackView` y `<` vuelve
+   a Hosts. Las vistas Sesión, Eventos e Historial no tienen ruta en la UI
+   vigente: sus archivos se conservan para features futuras. La parada del motor
+   se hace desde la cabecera de Bettercap; el shell no tiene un botón global de
+   parada.
+
+### Sesión (sin ruta)
+
+La vista **Sesión** existe en el módulo pero no está ruteada desde la UI
+vigente. Se conserva para una feature futura: estado del motor, versión
+detectada, IPv4/CIDR, gateway, últimas ejecuciones y aviso de restauración ARP
+pendiente. La parada del motor se hace desde la cabecera y el historial se
+registra en el repositorio aunque la vista no esté montada.
 
 ### Hosts
 
-1. El panel monta la vista **Hosts** y la cabecera muestra
-   `Hosts (N) · <fase del motor>`. La vista no repite ese contador. La vista
-   **Sesión** existe en el módulo pero no está ruteada y tampoco tiene acciones
-   manuales de descubrimiento.
+1. El panel monta la vista **Hosts** y la cabecera contextual muestra
+   `Hosts (N) · <fase del motor>`; la vista no repite ese contador y no tiene
+   acciones manuales de descubrimiento.
 2. El descubrimiento es automático: cuando `startEngine` termina en éxito, el
    cubit arranca un bucle permanente. Ya no existen los botones **Descubrir**,
-   **Cancelar**, **Actualizar** ni **Limpiar objetivos**, ni un aviso de
-   "descubrimiento finalizado".
+   **Cancelar** ni **Actualizar**, ni un aviso de "descubrimiento finalizado";
+   la selección de objetivos se gestiona con toques en la propia lista.
 3. Cada ciclo llama a `discoverHosts`: el servicio ejecuta `net.recon on`,
    enciende `net.probe`, lo mantiene **15 s** y lo apaga. Antes de
    `net.probe on` envía, **best-effort**, `set net.probe.mdns true`,
@@ -71,17 +83,45 @@ motor al abrir el módulo ni al iniciar la aplicación**.
    apagar el motor.
 6. Los eventos `endpoint.new` / `endpoint.update` / `endpoint.lost` actualizan
    la lista de forma incremental.
-7. La vista muestra las alertas de error (con reintento de la lista) y, cuando
-   hay hosts, el contador `N de 16 seleccionados`. La lista ocupa todo el alto
-   restante, se ordena por IPv4 ascendente (sin IPv4 al final) y **no se
-   pagina**: `DdScrollArea` scrollea solo si el contenido no cabe.
+7. La vista muestra las alertas de error (con reintento de la lista). No hay
+   fila de contador. La lista ocupa todo el alto restante, se ordena por IPv4
+   ascendente (sin IPv4 al final) y **no se pagina**: `DdScrollArea` scrollea
+   solo si el contenido no cabe.
 8. Cada fila muestra el hostname/alias como título y la IPv4 como subtítulo; si
    el host no tiene nombre, la IPv4 es el título. No se muestra la MAC y no hay
    botón de información ni pantalla de detalle.
-9. Tocar una fila alterna su selección (uno o muchos) mediante
-   `targetMacs` / `toggleTarget`, con máximo **16** y solo para hosts con IPv4.
-   La selección se poda cuando el host desaparece, con aviso. En este punto no
-   hay acción de aplicar objetivos ni cambios en el wizard/plan.
+9. Por defecto `allTargets: true`: **todos los checkboxes de hosts con IPv4 se
+   ven marcados en verde**. Tocar una fila la **excluye** (selección explícita
+   con el resto); volver a tocarla la incluye. Con selección explícita se puede
+   marcar/desmarcar uno o varios, con máximo **16**. La selección se poda cuando
+   el host desaparece, con aviso.
+10. La cabecera muestra `<` título `>` y, solo en Hosts, **Todos**
+    (`bettercap-select-all-targets`, marca todos los checkboxes) y **tacho**
+    (`bettercap-clear-targets`, quita todos y deja la selección vacía), antes
+    del motor. Las flechas de scroll siguen en su columna de siempre, sin
+    moverse. Desde la selección vacía se puede marcar un solo host. La
+    navegación a Ataques se hace con el chevron `>` de la cabecera y se
+    deshabilita sin objetivos efectivos.
+
+#### Selección y objetivos
+
+```mermaid
+flowchart LR
+  H[Hosts: tocar filas] -->|sin selección: todos los IPv4| A[Ataques]
+  H -->|targetMacs / toggleTarget, máx. 16| A
+  A -->|chevron >| E[Ejecución]
+  E --> CMD[set targets IPs + setup + módulos]
+  E -->|Detener ataque| A
+```
+
+- Estado `allTargets` (por defecto `true`): `targetMacs` guarda **solo** la
+  selección explícita. Con `allTargets` el plan usa todos los hosts con IPv4.
+- La pantalla de ataques resume la selección como `Todos los objetivos (N)` o
+  `N objetivos`; no vuelve a seleccionar hosts.
+- `targetsMax` (>16) solo aplica a la selección explícita; con
+  `implicitTargets` se omite.
+- `allTargets`/`targetMacs` **no se persisten**: solo viajan al run como
+  snapshot en `targets[]` (todos o los seleccionados).
 
 #### Ayuda Nmap (opcional, segundo plano)
 
@@ -109,9 +149,10 @@ guarda con **Guardar** y se aplica al volver al módulo, sin reiniciar): ver
   `vendor` vacíos. Los hosts vistos solo por Nmap se añaden con su MAC, son
   seleccionables y se podan como cualquier otro cuando desaparecen.
 
-### Eventos (crudo)
+### Eventos (crudo) (sin ruta)
 
-1. La vista se llama **Eventos (crudo)** y nunca se abre automáticamente.
+1. La vista se llama **Eventos (crudo)** y no tiene ruta en la UI vigente; se
+   conserva para una feature futura y nunca se abre automáticamente.
 2. Muestra `HH:MM:SS.mmm TAG <json>` sin agregar. El buffer es FIFO de **500**
    eventos; la ventana de render es de **120** y **Ver anteriores** carga el
    bloque previo.
@@ -123,31 +164,93 @@ guarda con **Guardar** y se aplica al volver al módulo, sin reiniciar): ver
 5. Un frame malformado incrementa `malformados` y no rompe la vista. Si el
    motor está detenido, se muestra el último buffer congelado.
 
-### Plan (asistente de 5 pasos) y ejecución
+### Ataques (pantalla simplificada)
 
-1. **Entorno**: interfaz, duración (1–30 min, por defecto 5) y exportación de
-   eventos (OFF por defecto).
-2. **Objetivos**: resumen de los objetivos seleccionados (chips con `×`),
-   contador `N/16` y **Ir a Hosts**.
-3. **Técnicas**: tarjetas de `ARP spoof`, `Sniff`, `DNS spoof`, `Proxy HTTP` y
-   `Proxy HTTPS`. El setup `net.recon` + `net.probe` es implícito.
-4. **Parámetros**: solo las tarjetas de las técnicas elegidas. Los ajustes
-   nicho (`intervalMs`, `ttl`, `sslstrip`, `savePcap`) van en
-   `Opciones avanzadas` al final del paso.
-5. **Revisión**: resumen, comandos exactos, advertencias y
-   `DdHoldButton('Mantener para iniciar', 1500 ms)`.
-6. **Ejecución**: estado, tiempo transcurrido/restante, chips de módulos,
-   contadores por categoría, últimos 3 eventos y acciones **Detener plan**,
-   **Detener todo** y **Ver eventos**.
+> **Wizard deprecado.** El asistente de 5 pasos (Entorno, Objetivos, Técnicas,
+> Parámetros, Revisión) fue deprecado y desconectado de la UI. El backend de
+> ejecución (borrador, validador, comandos, runner, servicios,
+> `startPlan`/`stopPlan`) se conserva; solo se retiró la UI del wizard. No hay
+> pasos, botones de avance/retroceso ni confirmación sostenida.
+
+1. El chevron `>` de la cabecera (`bettercap-header-next`) abre
+   `BettercapAttackView` (`bettercap-view-attack`) con el resumen de objetivos
+   efectivos (`Todos los objetivos (N)` o `N objetivos`).
+2. Muestra tarjetas de `arp.spoof`, `arp.ban`, `net.sniff`, `dns.spoof`,
+   `http.proxy` y `https.proxy`; tocar una alterna la técnica en el borrador
+   (`toggleTechnique`). `ARP spoof` y `ARP ban` siguen siendo **mutuamente
+   excluyentes** (activar una quita la otra) y ambas requieren gateway. Solo
+   `ARP spoof` muestra un aviso de impacto en la conectividad; el disclaimer de
+   `ARP ban` queda en el README.
+3. Los parámetros son los **valores por defecto del borrador** (duración,
+   opciones ARP, puertos, dominios, etc.); la configuración avanzada queda
+   pendiente. El resumen de cada tarjeta refleja esos valores. El setup
+   `net.recon` + `net.probe` es implícito.
+4. El chevron `>` (`bettercap-header-next`) llama a `cubit.startPlan()` cuando
+   hay al menos una técnica y el plan no está activo;
+   que valida el borrador y arranca el plan. Si una técnica requiere
+   configuración no expuesta (DNS sin dominios, puerto de proxy ocupado, gateway
+   ausente), el validador devuelve el error y la pantalla lo muestra en
+   `DdAlert` sin arrancar.
+5. Durante `starting`/`running`/`stopping` la cabecera muestra la fase
+   (`Ataques · <fase>`) y el botón **Detener ataque**
+   (`bettercap-stop-attack`), que llama a `cubit.stopPlan()`. No se duplica el
+   estado ni la parada dentro del cuerpo de la vista.
+6. El chevron `<` de la cabecera (`bettercap-header-prev`) vuelve a la
+   detección; la selección de objetivos se conserva.
 7. El repositorio del motor impone la **auto-parada** con un `Timer` propio. Al
    vencer ejecuta `stopPlan(timeout)` aunque la vista no esté montada y emite
    `planAutoStopped`. La UI solo refleja el aviso.
-8. **Detener plan** apaga los módulos intentados en orden inverso, restaura ARP
-   y deja el motor listo. **Detener todo** hace lo anterior y además detiene el
-   motor (SIGINT). La parada del motor se hace únicamente desde la cabecera de
-   Bettercap; el shell no tiene un botón global de parada.
+8. **Detener ataque** apaga los módulos intentados en orden inverso, restaura
+   ARP y deja el motor listo. La parada del motor se hace únicamente desde la
+   cabecera de Bettercap; el shell no tiene un botón global de parada.
 
-### Historial
+#### Comandos exactos del ataque
+
+```mermaid
+sequenceDiagram
+  participant R as BettercapPlanRunner
+  participant A as API REST
+
+  R->>A: set targets <IPs> (primero, fuera del tracking de módulos)
+  R->>A: net.recon on
+  R->>A: net.probe on
+  alt arp.spoof
+    R->>A: set arp.spoof.targets <IPs>
+    R->>A: set arp.spoof.forwarding true
+    R->>A: arp.spoof on
+  else arp.ban
+    R->>A: set arp.spoof.targets <IPs>
+    R->>A: set arp.spoof.forwarding false
+    R->>A: arp.ban on
+  end
+  R->>A: módulos restantes (net.sniff, dns.spoof, proxies)
+  Note over R,A: Parada inversa: arp.spoof off o arp.ban off,<br/>net.probe off, net.recon off
+```
+
+- `set targets <IPs>` y `set arp.spoof.targets <IPs>` incluyen **todos los IPv4**
+  cuando la selección es «todos», o solo los seleccionados. `set targets` se
+  envía **al inicio**, antes del setup y de los módulos. En Bettercap real es una
+  variable de entorno consumible por caplets; el parámetro efectivo de las
+  acciones ARP sigue siendo `arp.spoof.targets`.
+- `set targets` **no es un módulo**: no entra en el tracking de rollback ni en
+  los chips de ejecución. Con «todos» sin hosts accionables no se emite (falla
+  antes la validación `targets_empty`).
+- `arp.spoof`: `set arp.spoof.targets`, `set arp.spoof.forwarding true` y
+  `arp.spoof on`.
+- `arp.ban`: mismo handler `arp.spoof`, con
+  `set arp.spoof.forwarding false` y `arp.ban on` (además fija
+  `set arp.spoof.fullduplex false`). `arp.spoof.skip_restore`
+  queda en `false` para restaurar las tablas ARP al parar.
+- Parada limpia: `https.proxy off`, `http.proxy off`, `dns.spoof off`,
+  `net.sniff off`, después `arp.spoof off` **o** `arp.ban off`, y al final
+  `net.probe off` + `net.recon off`.
+- `arp.ban` **corta la conectividad** de los objetivos mientras esté activo:
+  úsalo solo en auditorías autorizadas.
+
+### Historial (sin ruta)
+
+La vista **Historial** no tiene ruta en la UI vigente; la persistencia y las
+reglas siguientes siguen activas para features futuras y para el backend.
 
 1. Cada ejecución terminada se persiste **una sola vez** desde el repositorio
    (manual, timeout, fallo, pérdida de motor o cierre de app) mediante
@@ -254,9 +357,9 @@ stateDiagram-v2
   stopped --> starting: Icono iniciar motor
   starting --> ready: readiness OK
   starting --> failed: timeout / error de arranque
-  ready --> running: plan iniciado
+  ready --> running: ataque iniciado
   ready --> degraded: WS caído y 3 reintentos
-  running --> stopping: Detener plan / Detener todo
+  running --> stopping: Detener ataque
   running --> degraded: WS caído (el plan sigue por HTTP)
   running --> failed: proceso muere (engineLost)
   stopping --> ready: módulos apagados y ARP restaurado
@@ -275,22 +378,22 @@ stateDiagram-v2
   `IAppShutdownCoordinator`; systemd refuerza con SIGINT en `ExecStop` y
   `ExecStopPost`.
 
-### Plan
+### Ataque
 
 ```mermaid
 stateDiagram-v2
   [*] --> idle
   idle --> configuring: editar borrador
-  configuring --> configuring: cambiar paso / técnica / parámetro
-  configuring --> starting: hold 1,5 s + validación OK
+  configuring --> configuring: cambiar técnica
+  configuring --> starting: chevron > + validación OK
   starting --> running: módulos arriba
   starting --> failed: comando rechazado / rollback
-  running --> stopping: Detener plan / Detener todo
+  running --> stopping: Detener ataque
   running --> finished: timeout (auto-parada)
   running --> failed: motor perdido
   stopping --> finished: módulos off + ARP restaurado
   stopping --> failed: fallo de parada / restauración
-  finished --> configuring: Nuevo plan
+  finished --> configuring: elegir otro ataque
   failed --> configuring: corregir y reintentar
   finished --> [*]
 ```
@@ -324,28 +427,40 @@ La UI nunca muestra excepciones ni stderr: usa
 | `bettercap_stop_failed` | `CouldNotExecute` | Fallback de parada | Aviso en el reporte de stop |
 | `targets_max` | `InvalidOperation` | `Máximo 16 objetivos` | `DdAlert` |
 | `target_stale` | `InvalidOperation` | `Un objetivo ya no está visible` | `DdAlert` breve |
-| `targets_empty` | `InvalidOperation` | `Selecciona al menos un objetivo` | Bloquea **Siguiente** |
-| `techniques_empty` | `InvalidOperation` | `Selecciona al menos una técnica` | Bloquea **Siguiente** |
-| `gateway_unavailable` / `gateway_missing` | `InvalidOperation` | `La interfaz no tiene gateway; ARP no está disponible` | `DdAlert` |
-| `proxy_port_busy` / `port_busy` | `CouldNotExecute` | `Puerto ocupado; elige otro` | `DdAlert` en Parámetros |
-| `proxy_same_port` | `InvalidOperation` | `Los proxies no pueden usar el mismo puerto` | `DdAlert` |
-| `plan_duration_invalid` | `InvalidOperation` | `Duración entre 1 y 30 minutos` | Bloquea **Siguiente** |
-| `dns_domain_invalid` / `dns_domains_empty` | `InvalidOperation` | `Dominio no permitido` / `Selecciona al menos un dominio` | `DdAlert` |
-| `dns_address_unavailable` | `InvalidOperation` | `Elige una dirección válida para DNS` | `DdAlert` |
+| `targets_empty` | `InvalidOperation` | `Selecciona al menos un objetivo` | Bloquea el chevron `>`; solo si no hay hosts con IPv4 accionables |
+| `techniques_empty` | `InvalidOperation` | `Selecciona al menos una técnica` | Bloquea el chevron `>` (`DdAlert` en Ataques) |
+| `gateway_unavailable` / `gateway_missing` | `InvalidOperation` | `La interfaz no tiene gateway; ARP no está disponible` | `DdAlert` en Ataques (aplica a `arp.spoof` y `arp.ban`) |
+| `proxy_port_busy` / `port_busy` | `CouldNotExecute` | `Puerto ocupado; elige otro` | `DdAlert` en Ataques |
+| `proxy_same_port` | `InvalidOperation` | `Los proxies no pueden usar el mismo puerto` | `DdAlert` en Ataques |
+| `plan_duration_invalid` | `InvalidOperation` | `Duración entre 1 y 30 minutos` | Bloquea el chevron `>` |
+| `dns_domain_invalid` / `dns_domains_empty` | `InvalidOperation` | `Dominio no permitido` / `Selecciona al menos un dominio` | `DdAlert` en Ataques |
+| `dns_address_unavailable` | `InvalidOperation` | `Elige una dirección válida para DNS` | `DdAlert` en Ataques |
 | `invalid_interface` | `NotFound` | `Elige una interfaz válida con IPv4` | `DdAlert` |
 | `bettercap_capture_dir` | `CouldNotExecute` | `No se pudo preparar el directorio de captura` | Aborta si `savePcap`; si solo exporta, aviso |
 | `history_save_failed` | `GenericError` | `No se pudo guardar el historial` | Banner, sin bloquear la parada |
 | `export_failed` | `GenericError` | `No se pudo exportar eventos` | Aviso, sin abortar el plan |
 
+- Los códigos de objetivos (`targets_max`, `target_stale`, `targets_empty`) no
+  cambian: el máximo sigue en **16** para la selección explícita y `targets_empty`
+  solo aparece cuando no hay hosts con IPv4 accionables («todos» los cubre).
+- `arp.spoof` y `arp.ban` comparten `command_failed`: un fallo al activar
+  `arp.ban` se reporta con el mismo código, sin códigos nuevos.
+- La exclusividad ARP no genera error: el toggle del borrador retira la otra
+  técnica antes de validar.
+
 ## Reglas de seguridad
 
 - **Uso autorizado**: el módulo no sirve para atacar redes de terceros. El
   README concentra el disclaimer legal; la UI no repite gates de laboratorio.
-- **Confirmación de inicio**: técnicas activas exigen hold de 1,5 s y
-  confirmación de objetivos; el operador es responsable de la autorización.
-- **ARP**: `arp.spoof.skip_restore false` siempre. La parada es ordenada, con
-  `arp.spoof off` antes de apagar `net.probe`/`net.recon`. Si falla, se avisa y
-  se ofrece reintento manual.
+- **Confirmación de inicio**: el ataque se arranca desde la pantalla de ataques
+  con el chevron `>` de la cabecera; la confirmación sostenida pertenecía al
+  wizard deprecado. El operador es responsable de la autorización.
+- **ARP**: `arp.spoof.skip_restore false` siempre. `arp.spoof` usa
+  `set arp.spoof.forwarding true`; `arp.ban` usa
+  `set arp.spoof.forwarding false` + `arp.ban on` y **corta la conectividad**
+  de los objetivos mientras esté activo. Son mutuamente excluyentes. La parada
+  es ordenada, con `arp.spoof off` / `arp.ban off` antes de apagar
+  `net.probe`/`net.recon`. Si falla, se avisa y se ofrece reintento manual.
 - **SIGINT, no `kill -9`**: la app envía `interrupt()` al proceso; systemd usa
   `pkill -INT -x bettercap`. El escalado a SIGKILL solo ocurre como último
   recurso del `ProcessRunner` si el proceso no sale tras el timeout.

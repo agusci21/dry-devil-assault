@@ -10,14 +10,15 @@ import 'package:dry_devil/core/widgets/dd_text.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
 import 'package:dry_devil/modules/bettercap/components/bettercap_panel/cubit/bettercap_cubit.dart';
 import 'package:dry_devil/modules/bettercap/components/bettercap_panel/cubit/bettercap_state.dart';
+import 'package:dry_devil/modules/bettercap/components/bettercap_panel/views/attack_view.dart';
 import 'package:dry_devil/modules/bettercap/components/bettercap_panel/views/hosts_view.dart';
 import 'package:dry_devil/modules/bettercap/entities/bettercap_engine_phase.dart';
 
 /// Componente contenedor del módulo Bettercap.
 ///
-/// Por ahora la UI expone deliberadamente solo la lista de hosts. El motor se
-/// controla desde la cabecera; el resto de vistas del módulo sigue existiendo en
-/// la capa de dominio pero no se enruta desde esta pantalla.
+/// Expone dos pantallas: detección de hosts y selección/ejecución de ataques.
+/// El motor se controla desde la cabecera. El antiguo asistente de plan quedó
+/// deprecado; Sesión, Eventos e Historial siguen en el dominio sin ruta.
 final class BettercapPanel extends StatefulWidget {
   const BettercapPanel({
     super.key,
@@ -45,6 +46,9 @@ final class BettercapPanel extends StatefulWidget {
 class _BettercapPanelState extends State<BettercapPanel> {
   late final BettercapCubit _cubit =
       widget.cubit ?? IoCManager.get<BettercapCubit>();
+
+  /// Alterna entre detección de hosts y selección de ataques.
+  bool _attackVisible = false;
 
   @override
   void initState() {
@@ -77,7 +81,15 @@ class _BettercapPanelState extends State<BettercapPanel> {
             children: [
               _BettercapHeader(
                 state: state,
+                attackVisible: _attackVisible,
+                canOpenAttack: state.effectiveTargetCount > 0,
+                onAttackToggle: () =>
+                    setState(() => _attackVisible = !_attackVisible),
                 onEngineToggle: _toggleEngine,
+                onStartAttack: _startAttack,
+                onStopAttack: _stopAttack,
+                onSelectAllTargets: _cubit.selectAllTargets,
+                onClearTargets: _cubit.deselectAllTargets,
                 onTogglePanel: widget.onTogglePanel,
                 onPowerOff: widget.onPowerOff,
               ),
@@ -85,7 +97,9 @@ class _BettercapPanelState extends State<BettercapPanel> {
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.all(DdSpacing.sm),
-                  child: BettercapHostsView(cubit: _cubit),
+                  child: _attackVisible
+                      ? BettercapAttackView(cubit: _cubit)
+                      : BettercapHostsView(cubit: _cubit),
                 ),
               ),
             ],
@@ -99,6 +113,10 @@ class _BettercapPanelState extends State<BettercapPanel> {
   bool _buildWhen(BettercapState previous, BettercapState current) {
     return (
           previous.enginePhase,
+          previous.planPhase,
+          previous.allTargets,
+          previous.draft.techniques.isNotEmpty,
+          previous.effectiveTargetCount,
           previous.hostsRevision,
           previous.hosts.length,
           previous.hostsLoading,
@@ -108,6 +126,10 @@ class _BettercapPanelState extends State<BettercapPanel> {
         ) !=
         (
           current.enginePhase,
+          current.planPhase,
+          current.allTargets,
+          current.draft.techniques.isNotEmpty,
+          current.effectiveTargetCount,
           current.hostsRevision,
           current.hosts.length,
           current.hostsLoading,
@@ -126,19 +148,43 @@ class _BettercapPanelState extends State<BettercapPanel> {
       unawaited(_cubit.startEngine());
     }
   }
+
+  /// Inicia el ataque actual desde el chevron `>` de la cabecera.
+  void _startAttack() {
+    unawaited(_cubit.startPlan());
+  }
+
+  /// Detiene el ataque en curso desde la cabecera.
+  void _stopAttack() {
+    unawaited(_cubit.stopPlan());
+  }
 }
 
 /// Cabecera compacta: título, contador de hosts y control del motor.
 class _BettercapHeader extends StatelessWidget {
   const _BettercapHeader({
     required this.state,
+    required this.attackVisible,
+    required this.canOpenAttack,
+    required this.onAttackToggle,
     required this.onEngineToggle,
+    required this.onStartAttack,
+    required this.onStopAttack,
+    required this.onSelectAllTargets,
+    required this.onClearTargets,
     this.onTogglePanel,
     this.onPowerOff,
   });
 
   final BettercapState state;
+  final bool attackVisible;
+  final bool canOpenAttack;
+  final VoidCallback onAttackToggle;
   final VoidCallback onEngineToggle;
+  final VoidCallback onStartAttack;
+  final VoidCallback onStopAttack;
+  final VoidCallback onSelectAllTargets;
+  final VoidCallback onClearTargets;
   final VoidCallback? onTogglePanel;
   final VoidCallback? onPowerOff;
 
@@ -149,6 +195,12 @@ class _BettercapHeader extends StatelessWidget {
         state.busy ||
         state.enginePhase == BettercapEnginePhase.starting ||
         state.enginePhase == BettercapEnginePhase.stopping;
+    final planActive =
+        state.planPhase == BettercapPlanPhase.starting ||
+        state.planPhase == BettercapPlanPhase.running ||
+        state.planPhase == BettercapPlanPhase.stopping;
+    final canStartAttack =
+        state.draft.techniques.isNotEmpty && !state.busy && !planActive;
 
     return SizedBox(
       height: 56,
@@ -167,12 +219,20 @@ class _BettercapHeader extends StatelessWidget {
             ),
             const SizedBox(width: DdSpacing.xs),
           ],
+          Semantics(
+            button: true,
+            label: attackVisible ? 'Volver a hosts' : 'Pantalla anterior',
+            child: DdIconButton(
+              key: const ValueKey<String>('bettercap-header-prev'),
+              icon: Icons.chevron_left,
+              size: 40,
+              onPressed: attackVisible ? onAttackToggle : null,
+            ),
+          ),
+          const SizedBox(width: DdSpacing.xs),
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.only(
-                left: DdSpacing.sm,
-                right: DdSpacing.xs,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: DdSpacing.xs),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -185,7 +245,10 @@ class _BettercapHeader extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                   DdText(
-                    'Hosts (${state.hosts.length}) · ${state.enginePhase.label}',
+                    attackVisible
+                        ? 'Ataques · ${state.planPhase.label}'
+                        : 'Hosts (${state.hosts.length}) · '
+                              '${state.enginePhase.label}',
                     key: const ValueKey<String>('bettercap-header-status'),
                     variant: DdTextVariant.caption,
                     color: AppColors.textSecondary,
@@ -196,6 +259,67 @@ class _BettercapHeader extends StatelessWidget {
               ),
             ),
           ),
+          const SizedBox(width: DdSpacing.xs),
+          Semantics(
+            button: true,
+            label: attackVisible
+                ? (planActive ? 'Ataque en curso' : 'Iniciar ataque')
+                : 'Elegir ataque',
+            child: DdIconButton(
+              key: const ValueKey<String>('bettercap-header-next'),
+              icon: Icons.chevron_right,
+              size: 40,
+              onPressed: attackVisible
+                  ? (canStartAttack ? onStartAttack : null)
+                  : (canOpenAttack ? onAttackToggle : null),
+            ),
+          ),
+          const SizedBox(width: DdSpacing.xs),
+          if (attackVisible && planActive) ...[
+            Semantics(
+              button: true,
+              label: 'Detener ataque',
+              child: DdIconButton(
+                key: const ValueKey<String>('bettercap-stop-attack'),
+                icon: Icons.stop_circle_outlined,
+                size: 40,
+                danger: true,
+                onPressed: state.busy ? null : onStopAttack,
+              ),
+            ),
+            const SizedBox(width: DdSpacing.xs),
+          ],
+          if (!attackVisible) ...[
+            Semantics(
+              button: true,
+              label: 'Seleccionar todos los objetivos',
+              child: DdIconButton(
+                key: const ValueKey<String>('bettercap-select-all-targets'),
+                icon: Icons.select_all,
+                size: 40,
+                onPressed: state.hosts.isNotEmpty && !state.selectsAllTargets
+                    ? onSelectAllTargets
+                    : null,
+              ),
+            ),
+            const SizedBox(width: DdSpacing.xs),
+            Semantics(
+              button: true,
+              label: 'Quitar todos los objetivos',
+              child: DdIconButton(
+                key: const ValueKey<String>('bettercap-clear-targets'),
+                icon: Icons.delete_outline,
+                size: 40,
+                danger: true,
+                onPressed:
+                    state.hosts.isNotEmpty &&
+                        (state.selectsAllTargets || state.targetMacs.isNotEmpty)
+                    ? onClearTargets
+                    : null,
+              ),
+            ),
+            const SizedBox(width: DdSpacing.xs),
+          ],
           Semantics(
             button: true,
             label: engineActive ? 'Detener motor' : 'Iniciar motor',

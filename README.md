@@ -44,10 +44,12 @@ Base de arquitectura lista para que un LLM genere las features. Hoy implementa:
   captura con hashes; muestra la captura y la ruta del `.22000` para la futura
   ejecución de `hashcat -m 22000`.
 - **Bettercap**: motor real como proceso hijo con API REST/WebSocket en
-  loopback; cuatro vistas (**Sesión**, **Hosts**, **Eventos (crudo)** y **Plan**)
-  más un asistente de 5 pasos, descubrimiento y selección de objetivos, buffer
-  acotado de eventos, historial local y exportación JSONL opcional. Requiere
-  `bettercap` >= 2.30 y root. Ver
+  loopback; pantalla de **detección de hosts** con descubrimiento y selección de
+  objetivos (sin selección = todos los IPv4) y una pantalla de **selección de
+  ataques** (ARP spoof/ban, sniffing, DNS spoof y proxies) con inicio y parada.
+  El asistente de plan anterior queda deprecado. Incluye buffer acotado de
+  eventos, historial local y exportación JSONL opcional. Requiere `bettercap`
+  >= 2.30 y root. Ver
   [`docs/features/bettercap/flow.md`](docs/features/bettercap/flow.md).
 - **Shell**: panel superpuesto desplegable con las features potenciales
   (Escaneo de redes · Vulnerabilidades · Captura de handshakes · Ajustes).

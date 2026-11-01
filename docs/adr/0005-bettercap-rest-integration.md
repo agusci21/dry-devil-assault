@@ -48,8 +48,9 @@ Detalles normativos:
   ventana de 200). Un WS caído no detiene el plan: los comandos de parada siguen
   por HTTP.
 - **Ejecución**: `BettercapPlanRunner` es el único camino que construye y envía
-  comandos. Aplica setup idempotente (`net.recon`, `net.probe`), rollback en
-  orden inverso y `arp.spoof.skip_restore false`.
+  comandos. Aplica `set targets` (variable de caplet), setup idempotente
+  (`net.recon`, `net.probe`), rollback en orden inverso y
+  `arp.spoof.skip_restore false`. `arp.spoof` y `arp.ban` son excluyentes.
 - **Auto-parada**: un `Timer` del repositorio/runner, no de la UI, ejecuta
   `stopPlan(timeout)` aunque la vista no esté montada.
 - **Parada**: `interrupt()` (SIGINT) para que Bettercap restaure ARP. La app no

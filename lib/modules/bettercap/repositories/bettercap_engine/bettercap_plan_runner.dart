@@ -90,7 +90,9 @@ final class BettercapPlanRunner implements IBettercapPlanRunner {
           CouldNotExecute(code, details: '${group.name}: $error'),
         );
       }
-      attempted.add(BettercapModuleState(name: group.name, running: true));
+      if (group.tracked) {
+        attempted.add(BettercapModuleState(name: group.name, running: true));
+      }
     }
 
     final execution = BettercapExecution(
@@ -178,7 +180,10 @@ final class BettercapPlanRunner implements IBettercapPlanRunner {
   }
 
   List<_ModuleCommands> _buildGroups(BettercapPlan plan) {
+    final targets = BettercapCommandBuilder.buildTargets(plan);
     return [
+      if (targets.isNotEmpty)
+        _ModuleCommands('targets', targets, tracked: false),
       const _ModuleCommands('net.recon', ['net.recon on']),
       const _ModuleCommands('net.probe', ['net.probe on']),
       for (final technique in plan.orderedTechniques)
@@ -321,8 +326,14 @@ final class BettercapPlanRunner implements IBettercapPlanRunner {
 
 /// Comandos de un módulo, en el orden exacto en que se envían.
 final class _ModuleCommands {
-  const _ModuleCommands(this.name, this.commands);
+  const _ModuleCommands(this.name, this.commands, {this.tracked = true});
 
   final String name;
   final List<String> commands;
+
+  /// Si el grupo cuenta como módulo intentado en la ejecución.
+  ///
+  /// `set targets` se envía antes del setup pero no es un módulo: no debe
+  /// aparecer en `attempted` ni en los chips de módulos.
+  final bool tracked;
 }

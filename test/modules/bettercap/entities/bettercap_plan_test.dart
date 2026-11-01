@@ -177,5 +177,38 @@ void main() {
       expect(removed.techniques, isEmpty);
       expect(removed.isSelected(BettercapTechnique.arpSpoof), isFalse);
     });
+
+    test('arpBan y arpSpoof son mutuamente excluyentes', () {
+      final spoof = testDraft(techniques: const {BettercapTechnique.arpSpoof});
+
+      final banned = spoof.toggleTechnique(BettercapTechnique.arpBan);
+      expect(banned.isSelected(BettercapTechnique.arpBan), isTrue);
+      expect(banned.isSelected(BettercapTechnique.arpSpoof), isFalse);
+
+      final back = banned.toggleTechnique(BettercapTechnique.arpSpoof);
+      expect(back.isSelected(BettercapTechnique.arpSpoof), isTrue);
+      expect(back.isSelected(BettercapTechnique.arpBan), isFalse);
+
+      final disabled = banned.toggleTechnique(BettercapTechnique.arpBan);
+      expect(disabled.isSelected(BettercapTechnique.arpBan), isFalse);
+      expect(disabled.isSelected(BettercapTechnique.arpSpoof), isFalse);
+    });
+
+    test('toggleTechnique conserva las demás técnicas', () {
+      final draft = testDraft(
+        techniques: const {
+          BettercapTechnique.arpSpoof,
+          BettercapTechnique.netSniff,
+          BettercapTechnique.httpProxy,
+        },
+      );
+
+      final toggled = draft.toggleTechnique(BettercapTechnique.arpBan);
+      expect(BettercapTechnique.ordered(toggled.techniques), [
+        BettercapTechnique.arpBan,
+        BettercapTechnique.netSniff,
+        BettercapTechnique.httpProxy,
+      ]);
+    });
   });
 }

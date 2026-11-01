@@ -9,6 +9,11 @@ enum BettercapTechnique {
     'ARP spoof',
     'Envenena ARP para situarse entre los objetivos y su gateway.',
   ),
+  arpBan(
+    'arp.ban',
+    'ARP ban',
+    'Corta la conectividad de los objetivos: quedan aislados de su gateway.',
+  ),
   netSniff(
     'net.sniff',
     'Sniff',
@@ -43,6 +48,14 @@ enum BettercapTechnique {
 
   /// Nombre estable usado en JSON/Hive (`arpSpoof`).
   String get wireName => name;
+
+  /// Indica que la técnica interfiere con la conectividad de los objetivos.
+  bool get isDangerous =>
+      this == BettercapTechnique.arpSpoof || this == BettercapTechnique.arpBan;
+
+  /// Indica que la técnica necesita un gateway para operar.
+  bool get requiresGateway =>
+      this == BettercapTechnique.arpSpoof || this == BettercapTechnique.arpBan;
 
   /// Busca una técnica por [id] de módulo o por nombre de enum.
   ///

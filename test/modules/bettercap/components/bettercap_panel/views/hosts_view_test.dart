@@ -152,7 +152,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('tocar una fila selecciona y vuelve a tocar la deselecciona', (
+    testWidgets('tocar una fila excluye y volver a tocarla la incluye', (
       tester,
     ) async {
       setLcdViewport(tester);
@@ -164,45 +164,22 @@ void main() {
       );
       await tester.pump();
 
-      expect(find.text('0 de 16 seleccionados'), findsOneWidget);
+      expect(harness.cubit.state.allTargets, isTrue);
+      expect(find.byIcon(Icons.check_box), findsNWidgets(2));
 
       await tester.tap(find.byKey(_rowKey(0)));
       await tester.pump();
 
-      expect(harness.cubit.state.targetMacs, contains(_mac(0)));
+      expect(harness.cubit.state.allTargets, isFalse);
+      expect(harness.cubit.state.targetMacs, {_mac(1)});
       expect(harness.cubit.state.targetCount, 1);
-      expect(find.text('1 de 16 seleccionados'), findsOneWidget);
       expect(find.byIcon(Icons.check_box), findsOneWidget);
+      expect(find.byIcon(Icons.check_box_outline_blank), findsOneWidget);
 
       await tester.tap(find.byKey(_rowKey(0)));
       await tester.pump();
 
-      expect(harness.cubit.state.targetMacs, isEmpty);
-      expect(find.text('0 de 16 seleccionados'), findsOneWidget);
-      expect(find.byIcon(Icons.check_box), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('permite seleccionar varios hosts y refleja el contador', (
-      tester,
-    ) async {
-      setLcdViewport(tester);
-      final harness = _harness();
-      await harness.startWithHosts(_hosts(2));
-
-      await tester.pumpWidget(
-        wrapView(BettercapHostsView(cubit: harness.cubit)),
-      );
-      await tester.pump();
-
-      await tester.tap(find.byKey(_rowKey(0)));
-      await tester.pump();
-      await tester.tap(find.byKey(_rowKey(1)));
-      await tester.pump();
-
-      expect(harness.cubit.state.targetCount, 2);
-      expect(harness.cubit.state.targetMacs, containsAll([_mac(0), _mac(1)]));
-      expect(find.text('2 de 16 seleccionados'), findsOneWidget);
+      expect(harness.cubit.state.targetMacs, {_mac(0), _mac(1)});
       expect(find.byIcon(Icons.check_box), findsNWidgets(2));
       expect(tester.takeException(), isNull);
     });
@@ -226,7 +203,8 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.byIcon(Icons.check_box_outline_blank), findsOneWidget);
+      expect(find.byIcon(Icons.check_box), findsOneWidget);
+      expect(find.byIcon(Icons.check_box_outline_blank), findsNothing);
 
       await tester.tap(
         find.byKey(
@@ -235,31 +213,33 @@ void main() {
       );
       await tester.pump();
 
-      expect(harness.cubit.state.targetMacs, isEmpty);
-      expect(find.text('0 de 16 seleccionados'), findsOneWidget);
+      expect(harness.cubit.state.allTargets, isTrue);
+      expect(harness.cubit.state.effectiveTargetCount, 1);
+      expect(find.byIcon(Icons.check_box), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
     testWidgets('la selección sobrevive a un refresco forzado', (tester) async {
       setLcdViewport(tester);
       final harness = _harness();
-      await harness.startWithHosts(_hosts(1));
+      await harness.startWithHosts(_hosts(2));
+      harness.cubit.deselectAllTargets();
+      harness.cubit.toggleTarget(_mac(0));
 
       await tester.pumpWidget(
         wrapView(BettercapHostsView(cubit: harness.cubit)),
       );
       await tester.pump();
 
-      await tester.tap(find.byKey(_rowKey(0)));
-      await tester.pump();
-      expect(harness.cubit.state.targetCount, 1);
+      expect(harness.cubit.state.targetMacs, contains(_mac(0)));
+      expect(find.byIcon(Icons.check_box), findsOneWidget);
 
-      harness.engine.refreshOutput = RefreshBettercapHostsSuccess(_hosts(2));
+      harness.engine.refreshOutput = RefreshBettercapHostsSuccess(_hosts(3));
       await harness.cubit.refreshHosts(force: true);
       await tester.pump();
 
       expect(harness.cubit.state.targetMacs, contains(_mac(0)));
-      expect(find.text('1 de 16 seleccionados'), findsOneWidget);
+      expect(find.byIcon(Icons.check_box), findsOneWidget);
       expect(find.byKey(_rowKey(1)), findsOneWidget);
       expect(tester.takeException(), isNull);
     });

@@ -13,7 +13,27 @@ void main() {
       expect(BettercapTechnique.arpSpoof.id, 'arp.spoof');
       expect(BettercapTechnique.arpSpoof.label, 'ARP spoof');
       expect(BettercapTechnique.arpSpoof.description, isNotEmpty);
-      expect(BettercapTechnique.values, hasLength(5));
+      expect(BettercapTechnique.arpBan.id, 'arp.ban');
+      expect(BettercapTechnique.arpBan.label, 'ARP ban');
+      expect(BettercapTechnique.arpBan.description, contains('Corta'));
+      expect(BettercapTechnique.arpBan.wireName, 'arpBan');
+      expect(BettercapTechnique.values, hasLength(6));
+    });
+
+    test('isDangerous y requiresGateway solo para las técnicas ARP', () {
+      expect(BettercapTechnique.arpSpoof.isDangerous, isTrue);
+      expect(BettercapTechnique.arpBan.isDangerous, isTrue);
+      expect(BettercapTechnique.arpSpoof.requiresGateway, isTrue);
+      expect(BettercapTechnique.arpBan.requiresGateway, isTrue);
+      for (final technique in [
+        BettercapTechnique.netSniff,
+        BettercapTechnique.dnsSpoof,
+        BettercapTechnique.httpProxy,
+        BettercapTechnique.httpsProxy,
+      ]) {
+        expect(technique.isDangerous, isFalse);
+        expect(technique.requiresGateway, isFalse);
+      }
     });
 
     test('parsea por id de módulo o nombre de enum', () {
@@ -21,6 +41,8 @@ void main() {
         BettercapTechnique.fromId('arp.spoof'),
         BettercapTechnique.arpSpoof,
       );
+      expect(BettercapTechnique.fromId('arp.ban'), BettercapTechnique.arpBan);
+      expect(BettercapTechnique.fromId('ARP.BAN'), BettercapTechnique.arpBan);
       expect(
         BettercapTechnique.fromId(' DNSSPOOF '),
         BettercapTechnique.dnsSpoof,
@@ -38,23 +60,27 @@ void main() {
       final parsed = BettercapTechnique.parseAll([
         'dns.spoof',
         'arpSpoof',
+        'arp.ban',
         'desconocida',
         null,
         42,
       ]);
       expect(parsed, {
         BettercapTechnique.arpSpoof,
+        BettercapTechnique.arpBan,
         BettercapTechnique.dnsSpoof,
       });
       expect(BettercapTechnique.parseAll(null), isEmpty);
       expect(
         BettercapTechnique.ordered({
           BettercapTechnique.httpsProxy,
+          BettercapTechnique.arpBan,
           BettercapTechnique.arpSpoof,
           BettercapTechnique.netSniff,
         }),
         [
           BettercapTechnique.arpSpoof,
+          BettercapTechnique.arpBan,
           BettercapTechnique.netSniff,
           BettercapTechnique.httpsProxy,
         ],
@@ -62,9 +88,10 @@ void main() {
       expect(
         BettercapTechnique.idsOf({
           BettercapTechnique.dnsSpoof,
+          BettercapTechnique.arpBan,
           BettercapTechnique.arpSpoof,
         }),
-        ['arp.spoof', 'dns.spoof'],
+        ['arp.spoof', 'arp.ban', 'dns.spoof'],
       );
     });
   });

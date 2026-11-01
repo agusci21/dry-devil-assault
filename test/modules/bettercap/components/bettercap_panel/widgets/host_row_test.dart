@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:dry_devil/application/theme/app_theme.dart';
 import 'package:dry_devil/modules/bettercap/components/bettercap_panel/widgets/host_row.dart';
 import 'package:dry_devil/modules/bettercap/entities/bettercap_host.dart';
 
@@ -168,6 +169,27 @@ void main() {
 
       final size = tester.getSize(find.byKey(_rowKey('aa:bb:cc:dd:ee:0a')));
       expect(size.height, greaterThanOrEqualTo(48));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('separa el indicador 16 px del borde derecho de la fila', (
+      tester,
+    ) async {
+      setLcdViewport(tester);
+      const host = BettercapHost(mac: 'aa:bb:cc:dd:ee:0c', ipv4: '10.0.0.12');
+
+      await tester.pumpWidget(wrapView(HostRow(host: host, onTap: () {})));
+      await tester.pump();
+
+      final row = tester.getRect(find.byKey(_rowKey('aa:bb:cc:dd:ee:0c')));
+      final icon = tester.getRect(find.byIcon(Icons.check_box_outline_blank));
+
+      // 4 px del padding del contenedor + 16 px del nuevo padding del icono.
+      expect(
+        row.right - icon.right,
+        closeTo(DdSpacing.md + DdSpacing.xs, 0.01),
+      );
+      expect(row.height, greaterThanOrEqualTo(48));
       expect(tester.takeException(), isNull);
     });
 
