@@ -13,8 +13,9 @@ sniffing, DNS spoofing y proxies HTTP/HTTPS.
 > autorización escrita. Ver el disclaimer del [`README`](../../../README.md).
 
 El inicio del ataque se confirma con el chevron `>` de la cabecera en la
-pantalla de ataques. Todo plan tiene auto-parada (1–30 min) y botón **Detener
-ataque**.
+pantalla de ataques. Por defecto el plan **no tiene corte automático**: dura
+hasta que el operador pulse **Detener ataque**. Una duración explícita mayor que
+cero sigue programando una auto-parada.
 La app **no arranca el motor al abrir el módulo ni al iniciar la aplicación**.
 
 - Requiere `bettercap` >= 2.30.0 en `PATH`, root y al menos una interfaz con
@@ -197,9 +198,10 @@ guarda con **Guardar** y se aplica al volver al módulo, sin reiniciar): ver
    estado ni la parada dentro del cuerpo de la vista.
 6. El chevron `<` de la cabecera (`bettercap-header-prev`) vuelve a la
    detección; la selección de objetivos se conserva.
-7. El repositorio del motor impone la **auto-parada** con un `Timer` propio. Al
-   vencer ejecuta `stopPlan(timeout)` aunque la vista no esté montada y emite
-   `planAutoStopped`. La UI solo refleja el aviso.
+7. Si el plan define una duración mayor que cero, el repositorio del motor
+   impone la **auto-parada** con un `Timer` propio. Al vencer ejecuta
+   `stopPlan(timeout)` aunque la vista no esté montada y emite
+   `planAutoStopped`. Con duración `0` no se programa ningún temporizador.
 8. **Detener ataque** apaga los módulos intentados en orden inverso, restaura
    ARP y deja el motor listo. La parada del motor se hace únicamente desde la
    cabecera de Bettercap; el shell no tiene un botón global de parada.
@@ -307,7 +309,7 @@ Notas de la cadena:
 - `IBettercapEngineRepository` es singleton y el único punto que conoce el
   proceso, el cliente HTTP, el canal WS y los módulos realmente intentados.
 - `BettercapPlanRunner` ejecuta el plan, mantiene los contadores, abre/cierra el
-  exportador y arranca el temporizador de auto-parada.
+  exportador y sólo arranca el temporizador de auto-parada si hay duración.
 - `IBettercapRunRecorder` desacopla el motor del historial: la ejecución se
   guarda aunque la UI ya no esté viva.
 - `IBettercapNmapAssistService` es opcional y solo lo usa el cubit cuando el
@@ -389,7 +391,7 @@ stateDiagram-v2
   starting --> running: módulos arriba
   starting --> failed: comando rechazado / rollback
   running --> stopping: Detener ataque
-  running --> finished: timeout (auto-parada)
+  running --> finished: timeout (sólo con duración > 0)
   running --> failed: motor perdido
   stopping --> finished: módulos off + ARP restaurado
   stopping --> failed: fallo de parada / restauración
@@ -432,7 +434,7 @@ La UI nunca muestra excepciones ni stderr: usa
 | `gateway_unavailable` / `gateway_missing` | `InvalidOperation` | `La interfaz no tiene gateway; ARP no está disponible` | `DdAlert` en Ataques (aplica a `arp.spoof` y `arp.ban`) |
 | `proxy_port_busy` / `port_busy` | `CouldNotExecute` | `Puerto ocupado; elige otro` | `DdAlert` en Ataques |
 | `proxy_same_port` | `InvalidOperation` | `Los proxies no pueden usar el mismo puerto` | `DdAlert` en Ataques |
-| `plan_duration_invalid` | `InvalidOperation` | `Duración entre 1 y 30 minutos` | Bloquea el chevron `>` |
+| `plan_duration_invalid` | `InvalidOperation` | `La duración no puede ser negativa` | Bloquea el chevron `>` |
 | `dns_domain_invalid` / `dns_domains_empty` | `InvalidOperation` | `Dominio no permitido` / `Selecciona al menos un dominio` | `DdAlert` en Ataques |
 | `dns_address_unavailable` | `InvalidOperation` | `Elige una dirección válida para DNS` | `DdAlert` en Ataques |
 | `invalid_interface` | `NotFound` | `Elige una interfaz válida con IPv4` | `DdAlert` |
@@ -483,3 +485,42 @@ La UI nunca muestra excepciones ni stderr: usa
 - Decisión de integración: [`ADR 0005`](../../adr/0005-bettercap-rest-integration.md).
 - Despliegue y recuperación: [`docs/deployment.md`](../../deployment.md).
 - Logs y exportación: [`docs/logging.md`](../../logging.md).
+
+## Pantallas de ataque en curso y eventos
+
+- La cabecera de Bettercap mantiene la navegación previa Hosts ⇄ Ataque y suma
+  un **speed dial** con Hosts, En curso, Eventos y Apagar. Ataque no aparece en
+  el dial porque sólo se abre cuando hay objetivos seleccionados.
+- **En curso** es una pantalla separada de la creación: muestra fase, tiempo
+  transcurrido/restante, duración, interfaz, técnicas, objetivos, módulos,
+  eventos e inicio de la ejecución.
+- Los objetivos se pueden tocar desde En curso; **Aplicar cambios** y
+  **Detener** viven en la cabecera (icono guardar y stop). Aplicar detiene y
+  reinicia el plan con la nueva lista porque Bettercap no reconfigura los
+  módulos en caliente. El tiempo vuelve a cero.
+- **Eventos** agrupa por tag en paneles expandibles ordenados por cantidad; cada
+  grupo muestra hasta 8 líneas recientes y no sustituye a la vista cruda.
+- La pantalla de creación no cambia su comportamiento: al arrancar el plan se
+  navega automáticamente a En curso; también se puede abrir desde el speed dial.
+
+## Duración de los ataques
+
+- `durationMinutes = 0` significa **sin límite**: el plan sigue hasta que el
+  operador lo detiene desde la cabecera. Es el valor por defecto.
+- El validador sólo rechaza duraciones negativas; ya no existe un tope máximo.
+- Los borradores v1 se migran a duración `0` (sin corte automático).
+
+## Cobertura del tráfico capturado
+
+Algunos paquetes se ven y otros no por limitaciones reales de la técnica:
+
+- `arp.spoof` sólo afecta IPv4. El tráfico IPv6 de los mismos equipos no pasa
+  por la Pi salvo que se seleccione otra técnica.
+- Con `arp.spoof.internal = false` (default) sólo se intercepta el tráfico
+  objetivo ⇄ gateway; el tráfico entre dos clientes de la LAN no se ve.
+- En Wi-Fi en modo gestionado la Pi no ve tramas de otros clientes que no pasan
+  por ella; broadcast/multicast y el tráfico del propio equipo sí pueden verse.
+- `net.sniff.local = false` excluye el tráfico originado por la Pi y el filtro
+  BPF elegido oculta los protocolos que no coinciden.
+- El reenvío ARP sobre Wi-Fi puede perder tramas puntuales; es inherente al
+  ataque, no un fallo del panel.

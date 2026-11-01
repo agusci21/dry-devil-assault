@@ -43,3 +43,22 @@ Si hay ambigüedad en el alcance, el contrato de datos, los permisos o el modelo
 de persistencia, **consulta al usuario** antes de implementar.
 
 Devuelve: `feature`, `diagramas`, `archivos`, `tests`, `riesgos` y `next_action`.
+
+## Iteración rápida antes de los tests (ahorro de tokens)
+
+Mientras el usuario no haya aceptado la feature, el objetivo es **iterar rápido
+y barato**, no cerrar el gate:
+
+1. Hacé cambios quirúrgicos y reutilizá rutas, firmas y patrones ya explorados;
+   no vuelvas a leer el repo completo en cada iteración.
+2. Verificá sólo con `flutter analyze lib` (o el archivo tocado) y prueba manual.
+   **No escribas ni corras la suite completa** en cada vuelta.
+3. Si el usuario revierte o pide otra pantalla, no rehagas lo aceptado: agregá
+   pantallas/entradas nuevas y limitá el cambio a la navegación o conexión.
+4. Guardá los tests, la cobertura 100 % y el resto del alcance para cuando el
+   usuario apruebe la feature.
+5. Con la feature congelada, recién ahí ejecutá `./scripts/check_full.sh` y
+   delegá los fallos a `test-fixer`.
+
+Esto evita quemar contexto/tokens en tests de un diseño que todavía puede
+cambiar.

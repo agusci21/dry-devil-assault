@@ -529,7 +529,8 @@ final class BettercapCubit extends Cubit<BettercapState> {
 
     final unnamedIps = <String>[
       for (final host in state.hosts)
-        if (_hasText(host.ipv4) && !_hasText(host.hostname)) host.ipv4!.trim(),
+        if (host.actionableIpv4 != null && !_hasText(host.hostname))
+          host.actionableIpv4!,
     ];
 
     _lastNmapAssistAt = now;
@@ -688,8 +689,7 @@ final class BettercapCubit extends Cubit<BettercapState> {
     if (host == null) return;
 
     if (_allTargets) {
-      final ipv4 = host.ipv4?.trim();
-      if (ipv4 == null || ipv4.isEmpty) return;
+      if (host.actionableIpv4 == null) return;
       _allTargets = false;
       _targetsBuffer = {
         for (final candidate in state.allTargetHosts)
@@ -717,8 +717,7 @@ final class BettercapCubit extends Cubit<BettercapState> {
       return;
     }
 
-    final ipv4 = host.ipv4?.trim();
-    if (ipv4 == null || ipv4.isEmpty) return;
+    if (host.actionableIpv4 == null) return;
 
     if (_targetsBuffer.length >= BettercapConstants.maxTargets) {
       _reject(const InvalidOperation('targets_max'));
@@ -981,6 +980,27 @@ final class BettercapCubit extends Cubit<BettercapState> {
           ),
         );
     }
+  }
+
+  /// Reinicia el plan cuando cambian los objetivos efectivos en pleno ataque.
+  ///
+  /// Bettercap no permite reconfigurar los objetivos en caliente: se detiene el
+  /// plan (restaurando ARP) y se arranca de nuevo con la selección actual, de
+  /// modo que el contador de tiempo vuelve a cero. Sin cambios es un no-op.
+  Future<void> applyTargetChanges() async {
+    if (state.busy || !state.isAttackActive) return;
+    final plan = state.plan;
+    if (plan == null) return;
+
+    final planned = {for (final target in plan.targets) target.mac};
+    final current = state.effectiveTargetMacs;
+    if (planned.length == current.length && planned.containsAll(current)) {
+      return;
+    }
+
+    await stopPlan();
+    if (isClosed || state.error != null) return;
+    await startPlan();
   }
 
   /// Recarga las últimas ejecuciones persistidas.
@@ -1325,9 +1345,12 @@ final class BettercapCubit extends Cubit<BettercapState> {
     BettercapHost native,
     BettercapHost suggestion,
   ) {
+    final suggestionIpv4 = BettercapHost.isValidIpv4(suggestion.ipv4)
+        ? suggestion.ipv4
+        : null;
     return BettercapHost(
       mac: native.mac,
-      ipv4: _hasText(native.ipv4) ? native.ipv4 : suggestion.ipv4,
+      ipv4: native.actionableIpv4 ?? suggestionIpv4,
       ipv6: native.ipv6,
       hostname: _hasText(native.hostname)
           ? native.hostname

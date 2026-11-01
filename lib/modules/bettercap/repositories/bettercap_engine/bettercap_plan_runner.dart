@@ -248,6 +248,8 @@ final class BettercapPlanRunner implements IBettercapPlanRunner {
 
   void _startAutoStop(BettercapPlan plan) {
     _autoStopTimer?.cancel();
+    // `0` significa sin límite: el ataque dura hasta que el operador lo pare.
+    if (plan.durationMinutes <= 0) return;
     _autoStopTimer = _timerFactory(Duration(minutes: plan.durationMinutes), () {
       unawaited(_triggerAutoStop());
     });

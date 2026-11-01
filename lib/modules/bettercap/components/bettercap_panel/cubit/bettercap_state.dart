@@ -162,6 +162,23 @@ final class BettercapState extends Equatable {
             enginePhase == BettercapEnginePhase.degraded);
   }
 
+  /// Hay un plan arrancando, corriendo o deteniéndose.
+  bool get isAttackActive =>
+      planPhase == BettercapPlanPhase.starting ||
+      planPhase == BettercapPlanPhase.running ||
+      planPhase == BettercapPlanPhase.stopping;
+
+  /// Los objetivos seleccionados difieren de los congelados en el plan.
+  ///
+  /// Se usa para habilitar «Aplicar cambios» sólo cuando hay algo que aplicar.
+  bool get targetsChangedFromPlan {
+    final currentPlan = plan;
+    if (currentPlan == null) return false;
+    final planned = {for (final target in currentPlan.targets) target.mac};
+    final current = effectiveTargetMacs;
+    return planned.length != current.length || !planned.containsAll(current);
+  }
+
   /// Hosts marcados como objetivo, en el orden de la lista.
   List<BettercapHost> get targetHosts => [
     for (final host in hosts)
@@ -173,12 +190,13 @@ final class BettercapState extends Equatable {
 
   /// Hosts accionables cuando el plan apunta a «todos».
   ///
-  /// Solo incluye hosts con IPv4 no vacía, en el orden de [BettercapHost.sorted];
-  /// los hosts sin IPv4 viven al final de la lista y no son accionables.
+  /// Solo incluye hosts con IPv4 válida, en el orden de [BettercapHost.sorted];
+  /// los hosts sin IPv4 (o con una dirección IPv6 en ese campo) no son
+  /// accionables.
   List<BettercapHost> get allTargetHosts {
     return BettercapHost.sorted([
       for (final host in hosts)
-        if (host.ipv4?.trim().isNotEmpty ?? false) host,
+        if (host.actionableIpv4 != null) host,
     ]);
   }
 
@@ -226,12 +244,18 @@ final class BettercapState extends Equatable {
     return end > filteredLength ? filteredLength : end;
   }
 
+  /// El plan activo (o el borrador) tiene un corte automático definido.
+  bool get planHasTimeLimit =>
+      (plan?.durationMinutes ?? draft.durationMinutes) > 0;
+
   /// Duración total del plan activo (o del borrador) en segundos.
-  int get planTotalSeconds =>
-      (plan?.durationMinutes ?? draft.durationMinutes) * 60;
+  int get planTotalSeconds => planHasTimeLimit
+      ? (plan?.durationMinutes ?? draft.durationMinutes) * 60
+      : 0;
 
   /// Segundos restantes del plan, sin bajar de cero.
   int get remainingSeconds {
+    if (!planHasTimeLimit) return 0;
     final remaining = planTotalSeconds - elapsedSeconds;
     return remaining < 0 ? 0 : remaining;
   }
@@ -247,10 +271,13 @@ final class BettercapState extends Equatable {
         planPhase == BettercapPlanPhase.running ||
         planPhase == BettercapPlanPhase.stopping;
     if (active) {
+      if (!planHasTimeLimit) return _formatClock(elapsedSeconds);
       return '${_formatClock(elapsedSeconds)}/'
           '${_formatClock(remainingSeconds)}';
     }
-    if (plan != null) return _formatClock(planTotalSeconds);
+    if (plan != null) {
+      return planHasTimeLimit ? _formatClock(planTotalSeconds) : 'Sin límite';
+    }
     return null;
   }
 
@@ -258,7 +285,10 @@ final class BettercapState extends Equatable {
   String get planLabel {
     final currentPlan = plan;
     if (currentPlan == null) return 'Plan: ${planPhase.label}';
-    return 'Plan: ${planPhase.label} · ${currentPlan.durationMinutes} min';
+    final limit = currentPlan.durationMinutes > 0
+        ? '${currentPlan.durationMinutes} min'
+        : 'sin límite';
+    return 'Plan: ${planPhase.label} · $limit';
   }
 
   BettercapState copyWith({

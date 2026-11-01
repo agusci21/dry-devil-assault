@@ -11,7 +11,10 @@ import 'bettercap_technique.dart';
 /// exportación. Nunca incluye objetivos ni credenciales. Cualquier valor corrupto o fuera de rango vuelve al default.
 abstract final class BettercapDraftCodec {
   /// Versión del documento persistido.
-  static const int schemaVersion = 1;
+  ///
+  /// v2 elimina el corte automático por duración: los borradores v1 se migran
+  /// con duración `0` (sin límite).
+  static const int schemaVersion = 2;
 
   /// Clave del documento dentro de la caja.
   static const String settingsKey = 'config';
@@ -67,7 +70,10 @@ abstract final class BettercapDraftCodec {
     if (map == null) return null;
 
     final version = _int(map['schema_version']);
-    if (version != null && version != schemaVersion) return null;
+    // Un documento de una versión futura no se interpreta; los v1 se migran
+    // conservando técnicas y parámetros, pero sin duración máxima.
+    if (version != null && version > schemaVersion) return null;
+    final legacyDuration = version == null || version < schemaVersion;
 
     final arp = _map(map['arp']);
     final sniff = _map(map['sniff']);
@@ -80,12 +86,9 @@ abstract final class BettercapDraftCodec {
 
     return BettercapPlanDraft(
       interfaceName: interfaceName,
-      durationMinutes: _inRange(
-        duration,
-        BettercapConstants.minPlanMinutes,
-        BettercapConstants.maxPlanMinutes,
-        BettercapConstants.defaultPlanMinutes,
-      ),
+      durationMinutes: legacyDuration
+          ? BettercapConstants.defaultPlanMinutes
+          : _duration(duration),
       techniques: BettercapTechnique.parseAll(
         map['techniques'] is Iterable ? map['techniques'] as Iterable : null,
       ),
@@ -155,8 +158,10 @@ bool _bool(Object? raw, bool fallback) {
   return fallback;
 }
 
-int _inRange(int? value, int min, int max, int fallback) {
-  if (value == null || value < min || value > max) return fallback;
+int _duration(int? value) {
+  if (value == null || value < BettercapConstants.minPlanMinutes) {
+    return BettercapConstants.defaultPlanMinutes;
+  }
   return value;
 }
 

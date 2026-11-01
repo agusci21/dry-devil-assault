@@ -53,8 +53,8 @@ abstract final class BettercapExceptionTexts {
     'port_busy': 'Puerto ocupado; elige otro',
     'proxy_port_invalid': 'Puerto de proxy no permitido',
     'proxy_same_port': 'Los proxies no pueden usar el mismo puerto',
-    'plan_duration_invalid': 'Duración entre 1 y 30 minutos',
-    'duration_invalid': 'Duración entre 1 y 30 minutos',
+    'plan_duration_invalid': 'La duración no puede ser negativa',
+    'duration_invalid': 'La duración no puede ser negativa',
     'invalid_interface': 'Elige una interfaz válida con IPv4',
   };
 

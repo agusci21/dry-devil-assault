@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:dry_devil/core/errors/app_error.dart';
+import 'package:dry_devil/modules/bettercap/entities/bettercap_host.dart';
 import 'package:dry_devil/modules/bettercap/entities/nmap_assist_suggestion.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_nmap_assist/i_bettercap_nmap_assist_service.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_nmap_assist/input_output/run_nmap_assist/run_nmap_assist_input.dart';
@@ -183,7 +184,9 @@ final class BettercapNmapAssistService implements IBettercapNmapAssistService {
       final mac = host.macAddress?.address.trim().toLowerCase() ?? '';
       if (mac.isEmpty) continue;
       final ipv4 = host.address.trim();
-      if (ipv4.isEmpty) continue;
+      // Nmap también reporta direcciones IPv6; el plan de Bettercap sólo
+      // admite objetivos IPv4.
+      if (!BettercapHost.isValidIpv4(ipv4)) continue;
       found.add(
         NmapAssistSuggestion(
           mac: mac,

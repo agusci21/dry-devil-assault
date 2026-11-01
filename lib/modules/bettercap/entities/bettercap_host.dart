@@ -34,6 +34,26 @@ final class BettercapHost extends Equatable {
   /// Metadatos libres del endpoint, como máximo 8 entradas.
   final Map<String, String> meta;
 
+  /// IPv4 accionable para un plan: válida y sin espacios, o `null`.
+  ///
+  /// La ayuda Nmap puede devolver direcciones IPv6 en el campo de dirección;
+  /// esas entradas no deben ofrecerse como objetivo.
+  String? get actionableIpv4 {
+    final value = ipv4?.trim();
+    return isValidIpv4(value) ? value : null;
+  }
+
+  /// Valida una IPv4 de cuatro octetos sin depender de `dart:io`.
+  static bool isValidIpv4(String? value) {
+    if (value == null) return false;
+    final match = _ipv4Pattern.firstMatch(value.trim());
+    if (match == null) return false;
+    for (var index = 1; index <= 4; index++) {
+      if (int.parse(match.group(index)!) > 255) return false;
+    }
+    return true;
+  }
+
   /// Nombre legible: hostname, alias, IPv4 o MAC, por ese orden.
   String get displayName {
     final name = hostname?.trim();

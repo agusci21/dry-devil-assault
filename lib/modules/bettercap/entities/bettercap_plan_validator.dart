@@ -136,8 +136,7 @@ abstract final class BettercapPlanValidator {
       implicitTargets: input.implicitTargets,
     );
 
-    if (draft.durationMinutes < BettercapConstants.minPlanMinutes ||
-        draft.durationMinutes > BettercapConstants.maxPlanMinutes) {
+    if (draft.durationMinutes < BettercapConstants.minPlanMinutes) {
       failures.add(
         const InvalidOperation(BettercapValidationCodes.durationInvalid),
       );
@@ -225,9 +224,14 @@ abstract final class BettercapPlanValidator {
     for (final host in hosts) {
       final ipv4 = host.ipv4;
       if (ipv4 == null || !_isIpv4(ipv4) || host.mac.trim().isEmpty) {
-        failures.add(
-          const InvalidOperation(BettercapValidationCodes.targetStale),
-        );
+        // En modo «todos» la lista se arma automáticamente: una entrada sin
+        // IPv4 válida (por ejemplo, una IPv6 de la ayuda Nmap) se ignora en
+        // lugar de bloquear todo el ataque.
+        if (!implicitTargets) {
+          failures.add(
+            const InvalidOperation(BettercapValidationCodes.targetStale),
+          );
+        }
         continue;
       }
       if (!macs.add(host.mac) || !ips.add(ipv4)) {
@@ -237,6 +241,11 @@ abstract final class BettercapPlanValidator {
         continue;
       }
       targets.add(BettercapRunTarget.fromHost(host));
+    }
+    if (targets.isEmpty) {
+      failures.add(
+        const InvalidOperation(BettercapValidationCodes.targetsEmpty),
+      );
     }
     return targets;
   }

@@ -36,14 +36,11 @@ abstract final class BettercapConstants {
   /// Segundos que dura un descubrimiento de hosts.
   static const int discoverySeconds = 15;
 
-  /// Duración por defecto de un plan, en minutos.
-  static const int defaultPlanMinutes = 5;
+  /// Duración por defecto de un plan, en minutos. `0` = sin límite.
+  static const int defaultPlanMinutes = 0;
 
-  /// Duración mínima de un plan, en minutos.
-  static const int minPlanMinutes = 1;
-
-  /// Duración máxima de un plan, en minutos.
-  static const int maxPlanMinutes = 30;
+  /// Duración mínima de un plan, en minutos. `0` = sin límite.
+  static const int minPlanMinutes = 0;
 
   /// Versión mínima soportada del binario `bettercap`.
   static const String minVersion = '2.30.0';

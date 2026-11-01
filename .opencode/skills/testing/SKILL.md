@@ -38,3 +38,12 @@ Al escribir o revisar cualquier test, o al intentar subir cobertura.
 3. No uses `// coverage:ignore-line` salvo justificación aprobada.
 
 Devuelve: `niveles_cubiertos`, `huecos`, `comandos` y `next_action`.
+
+## Iteración pre-aprobación
+
+- Mientras la feature esté en revisión, **no corras la suite completa** ni
+  escribas tests de cada iteración: usá `flutter analyze lib` y prueba manual.
+- Los tests y la cobertura 100 % se escriben cuando el usuario acepta el
+  comportamiento y el alcance queda congelado.
+- Si un test existente falla por un cambio de diseño aún no aprobado, no lo
+  parchees todavía: anotalo y resolvelo en el paso de tests.

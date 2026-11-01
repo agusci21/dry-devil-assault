@@ -26,7 +26,7 @@ final class BettercapPlanDraft extends Equatable {
   /// Interfaz elegida; `null` mientras no se selecciona.
   final String? interfaceName;
 
-  /// Duración del plan en minutos (1..30).
+  /// Duración del plan en minutos. `0` = sin límite (sin corte automático).
   final int durationMinutes;
 
   /// Técnicas seleccionadas (sin el setup implícito recon/probe).

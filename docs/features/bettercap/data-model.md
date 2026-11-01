@@ -68,7 +68,7 @@ erDiagram
 
   BETTERCAP_PLAN_DRAFT {
     string interface_name "opcional"
-    int duration_minutes "1..30"
+    int duration_minutes "0 = sin límite; sin máximo"
     string techniques "ids ordenados; arp.spoof XOR arp.ban"
     string arp "full_duplex (solo arp.spoof), internal, interval_ms"
     string sniff "verbose, local, filter, save_pcap"
@@ -152,7 +152,7 @@ solo los seleccionados, según `allTargets`).
 |---|---|---|
 | `schema_version` | int | `1`. |
 | `interface_name` | string? | Se restaura solo si la interfaz sigue presente. |
-| `duration_minutes` | int | 1–30; fuera de rango → 5. |
+| `duration_minutes` | int | `0` = sin límite; negativo → 0. Sin máximo. |
 | `techniques[]` | list | Ids válidos; desconocidos se descartan. `arpSpoof` y `arpBan` se excluyen. |
 | `arp.full_duplex` | bool | `true` por defecto en el codec. |
 | `arp.internal` | bool | `false`. |
