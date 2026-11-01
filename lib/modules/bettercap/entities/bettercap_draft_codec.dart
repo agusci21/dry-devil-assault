@@ -12,9 +12,9 @@ import 'bettercap_technique.dart';
 abstract final class BettercapDraftCodec {
   /// Versión del documento persistido.
   ///
-  /// v2 elimina el corte automático por duración: los borradores v1 se migran
-  /// con duración `0` (sin límite).
-  static const int schemaVersion = 2;
+  /// v2 elimina el corte automático por duración; v3 agrega las opciones ARP
+  /// avanzadas (interno, exclusión del dispositivo y power-save Wi-Fi).
+  static const int schemaVersion = 3;
 
   /// Clave del documento dentro de la caja.
   static const String settingsKey = 'config';
@@ -36,12 +36,15 @@ abstract final class BettercapDraftCodec {
         'full_duplex': draft.arp.fullDuplex,
         'internal': draft.arp.internal,
         'interval_ms': draft.arp.intervalMs,
+        'exclude_device': draft.arp.excludeDevice,
+        'power_save_off': draft.arp.powerSaveOff,
       },
       'sniff': {
         'verbose': draft.sniff.verbose,
         'local': draft.sniff.local,
         'filter': draft.sniff.filter,
         'save_pcap': draft.sniff.savePcap,
+        'light_capture': draft.sniff.lightCapture,
       },
       'dns': {
         'domains': DnsDomainPresets.ordered(draft.dns.domains),
@@ -73,7 +76,8 @@ abstract final class BettercapDraftCodec {
     // Un documento de una versión futura no se interpreta; los v1 se migran
     // conservando técnicas y parámetros, pero sin duración máxima.
     if (version != null && version > schemaVersion) return null;
-    final legacyDuration = version == null || version < schemaVersion;
+    final legacy = version == null || version < schemaVersion;
+    final legacyDuration = version == null || version < 2;
 
     final arp = _map(map['arp']);
     final sniff = _map(map['sniff']);
@@ -94,14 +98,17 @@ abstract final class BettercapDraftCodec {
       ),
       arp: ArpSpoofOptions(
         fullDuplex: _bool(arp?['full_duplex'], true),
-        internal: _bool(arp?['internal'], false),
+        internal: legacy ? true : _bool(arp?['internal'], true),
         intervalMs: _interval(arp),
+        excludeDevice: legacy ? true : _bool(arp?['exclude_device'], true),
+        powerSaveOff: legacy ? true : _bool(arp?['power_save_off'], true),
       ),
       sniff: NetSniffOptions(
         verbose: _bool(sniff?['verbose'], false),
         local: _bool(sniff?['local'], false),
         filter: _filter(sniff?['filter']),
         savePcap: _bool(sniff?['save_pcap'], false),
+        lightCapture: legacy ? true : _bool(sniff?['light_capture'], true),
       ),
       dns: DnsSpoofOptions(
         domains: _domains(dns?['domains']),

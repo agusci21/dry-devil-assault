@@ -42,6 +42,25 @@ abstract final class BettercapConstants {
   /// Duración mínima de un plan, en minutos. `0` = sin límite.
   static const int minPlanMinutes = 0;
 
+  /// Duraciones ofrecidas por el selector táctil, en minutos.
+  static const List<int> planDurationPresets = [
+    0,
+    1,
+    2,
+    5,
+    10,
+    20,
+    30,
+    45,
+    60,
+    120,
+    180,
+    240,
+    360,
+    480,
+    720,
+  ];
+
   /// Versión mínima soportada del binario `bettercap`.
   static const String minVersion = '2.30.0';
 

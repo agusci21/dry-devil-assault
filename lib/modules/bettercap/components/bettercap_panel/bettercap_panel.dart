@@ -11,6 +11,7 @@ import 'package:dry_devil/core/widgets/dd_text.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
 import 'package:dry_devil/modules/bettercap/components/bettercap_panel/cubit/bettercap_cubit.dart';
 import 'package:dry_devil/modules/bettercap/components/bettercap_panel/cubit/bettercap_state.dart';
+import 'package:dry_devil/modules/bettercap/components/bettercap_panel/views/attack_options_view.dart';
 import 'package:dry_devil/modules/bettercap/components/bettercap_panel/views/attack_view.dart';
 import 'package:dry_devil/modules/bettercap/components/bettercap_panel/views/grouped_events_view.dart';
 import 'package:dry_devil/modules/bettercap/components/bettercap_panel/views/hosts_view.dart';
@@ -22,7 +23,7 @@ import 'package:dry_devil/modules/bettercap/entities/bettercap_engine_phase.dart
 /// `hosts` y `attack` conservan exactamente el comportamiento anterior. Las
 /// pantallas `running` y `events` son nuevas y sólo se alcanzan por el speed
 /// dial o navegación, sin alterar la creación de ataques.
-enum _PanelScreen { hosts, attack, running, events }
+enum _PanelScreen { hosts, attack, options, running, events }
 
 /// Componente contenedor del módulo Bettercap.
 ///
@@ -135,6 +136,9 @@ class _BettercapPanelState extends State<BettercapPanel> {
                   child: switch (_screen) {
                     _PanelScreen.hosts => BettercapHostsView(cubit: _cubit),
                     _PanelScreen.attack => BettercapAttackView(cubit: _cubit),
+                    _PanelScreen.options => BettercapAttackOptionsView(
+                      cubit: _cubit,
+                    ),
                     _PanelScreen.running => BettercapRunningAttackView(
                       cubit: _cubit,
                     ),
@@ -164,6 +168,7 @@ class _BettercapPanelState extends State<BettercapPanel> {
           previous.allTargets,
           previous.targetMacs,
           previous.draft.techniques.isNotEmpty,
+          previous.draft.durationMinutes,
           previous.effectiveTargetCount,
           previous.hostsRevision,
           previous.hosts.length,
@@ -184,6 +189,7 @@ class _BettercapPanelState extends State<BettercapPanel> {
           current.allTargets,
           current.targetMacs,
           current.draft.techniques.isNotEmpty,
+          current.draft.durationMinutes,
           current.effectiveTargetCount,
           current.hostsRevision,
           current.hosts.length,
@@ -207,14 +213,21 @@ class _BettercapPanelState extends State<BettercapPanel> {
     });
   }
 
-  /// Avanza: en Hosts abre Ataque; en Ataque inicia el plan.
+  /// Avanza: Hosts → Ataque → Opciones → ejecución.
   void _goNext() {
+    final state = _cubit.state;
     switch (_screen) {
       case _PanelScreen.hosts:
-        if (_cubit.state.effectiveTargetCount > 0) {
+        if (state.effectiveTargetCount > 0) {
           setState(() => _screen = _PanelScreen.attack);
         }
       case _PanelScreen.attack:
+        if (state.draft.techniques.isNotEmpty &&
+            !state.busy &&
+            !state.isAttackActive) {
+          setState(() => _screen = _PanelScreen.options);
+        }
+      case _PanelScreen.options:
         unawaited(_startAttack());
       case _PanelScreen.running:
       case _PanelScreen.events:
@@ -312,8 +325,15 @@ class _BettercapHeader extends StatelessWidget {
         state.enginePhase == BettercapEnginePhase.stopping;
     final isHosts = screen == _PanelScreen.hosts;
     final isAttack = screen == _PanelScreen.attack;
+    final isOptions = screen == _PanelScreen.options;
     final canGoPrevious = screen != _PanelScreen.hosts;
-    final canGoNext = isHosts ? canOpenAttack : (isAttack && canStartAttack);
+    final canGoNext = switch (screen) {
+      _PanelScreen.hosts => canOpenAttack,
+      _PanelScreen.attack =>
+        state.draft.techniques.isNotEmpty && !state.busy && !planActive,
+      _PanelScreen.options => canStartAttack,
+      _PanelScreen.running || _PanelScreen.events => false,
+    };
 
     return SizedBox(
       height: 56,
@@ -379,6 +399,8 @@ class _BettercapHeader extends StatelessWidget {
             label: isHosts
                 ? 'Elegir ataque'
                 : isAttack
+                ? 'Configurar ataque'
+                : isOptions
                 ? (planActive ? 'Ataque en curso' : 'Iniciar ataque')
                 : 'Pantalla siguiente',
             child: DdIconButton(
@@ -536,11 +558,22 @@ class _BettercapHeader extends StatelessWidget {
       _PanelScreen.hosts =>
         'Hosts (${state.hosts.length}) · ${state.enginePhase.label}',
       _PanelScreen.attack => 'Ataques · ${state.planPhase.label}',
+      _PanelScreen.options =>
+        'Opciones · ${_durationLabel(state.draft.durationMinutes)}',
       _PanelScreen.running =>
         '${state.planPhase.label} · ${state.timeLabel ?? '—'}',
       _PanelScreen.events => 'Eventos (${state.receivedEvents})',
     };
   }
+}
+
+/// Etiqueta legible de la duración configurada.
+String _durationLabel(int minutes) {
+  if (minutes <= 0) return 'Sin límite';
+  if (minutes < 60) return '$minutes min';
+  final hours = minutes ~/ 60;
+  final rest = minutes % 60;
+  return rest == 0 ? '$hours h' : '$hours h $rest min';
 }
 
 /// Indica si hay un motor vivo o en transición para los controles de cabecera.

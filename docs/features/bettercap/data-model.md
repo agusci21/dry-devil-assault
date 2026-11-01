@@ -15,7 +15,7 @@ guarda eventos crudos, credenciales ni el estado del motor. La técnica
 | Caja | Clave | Contenido | Apertura |
 |---|---|---|---|
 | `bettercap_runs` | `run_<id>` | JSON de `BettercapRun` + `schema_version: 1` | `HiveBettercapStore` (integración) |
-| `bettercap_settings` | `config` | Último borrador saneado (`BettercapPlanDraft`) + `schema_version: 1` | `HiveBettercapStore` (integración) |
+| `bettercap_settings` | `config` | Último borrador saneado (`BettercapPlanDraft`) + `schema_version: 3` | `HiveBettercapStore` (integración) |
 
 - Las cajas se abren de forma perezosa dentro de `HiveBettercapStore`, nunca en
   la UI ni en el cubit.
@@ -62,7 +62,7 @@ erDiagram
 
   BETTERCAP_SETTINGS {
     string key PK "config"
-    int schema_version "1"
+    int schema_version "3"
     string payload_json
   }
 
@@ -70,8 +70,8 @@ erDiagram
     string interface_name "opcional"
     int duration_minutes "0 = sin límite; sin máximo"
     string techniques "ids ordenados; arp.spoof XOR arp.ban"
-    string arp "full_duplex (solo arp.spoof), internal, interval_ms"
-    string sniff "verbose, local, filter, save_pcap"
+    string arp "full_duplex, internal, interval_ms, exclude_device, power_save_off"
+    string sniff "verbose, local, filter, save_pcap, light_capture"
     string dns "domains, address_mode, all, ttl"
     string http "port, redirect, sslstrip"
     string https "port, redirect, sslstrip"
@@ -150,17 +150,20 @@ solo los seleccionados, según `allTargets`).
 
 | Campo | Tipo | Default / regla |
 |---|---|---|
-| `schema_version` | int | `1`. |
+| `schema_version` | int | `3`. |
 | `interface_name` | string? | Se restaura solo si la interfaz sigue presente. |
-| `duration_minutes` | int | `0` = sin límite; negativo → 0. Sin máximo. |
+| `duration_minutes` | int | Presets 0,1,2,5,10,20,30,45,60,120,180,240,360,480,720; `0` = sin límite. |
 | `techniques[]` | list | Ids válidos; desconocidos se descartan. `arpSpoof` y `arpBan` se excluyen. |
 | `arp.full_duplex` | bool | `true` por defecto en el codec. |
-| `arp.internal` | bool | `false`. |
-| `arp.interval_ms` | int | `500`, `1000` o `2000`; default `1000`. |
+| `arp.internal` | bool | `true` (migración v3). |
+| `arp.interval_ms` | int | `250`, `500`, `1000`, `2000` o `3000`; default `1000`. |
 | `sniff.verbose` | bool | `false`. |
 | `sniff.local` | bool | `false`. |
 | `sniff.filter` | string | Preset válido o vacío. |
 | `sniff.save_pcap` | bool | `false`. |
+| `sniff.light_capture` | bool | `true` (sin verbose, filtro `not arp`, sin PCAP). |
+| `arp.exclude_device` | bool | `true`: excluye la IP propia y la agrega al whitelist. |
+| `arp.power_save_off` | bool | `true`: apaga power-save Wi-Fi mientras corre el ataque. |
 | `dns.domains[]` | list | Presets permitidos, 1–3; default `lab.test`. |
 | `dns.address_mode` | string | `iface`, `gateway` o `target`. |
 | `dns.all` | bool | `false`. |

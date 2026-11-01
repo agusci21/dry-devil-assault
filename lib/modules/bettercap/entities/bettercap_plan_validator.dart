@@ -135,6 +135,17 @@ abstract final class BettercapPlanValidator {
       failures,
       implicitTargets: input.implicitTargets,
     );
+    final effectiveTargets = draft.arp.excludeDevice && interface != null
+        ? [
+            for (final target in targets)
+              if (target.ipv4 != interface.ipv4) target,
+          ]
+        : targets;
+    if (effectiveTargets.isEmpty && targets.isNotEmpty) {
+      failures.add(
+        const InvalidOperation(BettercapValidationCodes.targetsEmpty),
+      );
+    }
 
     if (draft.durationMinutes < BettercapConstants.minPlanMinutes) {
       failures.add(
@@ -170,14 +181,17 @@ abstract final class BettercapPlanValidator {
     }
 
     final now = input.now ?? DateTime.now();
+    final effectiveArp = draft.arp.copyWith(
+      powerSaveOff: draft.arp.powerSaveOff && (interface?.isWireless ?? false),
+    );
     return BettercapPlanValidationResult.valid(
       BettercapPlan(
         id: BettercapRunId.generate(now: now, random: input.random),
         interfaceName: interface!.name,
-        targets: targets,
+        targets: effectiveTargets,
         techniques: draft.techniques,
         durationMinutes: draft.durationMinutes,
-        arp: draft.arp,
+        arp: effectiveArp,
         sniff: draft.sniff,
         dns: draft.dns,
         http: draft.http,

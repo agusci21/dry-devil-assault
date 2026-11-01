@@ -87,9 +87,7 @@ final class BettercapRunningAttackView extends StatelessWidget {
                         ),
                         DdInfoRow(
                           label: 'Duración',
-                          value: plan.durationMinutes > 0
-                              ? '${plan.durationMinutes} min'
-                              : 'Sin límite',
+                          value: _durationLabel(plan.durationMinutes),
                         ),
                         DdInfoRow(
                           label: 'Interfaz',
@@ -164,6 +162,15 @@ final class BettercapRunningAttackView extends StatelessWidget {
       },
     );
   }
+}
+
+/// Etiqueta legible de la duración configurada.
+String _durationLabel(int minutes) {
+  if (minutes <= 0) return 'Sin límite';
+  if (minutes < 60) return '$minutes min';
+  final hours = minutes ~/ 60;
+  final rest = minutes % 60;
+  return rest == 0 ? '$hours h' : '$hours h $rest min';
 }
 
 /// Hora local `HH:MM:SS` del inicio de la ejecución.

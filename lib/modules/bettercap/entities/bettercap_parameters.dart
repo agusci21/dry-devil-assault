@@ -50,26 +50,36 @@ enum AddressMode {
 final class ArpSpoofOptions extends Equatable {
   const ArpSpoofOptions({
     this.fullDuplex = true,
-    this.internal = false,
+    this.internal = true,
     this.intervalMs = 1000,
+    this.excludeDevice = true,
+    this.powerSaveOff = true,
   });
 
   /// Intervalos permitidos, en milisegundos.
-  static const List<int> intervalPresets = [500, 1000, 2000];
+  static const List<int> intervalPresets = [250, 500, 1000, 2000, 3000];
 
   /// `arp.spoof.fullduplex`.
   final bool fullDuplex;
 
-  /// `arp.spoof.internal` (spoofear también el gateway).
+  /// `arp.spoof.internal` (incluye tráfico interno entre equipos de la LAN).
   final bool internal;
 
   /// `arp.spoof.interval`; `null` omite el comando (sin intervalo explícito).
   final int? intervalMs;
 
+  /// Excluye la IP/MAC del dispositivo de los objetivos y del spoofing.
+  final bool excludeDevice;
+
+  /// Desactiva el ahorro de energía Wi-Fi mientras el ataque está activo.
+  final bool powerSaveOff;
+
   ArpSpoofOptions copyWith({
     bool? fullDuplex,
     bool? internal,
     Object? intervalMs = _unset,
+    bool? excludeDevice,
+    bool? powerSaveOff,
   }) {
     return ArpSpoofOptions(
       fullDuplex: fullDuplex ?? this.fullDuplex,
@@ -77,11 +87,19 @@ final class ArpSpoofOptions extends Equatable {
       intervalMs: identical(intervalMs, _unset)
           ? this.intervalMs
           : intervalMs as int?,
+      excludeDevice: excludeDevice ?? this.excludeDevice,
+      powerSaveOff: powerSaveOff ?? this.powerSaveOff,
     );
   }
 
   @override
-  List<Object?> get props => [fullDuplex, internal, intervalMs];
+  List<Object?> get props => [
+    fullDuplex,
+    internal,
+    intervalMs,
+    excludeDevice,
+    powerSaveOff,
+  ];
 }
 
 /// Parámetros de `net.sniff`.
@@ -91,6 +109,7 @@ final class NetSniffOptions extends Equatable {
     this.local = false,
     this.filter = '',
     this.savePcap = false,
+    this.lightCapture = true,
   });
 
   /// Filtros BPF ofrecidos por la UI (sin texto libre).
@@ -114,22 +133,27 @@ final class NetSniffOptions extends Equatable {
   /// Guarda la captura en `/var/log/dry_devil/bettercap/capture-<runId>.pcap`.
   final bool savePcap;
 
+  /// Reduce el ruido: sin verbose, sin PCAP implícito y filtro `not arp`.
+  final bool lightCapture;
+
   NetSniffOptions copyWith({
     bool? verbose,
     bool? local,
     String? filter,
     bool? savePcap,
+    bool? lightCapture,
   }) {
     return NetSniffOptions(
       verbose: verbose ?? this.verbose,
       local: local ?? this.local,
       filter: filter ?? this.filter,
       savePcap: savePcap ?? this.savePcap,
+      lightCapture: lightCapture ?? this.lightCapture,
     );
   }
 
   @override
-  List<Object?> get props => [verbose, local, filter, savePcap];
+  List<Object?> get props => [verbose, local, filter, savePcap, lightCapture];
 }
 
 /// Parámetros de `dns.spoof`.

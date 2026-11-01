@@ -24,6 +24,7 @@ import 'package:dry_devil/modules/bettercap/entities/bettercap_execution.dart';
 import 'package:dry_devil/modules/bettercap/entities/bettercap_host.dart';
 import 'package:dry_devil/modules/bettercap/entities/bettercap_interface.dart';
 import 'package:dry_devil/modules/bettercap/entities/bettercap_stop_report.dart';
+import 'package:dry_devil/modules/bettercap/entities/bettercap_technique.dart';
 import 'package:dry_devil/modules/bettercap/repositories/bettercap_engine/bettercap_engine_support.dart';
 import 'package:dry_devil/modules/bettercap/repositories/bettercap_engine/bettercap_plan_runner.dart';
 import 'package:dry_devil/modules/bettercap/repositories/bettercap_engine/i_bettercap_plan_runner.dart';
@@ -104,6 +105,10 @@ final class BettercapEngineRepository implements IBettercapEngineRepository {
   final IBettercapPlanRunner Function(IBettercapApiClient api)?
   _planRunnerFactory;
   final String _exportDirectory;
+
+  /// Interfaz cuyo power-save se apagó para este plan, para restaurarlo.
+  String? _powerSaveInterface;
+
   final Random _random;
   final BettercapClock _clock;
   final BettercapDelay _delay;
@@ -494,10 +499,19 @@ final class BettercapEngineRepository implements IBettercapEngineRepository {
       );
     }
     cancelDiscovery();
+    if (query.plan.arp.powerSaveOff &&
+        (query.plan.hasTechnique(BettercapTechnique.arpSpoof) ||
+            query.plan.hasTechnique(BettercapTechnique.arpBan))) {
+      await _disablePowerSave(query.plan.interfaceName);
+    }
     final runner = _planRunner ??= (_planRunnerFactory ?? _createPlanRunner)(
       api,
     );
-    return runner.start(query.plan);
+    final result = await runner.start(query.plan);
+    if (result is Failure<BettercapExecution>) {
+      await _restorePowerSave();
+    }
+    return result;
   }
 
   @override
@@ -509,6 +523,7 @@ final class BettercapEngineRepository implements IBettercapEngineRepository {
       return Success(BettercapStopReport(reason: query.reason));
     }
     final result = await runner.stop(query.reason);
+    await _restorePowerSave();
     if (query.reason == BettercapStopReason.timeout) {
       final report = result.valueOrNull;
       if (report != null) {
@@ -873,7 +888,51 @@ final class BettercapEngineRepository implements IBettercapEngineRepository {
     }
   }
 
+  /// Apaga el power-save Wi-Fi sólo si estaba encendido; best-effort.
+  Future<void> _disablePowerSave(String interfaceName) async {
+    if (_powerSaveInterface != null) return;
+    try {
+      final current = await _processRunner.run('iw', [
+        'dev',
+        interfaceName,
+        'get',
+        'power_save',
+      ]);
+      if (!current.isSuccess) return;
+      if (!current.stdout.toLowerCase().contains('on')) return;
+      final result = await _processRunner.run('iw', [
+        'dev',
+        interfaceName,
+        'set',
+        'power_save',
+        'off',
+      ]);
+      if (result.isSuccess) _powerSaveInterface = interfaceName;
+    } catch (_) {
+      // El driver o `iw` pueden no soportarlo: el ataque sigue igual.
+    }
+  }
+
+  /// Restaura el power-save Wi-Fi si este plan lo apagó.
+  Future<void> _restorePowerSave() async {
+    final interfaceName = _powerSaveInterface;
+    if (interfaceName == null) return;
+    _powerSaveInterface = null;
+    try {
+      await _processRunner.run('iw', [
+        'dev',
+        interfaceName,
+        'set',
+        'power_save',
+        'on',
+      ]);
+    } catch (_) {
+      // Sin `iw` o sin permisos: no hay nada más que hacer.
+    }
+  }
+
   Future<void> _releaseResources() async {
+    await _restorePowerSave();
     _stopEventPipeline();
     final callback = _shutdownCallback;
     if (callback != null) {

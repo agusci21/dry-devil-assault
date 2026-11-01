@@ -14,12 +14,11 @@ import 'package:dry_devil/modules/bettercap/entities/bettercap_exception_texts.d
 import 'package:dry_devil/modules/bettercap/entities/bettercap_plan_draft.dart';
 import 'package:dry_devil/modules/bettercap/entities/bettercap_technique.dart';
 
-/// Pantalla simplificada de selección y ejecución de ataques.
+/// Pantalla de selección de técnicas.
 ///
-/// Sustituye al antiguo asistente de plan: muestra las técnicas disponibles,
-/// inicia el plan desde el chevron `>` de la cabecera con los objetivos
-/// efectivos de [BettercapHostsView] y deja detenerlo en la misma pantalla. La
-/// configuración avanzada queda pendiente.
+/// El chevron `>` de la cabecera avanza a [BettercapAttackOptionsView], donde
+/// viven la duración y las opciones avanzadas. La ejecución y la parada siguen
+/// en la cabecera.
 final class BettercapAttackView extends StatelessWidget {
   const BettercapAttackView({super.key, required this.cubit});
 

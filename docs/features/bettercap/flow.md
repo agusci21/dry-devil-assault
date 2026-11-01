@@ -524,3 +524,25 @@ Algunos paquetes se ven y otros no por limitaciones reales de la técnica:
   BPF elegido oculta los protocolos que no coinciden.
 - El reenvío ARP sobre Wi-Fi puede perder tramas puntuales; es inherente al
   ataque, no un fallo del panel.
+
+## Pantalla de opciones y duración
+
+Después de elegir técnicas, el chevron `>` abre la pantalla **Opciones**. Ahí
+viven la duración y las opciones avanzadas; el cuerpo sólo informa y permite
+elegir valores, mientras iniciar/detener/aplicar siguen en la cabecera.
+
+- **Duración**: selector `< valor >` con presets de 1, 2, 5, 10, 20, 30, 45 min,
+  1 h, 2 h, 3 h, 4 h, 6 h, 8 h y 12 h. `0` = **Sin límite** (default). Una
+  duración mayor que cero programa la auto-parada.
+- Opciones ARP y captura:
+
+- **Incluir tráfico interno de la LAN** (`arp.spoof.internal`, default `true`).
+- **Excluir IP del dispositivo** (`arp.spoof.whitelist` + filtrado del propio
+  objetivo, default `true`).
+- **Intervalo ARP**: Normal 1000 ms, Súper agresivo 250 ms, Sigiloso 3000 ms.
+- **Desactivar ahorro de energía Wi-Fi** (sólo interfaz wireless, default `true`).
+- **Captura ligera** (`net.sniff.verbose=false`, filtro `not arp` si no hay otro,
+  sin PCAP; default `true`).
+
+`arp.spoof.fullduplex` queda fijo en `true` y `arp.spoof.forwarding` en `true`;
+no se muestra UI extra para evitar ruido.

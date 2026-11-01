@@ -136,6 +136,8 @@ final class BettercapCommandBuilder {
       'set arp.spoof.fullduplex ${arp.fullDuplex}',
       'set arp.spoof.forwarding true',
       'set arp.spoof.skip_restore false',
+      if (arp.excludeDevice && plan.interfaceIpv4 != null)
+        'set arp.spoof.whitelist ${plan.interfaceIpv4}',
       if (arp.intervalMs != null) 'set arp.spoof.interval ${arp.intervalMs}',
       'arp.spoof on',
     ];
@@ -154,6 +156,8 @@ final class BettercapCommandBuilder {
       'set arp.spoof.fullduplex false',
       'set arp.spoof.forwarding false',
       'set arp.spoof.skip_restore false',
+      if (arp.excludeDevice && plan.interfaceIpv4 != null)
+        'set arp.spoof.whitelist ${plan.interfaceIpv4}',
       if (arp.intervalMs != null) 'set arp.spoof.interval ${arp.intervalMs}',
       'arp.ban on',
     ];
@@ -163,11 +167,17 @@ final class BettercapCommandBuilder {
   static List<String> buildSniffCommands(BettercapPlan plan) {
     final sniff = plan.sniff;
     final filter = sniff.filter.trim();
+    final light = sniff.lightCapture;
+    final effectiveFilter = filter.isNotEmpty
+        ? filter
+        : light
+        ? 'not arp'
+        : '';
     return [
-      'set net.sniff.verbose ${sniff.verbose}',
+      'set net.sniff.verbose ${light ? false : sniff.verbose}',
       'set net.sniff.local ${sniff.local}',
-      if (filter.isNotEmpty) 'set net.sniff.filter $filter',
-      if (sniff.savePcap)
+      if (effectiveFilter.isNotEmpty) 'set net.sniff.filter $effectiveFilter',
+      if (sniff.savePcap && !light)
         'set net.sniff.output $captureDir/capture-${plan.id}.pcap',
       'net.sniff on',
     ];
