@@ -1,5 +1,7 @@
 import 'package:equatable/equatable.dart';
 
+import 'package:dry_devil/modules/software/entities/router_optional_software.dart';
+
 /// Native tools required by the auditing modules.
 enum SoftwareToolId { nmap, hashcat, hcxdumptool, hcxpcapngtool, iw, bettercap }
 
@@ -60,9 +62,22 @@ final class SoftwareTool extends Equatable {
 
 /// Snapshot of every required tool and the install operation derived from it.
 final class SoftwareReport extends Equatable {
-  const SoftwareReport(this.tools);
+  const SoftwareReport(this.tools, {this.optionalRouterTools = const []});
 
   final List<SoftwareTool> tools;
+
+  /// Router Audit tools that are optional for the app to start.
+  final List<RouterOptionalSoftware> optionalRouterTools;
+
+  SoftwareReport copyWith({
+    List<SoftwareTool>? tools,
+    List<RouterOptionalSoftware>? optionalRouterTools,
+  }) {
+    return SoftwareReport(
+      tools ?? this.tools,
+      optionalRouterTools: optionalRouterTools ?? this.optionalRouterTools,
+    );
+  }
 
   bool get allInstalled => tools
       .where((tool) => !tool.id.isOptional)
@@ -109,5 +124,5 @@ final class SoftwareReport extends Equatable {
   }
 
   @override
-  List<Object?> get props => [tools];
+  List<Object?> get props => [tools, optionalRouterTools];
 }

@@ -8,8 +8,7 @@ import 'package:dry_devil/modules/software/services/software/input_output/instal
 import 'package:dry_devil/modules/software/services/software/input_output/install_software/install_software_output.dart';
 
 /// Detects native tools and installs the missing Debian packages.
-final class SoftwareRequirementsCubit
-    extends Cubit<SoftwareRequirementsState> {
+final class SoftwareRequirementsCubit extends Cubit<SoftwareRequirementsState> {
   SoftwareRequirementsCubit({required ISoftwareService service})
     : _service = service,
       super(const SoftwareRequirementsInitial());
@@ -36,13 +35,7 @@ final class SoftwareRequirementsCubit
         current.report.missingPackages.isEmpty) {
       return;
     }
-    emit(
-      current.copyWith(
-        installing: true,
-        installError: null,
-        message: null,
-      ),
-    );
+    emit(current.copyWith(installing: true, installError: null, message: null));
     final output = await _service.install(
       InstallSoftwareInput(current.report.missingPackages),
     );

@@ -4,12 +4,15 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:dry_devil/application/theme/app_theme.dart';
 import 'package:dry_devil/core/widgets/dd_alert.dart';
 import 'package:dry_devil/core/widgets/dd_button.dart';
+import 'package:dry_devil/core/widgets/dd_divider.dart';
 import 'package:dry_devil/core/widgets/dd_icon_button.dart';
 import 'package:dry_devil/core/widgets/dd_panel.dart';
+import 'package:dry_devil/core/entities/router_audit_tool.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
 import 'package:dry_devil/modules/software/components/software_requirements_panel/cubit/software_requirements_cubit.dart';
 import 'package:dry_devil/modules/software/components/software_requirements_panel/cubit/software_requirements_state.dart';
+import 'package:dry_devil/modules/software/entities/router_optional_software.dart';
 import 'package:dry_devil/modules/software/entities/software_tool.dart';
 
 /// Home card that validates and installs the native auditing tools.
@@ -74,6 +77,16 @@ class _LoadedView extends StatelessWidget {
   Widget build(BuildContext context) {
     final report = state.report;
     final missing = report.missing;
+    final requiredTools = [
+      for (final tool in report.tools)
+        if (!tool.id.isOptional) tool,
+    ];
+    final optionalWifi = [
+      for (final tool in report.tools)
+        if (tool.id.isOptional) tool,
+    ];
+    final hasOptional =
+        optionalWifi.isNotEmpty || report.optionalRouterTools.isNotEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -107,7 +120,38 @@ class _LoadedView extends StatelessWidget {
           ],
         ),
         const SizedBox(height: DdSpacing.xs),
-        for (final tool in report.tools) _ToolRow(tool: tool),
+        for (final tool in requiredTools) _ToolRow(tool: tool),
+        if (hasOptional) ...[
+          const SizedBox(height: DdSpacing.sm),
+          const DdDivider(),
+          const SizedBox(height: DdSpacing.sm),
+          const DdText('Software opcional', variant: DdTextVariant.label),
+          const SizedBox(height: DdSpacing.xs),
+          const DdText(
+            'No es obligatorio para el arranque; se usa en funciones específicas.',
+            variant: DdTextVariant.caption,
+            color: AppColors.textSecondary,
+          ),
+          if (report.optionalRouterTools.isNotEmpty) ...[
+            const SizedBox(height: DdSpacing.xs),
+            const DdText(
+              'Router Audit',
+              variant: DdTextVariant.caption,
+              color: AppColors.textSecondary,
+            ),
+            for (final tool in report.optionalRouterTools)
+              _RouterOptionalRow(tool: tool),
+          ],
+          if (optionalWifi.isNotEmpty) ...[
+            const SizedBox(height: DdSpacing.xs),
+            const DdText(
+              'WiFi',
+              variant: DdTextVariant.caption,
+              color: AppColors.textSecondary,
+            ),
+            for (final tool in optionalWifi) _ToolRow(tool: tool),
+          ],
+        ],
         if (!report.hcxtoolsVersionsMatch) ...[
           const SizedBox(height: DdSpacing.sm),
           const DdAlert(
@@ -161,6 +205,82 @@ class _LoadedView extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+class _RouterOptionalRow extends StatelessWidget {
+  const _RouterOptionalRow({required this.tool});
+
+  final RouterOptionalSoftware tool;
+
+  @override
+  Widget build(BuildContext context) {
+    final installed = tool.installed;
+    final integrated = tool.integrated;
+    final icon = !installed
+        ? Icons.warning_amber
+        : integrated
+        ? Icons.check
+        : Icons.extension_off;
+    final color = !installed
+        ? AppColors.warning
+        : integrated
+        ? AppColors.success
+        : AppColors.textSecondary;
+    final status = !installed
+        ? '(Requiere instalar software)'
+        : integrated
+        ? 'Instalado'
+        : 'Instalado · integración pendiente';
+    final detail = !installed
+        ? tool.installHint
+        : integrated
+        ? tool.tool.description
+        : 'Disponible en una integración posterior';
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 16, color: color),
+              const SizedBox(width: DdSpacing.xs),
+              Expanded(
+                child: DdText(
+                  tool.tool.label,
+                  variant: DdTextVariant.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: DdSpacing.xs),
+              Expanded(
+                child: DdText(
+                  status,
+                  variant: DdTextVariant.caption,
+                  color: color,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                ),
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.only(left: 24),
+            child: DdText(
+              detail,
+              variant: DdTextVariant.caption,
+              color: !installed ? AppColors.warning : AppColors.textSecondary,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

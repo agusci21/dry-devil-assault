@@ -22,6 +22,41 @@ No es una feature de navegación: es una tarjeta dentro del Home.
 paquete separado. La tarjeta los valida por separado y avisa si sus versiones
 no coinciden.
 
+## Software opcional
+
+Además de las herramientas requeridas, la tarjeta muestra una sección
+**Software opcional**. No es obligatoria para el arranque: se usa sólo en
+funciones específicas y no bloquea el resto de la app.
+
+Router Audit aporta estas herramientas opcionales (el detector de Router Audit
+las reporta con `installed`):
+
+| Herramienta | Descripción | Integración Dry Devil |
+|---|---|---|
+| Nuclei | Templates de CVEs/default-login | Integrada |
+| Chromium/WebDriver | Login SPA con navegador real | Integrada |
+| Hydra | Fuerza bruta HTTP | Pendiente |
+| RouterSploit | Exploits de routers | Pendiente |
+| ZAP | Escaneo web | Pendiente |
+| OpenVAS/GVM | Gestión de vulnerabilidades | Pendiente |
+
+- **Nmap sigue siendo requerido** (aparece en la lista principal) y no se repite
+  en la sección opcional. El Motor HTTP es interno y tampoco se lista.
+- Los opcionales de Router Audit **no entran en el apt automático** ni en
+  `missingPackages`; sólo se muestran con su pista de instalación.
+- Cada fila opcional muestra:
+  - `(Requiere instalar software)` y la pista de instalación si falta,
+  - `Instalado` si está presente y Dry Devil ya lo ejecuta,
+  - `Instalado · integración pendiente` con «Disponible en una integración
+    posterior» si está presente pero aún no está integrado.
+- Las herramientas WiFi opcionales (`hcxdumptool`, `hcxpcapngtool`) se listan
+  bajo el subtítulo **WiFi**, con la misma fila que las requeridas.
+- **OpenVAS** es el escáner de **GVM/Greenbone**, no un paquete apt llamado
+  `gvm` en Debian 13. Se instala con **Greenbone Community Edition**
+  (contenedores o repositorio de Greenbone); el CLI detectado es `gvm-cli` u
+  `omp`.
+
+
 ## Flujo de usuario
 
 1. Se abre **Inicio**. La tarjeta **Software requerido** aparece antes de la
@@ -55,6 +90,7 @@ flowchart TD
   Software -->|BlocBuilder| Cubit[SoftwareRequirementsCubit]
   Cubit -->|check / install| Service[SoftwareService]
   Service -->|Result| Repo[SoftwareRepository]
+  Service -->|detectAll| Detector[IRouterToolDetector]
   Repo -->|nmap --version, hashcat --version,<br/>hcxdumptool -v, hcxpcapngtool -v, iw --version| Runner[IProcessRunner]
   Repo -->|apt-get update / install| Runner
   Repo -->|id -u| Runner

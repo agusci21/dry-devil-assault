@@ -13,6 +13,7 @@ import 'package:dry_devil/core/widgets/dd_speed_dial.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
 import 'package:dry_devil/modules/bettercap/components/bettercap_panel/bettercap_panel.dart';
+import 'package:dry_devil/modules/router_audit/components/router_audit_panel/router_audit_panel.dart';
 import 'package:dry_devil/modules/bettercap/components/bettercap_panel/cubit/bettercap_cubit.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_cubit.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_state.dart';
@@ -402,7 +403,8 @@ class _AppShellState extends State<AppShell> {
         : null;
     final hideHeader =
         (state.selected == FeatureOption.history && _historyDetailOpen) ||
-        state.selected == FeatureOption.bettercap;
+        state.selected == FeatureOption.bettercap ||
+        state.selected == FeatureOption.routerAudit;
 
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1188,6 +1190,10 @@ class _AppShellState extends State<AppShell> {
     FeatureOption.bettercap => BettercapPanel(
       cubit: bettercapCubit,
       ownsCubit: false,
+      onTogglePanel: _cubit.togglePanel,
+      onPowerOff: _cubit.closeApp,
+    ),
+    FeatureOption.routerAudit => RouterAuditPanel(
       onTogglePanel: _cubit.togglePanel,
       onPowerOff: _cubit.closeApp,
     ),

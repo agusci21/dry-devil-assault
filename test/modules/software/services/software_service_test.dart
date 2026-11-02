@@ -1,7 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:dry_devil/core/entities/router_audit_tool.dart';
+import 'package:dry_devil/core/entities/router_tool_availability.dart';
 import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/core/result/result.dart';
+import 'package:dry_devil/integrations/router_admin/i_router_tool_detector.dart';
 import 'package:dry_devil/modules/software/services/software/input_output/check_software/check_software_input.dart';
 import 'package:dry_devil/modules/software/services/software/input_output/check_software/check_software_output.dart';
 import 'package:dry_devil/modules/software/services/software/input_output/install_software/install_software_input.dart';
@@ -39,4 +42,63 @@ void main() {
       isA<InstallSoftwareFailed>(),
     );
   });
+
+  test('enriches check and install with optional router tools', () async {
+    final detector = FakeRouterToolDetector({
+      RouterAuditTool.nuclei: const RouterToolAvailability(installed: true),
+      RouterAuditTool.webdriver: const RouterToolAvailability(installed: false),
+      RouterAuditTool.hydra: const RouterToolAvailability(installed: true),
+    });
+    final service = SoftwareService(
+      repository: FakeSoftwareRepository(),
+      routerToolDetector: detector,
+    );
+
+    final check = await service.check(const CheckSoftwareInput());
+    expect(check, isA<CheckSoftwareSuccess>());
+    final checked = (check as CheckSoftwareSuccess).report.optionalRouterTools;
+    expect(checked, hasLength(6));
+    expect(checked.first.tool, RouterAuditTool.nuclei);
+    expect(checked.first.installed, isTrue);
+    expect(
+      checked
+          .firstWhere((tool) => tool.tool == RouterAuditTool.webdriver)
+          .installed,
+      isFalse,
+    );
+
+    final install = await service.install(const InstallSoftwareInput(['nmap']));
+    expect(install, isA<InstallSoftwareSuccess>());
+    expect(
+      (install as InstallSoftwareSuccess).report.optionalRouterTools,
+      hasLength(6),
+    );
+  });
+
+  test('optional detection failure keeps the base report', () async {
+    final detector = FakeRouterToolDetector({})..throwOnDetect = true;
+    final service = SoftwareService(
+      repository: FakeSoftwareRepository(),
+      routerToolDetector: detector,
+    );
+    final output = await service.check(const CheckSoftwareInput());
+    expect(output, isA<CheckSoftwareSuccess>());
+    expect(
+      (output as CheckSoftwareSuccess).report.optionalRouterTools,
+      isEmpty,
+    );
+  });
+}
+
+final class FakeRouterToolDetector implements IRouterToolDetector {
+  FakeRouterToolDetector(this.tools);
+
+  final Map<RouterAuditTool, RouterToolAvailability> tools;
+  bool throwOnDetect = false;
+
+  @override
+  Future<Map<RouterAuditTool, RouterToolAvailability>> detectAll() async {
+    if (throwOnDetect) throw StateError('detector failed');
+    return tools;
+  }
 }

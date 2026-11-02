@@ -7,7 +7,8 @@ import 'package:dry_devil/modules/software/entities/software_tool.dart';
 sealed class SoftwareRequirementsState extends Equatable {
   const SoftwareRequirementsState();
 
-  @override List<Object?> get props => const [];
+  @override
+  List<Object?> get props => const [];
 }
 
 final class SoftwareRequirementsInitial extends SoftwareRequirementsState {

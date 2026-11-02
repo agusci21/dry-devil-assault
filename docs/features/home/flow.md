@@ -6,6 +6,11 @@
 2. `SystemInfoPanel` se monta y dispara `SystemInfoCubit.load()` (post-frame).
 3. Mientras carga, muestra `DdProgress`. Al terminar, muestra las métricas del
    host. Si falla, muestra `DdAlert` con botón `Reintentar`.
+4. La tarjeta **Software requerido** (ver `docs/features/software/flow.md`)
+   muestra las herramientas exigidas y, al final, una sección **Software
+   opcional** con las herramientas de Router Audit (Nuclei, Chromium/WebDriver,
+   Hydra, RouterSploit, ZAP, OpenVAS/GVM) y las de WiFi. Las opcionales no
+   bloquean el arranque ni entran en la instalación automática por apt.
 
 ## Cadena
 

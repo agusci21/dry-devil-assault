@@ -34,6 +34,17 @@ import 'package:dry_devil/integrations/nmap_output/i_nmap_xml_output.dart';
 import 'package:dry_devil/integrations/nmap_output/nmap_xml_output.dart';
 import 'package:dry_devil/integrations/process/i_process_runner.dart';
 import 'package:dry_devil/integrations/process/process_runner.dart';
+import 'package:dry_devil/integrations/router_admin/chromedriver_browser_audit.dart';
+import 'package:dry_devil/integrations/router_admin/i_router_admin_probe.dart';
+import 'package:dry_devil/integrations/router_admin/i_router_browser_audit.dart';
+import 'package:dry_devil/integrations/router_admin/i_router_gateway_source.dart';
+import 'package:dry_devil/integrations/router_admin/i_router_tool_detector.dart';
+import 'package:dry_devil/integrations/router_admin/i_router_wordlist_downloader.dart';
+import 'package:dry_devil/integrations/router_admin/router_admin_probe.dart';
+import 'package:dry_devil/integrations/router_admin/router_cli_audit.dart';
+import 'package:dry_devil/integrations/router_admin/router_gateway_source.dart';
+import 'package:dry_devil/integrations/router_admin/router_tool_detector.dart';
+import 'package:dry_devil/integrations/router_admin/router_wordlist_downloader.dart';
 import 'package:dry_devil/integrations/storage/hive_bettercap_store.dart';
 import 'package:dry_devil/integrations/storage/hive_handshake_history_store.dart';
 import 'package:dry_devil/integrations/storage/hive_hashcat_job_store.dart';
@@ -78,6 +89,12 @@ import 'package:dry_devil/modules/handshake/services/handshake/i_handshake_servi
 import 'package:dry_devil/modules/handshake/services/handshake_history/handshake_history_service.dart';
 import 'package:dry_devil/modules/handshake/services/handshake_history/i_handshake_history_service.dart';
 import 'package:dry_devil/modules/handshake/services/parser/handshake_parser.dart';
+import 'package:dry_devil/modules/router_audit/components/router_audit_panel/cubit/router_audit_cubit.dart';
+import 'package:dry_devil/modules/router_audit/repositories/router_audit/i_router_audit_repository.dart';
+import 'package:dry_devil/modules/router_audit/repositories/router_audit/router_audit_repository.dart';
+import 'package:dry_devil/modules/router_audit/services/router_audit/i_router_audit_service.dart';
+import 'package:dry_devil/modules/router_audit/services/router_audit/router_audit_service.dart';
+import 'package:dry_devil/modules/router_audit/services/router_wordlist/router_wordlist_service.dart';
 import 'package:dry_devil/modules/hashcat/components/hashcat_panel/cubit/hashcat_cubit.dart';
 import 'package:dry_devil/modules/hashcat/repositories/hashcat/hashcat_repository.dart';
 import 'package:dry_devil/modules/hashcat/repositories/hashcat/i_hashcat_repository.dart';
@@ -348,6 +365,52 @@ abstract final class IoCManager {
           reportParser: i.resolve<INmapReportParser>(),
         ),
       )
+      ..registerLazySingleton<IRouterGatewaySource>(
+        () => RouterGatewaySource(processRunner: i.resolve<IProcessRunner>()),
+      )
+      ..registerLazySingleton<IRouterBrowserAudit>(
+        () => ChromedriverBrowserAudit(
+          processRunner: i.resolve<IProcessRunner>(),
+        ),
+      )
+      ..registerLazySingleton<IRouterAdminProbe>(
+        () => RouterAdminProbe(browser: i.resolve<IRouterBrowserAudit>()),
+      )
+      ..registerLazySingleton<IRouterWordlistDownloader>(
+        () => RouterWordlistDownloader(files: i.resolve<IHashcatFiles>()),
+      )
+      ..registerLazySingleton<IRouterToolDetector>(
+        () => RouterToolDetector(processRunner: i.resolve<IProcessRunner>()),
+      )
+      ..registerLazySingleton<IRouterCliAudit>(
+        () => RouterCliAudit(processRunner: i.resolve<IProcessRunner>()),
+      )
+      ..registerLazySingleton<RouterWordlistService>(
+        () => RouterWordlistService(
+          resources: i.resolve<IHashcatResources>(),
+          downloader: i.resolve<IRouterWordlistDownloader>(),
+          files: i.resolve<IHashcatFiles>(),
+        ),
+      )
+      ..registerLazySingleton<IRouterAuditRepository>(
+        () => RouterAuditRepository(
+          gatewaySource: i.resolve<IRouterGatewaySource>(),
+          probe: i.resolve<IRouterAdminProbe>(),
+        ),
+      )
+      ..registerLazySingleton<IRouterAuditService>(
+        () => RouterAuditService(
+          repository: i.resolve<IRouterAuditRepository>(),
+          toolDetector: i.resolve<IRouterToolDetector>(),
+          cliAudit: i.resolve<IRouterCliAudit>(),
+        ),
+      )
+      ..registerFactory<RouterAuditCubit>(
+        () => RouterAuditCubit(
+          service: i.resolve<IRouterAuditService>(),
+          wordlistService: i.resolve<RouterWordlistService>(),
+        ),
+      )
       ..registerFactory<BettercapCubit>(
         () => BettercapCubit(
           engineService: i.resolve<IBettercapEngineService>(),
@@ -365,7 +428,10 @@ abstract final class IoCManager {
         ),
       )
       ..registerLazySingleton<ISoftwareService>(
-        () => SoftwareService(repository: i.resolve<ISoftwareRepository>()),
+        () => SoftwareService(
+          repository: i.resolve<ISoftwareRepository>(),
+          routerToolDetector: i.resolve<IRouterToolDetector>(),
+        ),
       )
       ..registerLazySingleton<IDebugEventsRepository>(
         () => DebugEventsRepository(feed: i.resolve<ILogFeed>()),

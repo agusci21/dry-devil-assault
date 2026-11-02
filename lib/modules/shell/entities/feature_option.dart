@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 /// Entradas de feature que muestra el panel de navegación lateral.
 ///
 /// `home`, `networkScan` (Nmap), `history` (selector por servicio),
-/// `handshakeCapture` (hcxtools), `hashcat` y `bettercap` están implementados.
+/// `handshakeCapture` (hcxtools), `hashcat`, `bettercap` y `routerAudit`
+/// están implementados.
 /// El resto son "opciones potenciales": al seleccionarlas se renderiza un
 /// marcador `ComingSoon` hasta que un módulo las implemente y las enrute.
 enum FeatureOption {
@@ -14,6 +15,7 @@ enum FeatureOption {
   handshakeCapture(label: 'Captura de handshakes', icon: Icons.wifi_lock),
   hashcat(label: 'Hashcat', icon: Icons.password),
   bettercap(label: 'Bettercap', icon: Icons.bolt),
+  routerAudit(label: 'Auditoría de router', icon: Icons.router_outlined),
   settings(label: 'Ajustes', icon: Icons.settings_outlined);
 
   const FeatureOption({required this.label, required this.icon});

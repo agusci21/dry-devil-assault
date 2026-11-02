@@ -94,11 +94,7 @@ final class SoftwareRepository implements ISoftwareRepository {
           'version': ?version,
         },
       );
-      return SoftwareTool(
-        id: id,
-        installed: installed,
-        version: version,
-      );
+      return SoftwareTool(id: id, installed: installed, version: version);
     } catch (error) {
       _logger.warning(
         'software.probe_failed',
@@ -125,10 +121,7 @@ final class SoftwareRepository implements ISoftwareRepository {
     } catch (error) {
       return _failure(
         'software.privilege_check_failed',
-        CouldNotExecute(
-          'software_privilege_check_failed',
-          details: '$error',
-        ),
+        CouldNotExecute('software_privilege_check_failed', details: '$error'),
       );
     }
   }
