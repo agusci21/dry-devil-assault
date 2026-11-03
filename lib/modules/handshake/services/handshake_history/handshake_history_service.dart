@@ -9,9 +9,8 @@ import 'package:dry_devil/modules/handshake/services/handshake_history/input_out
 
 /// `IHandshakeHistoryService` implementation.
 final class HandshakeHistoryService implements IHandshakeHistoryService {
-  HandshakeHistoryService({
-    required IHandshakeHistoryRepository repository,
-  }) : _repository = repository;
+  HandshakeHistoryService({required IHandshakeHistoryRepository repository})
+    : _repository = repository;
 
   final IHandshakeHistoryRepository _repository;
 

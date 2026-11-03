@@ -30,8 +30,24 @@ import 'package:dry_devil/integrations/injector/i_injector.dart';
 import 'package:dry_devil/integrations/injector/injector.dart';
 import 'package:dry_devil/integrations/logging/in_memory_log_sink.dart';
 import 'package:dry_devil/integrations/logging/logging_process_runner.dart';
+import 'package:dry_devil/integrations/msf_output/i_msf_rc_output.dart';
+import 'package:dry_devil/integrations/msf_output/msf_rc_output.dart';
+import 'package:dry_devil/integrations/msf_search/i_msf_search.dart';
+import 'package:dry_devil/integrations/msf_search/msf_search.dart';
 import 'package:dry_devil/integrations/nmap_output/i_nmap_xml_output.dart';
 import 'package:dry_devil/integrations/nmap_output/nmap_xml_output.dart';
+import 'package:dry_devil/integrations/nse_scripts/i_nse_script_index.dart';
+import 'package:dry_devil/integrations/nse_scripts/nse_script_index.dart';
+import 'package:dry_devil/integrations/openvas/docker_compose_runtime.dart';
+import 'package:dry_devil/integrations/openvas/gvm_bridge_client.dart';
+import 'package:dry_devil/integrations/openvas/gvm_server_discovery.dart';
+import 'package:dry_devil/integrations/openvas/i_docker_compose_runtime.dart';
+import 'package:dry_devil/integrations/openvas/i_gvm_bridge_client.dart';
+import 'package:dry_devil/integrations/openvas/i_gvm_server_discovery.dart';
+import 'package:dry_devil/integrations/openvas/i_openvas_endpoint_source.dart';
+import 'package:dry_devil/integrations/openvas/i_openvas_requirements_probe.dart';
+import 'package:dry_devil/integrations/openvas/openvas_endpoint_source.dart';
+import 'package:dry_devil/integrations/openvas/openvas_requirements_probe.dart';
 import 'package:dry_devil/integrations/process/i_process_runner.dart';
 import 'package:dry_devil/integrations/process/process_runner.dart';
 import 'package:dry_devil/integrations/router_admin/chromedriver_browser_audit.dart';
@@ -50,13 +66,17 @@ import 'package:dry_devil/integrations/storage/hive_handshake_history_store.dart
 import 'package:dry_devil/integrations/storage/hive_hashcat_job_store.dart';
 import 'package:dry_devil/integrations/storage/hive_nmap_history_store.dart';
 import 'package:dry_devil/integrations/storage/hive_settings_store.dart';
+import 'package:dry_devil/integrations/storage/hive_vulnerability_scan_store.dart';
 import 'package:dry_devil/integrations/storage/i_bettercap_store.dart';
 import 'package:dry_devil/integrations/storage/i_handshake_history_store.dart';
 import 'package:dry_devil/integrations/storage/i_hashcat_job_store.dart';
 import 'package:dry_devil/integrations/storage/i_nmap_history_store.dart';
 import 'package:dry_devil/integrations/storage/i_settings_store.dart';
+import 'package:dry_devil/integrations/storage/i_vulnerability_scan_store.dart';
 import 'package:dry_devil/integrations/system_info_source/i_system_info_source.dart';
 import 'package:dry_devil/integrations/system_info_source/system_info_source.dart';
+import 'package:dry_devil/integrations/vuln_tools/i_vuln_tool_probe.dart';
+import 'package:dry_devil/integrations/vuln_tools/vuln_tool_probe.dart';
 import 'package:dry_devil/modules/bettercap/components/bettercap_panel/cubit/bettercap_cubit.dart';
 import 'package:dry_devil/modules/bettercap/repositories/bettercap_engine/bettercap_engine_repository.dart';
 import 'package:dry_devil/modules/bettercap/repositories/bettercap_engine/i_bettercap_engine_repository.dart';
@@ -119,6 +139,9 @@ import 'package:dry_devil/modules/nmap/services/nmap_history/i_nmap_history_serv
 import 'package:dry_devil/modules/nmap/services/nmap_history/nmap_history_service.dart';
 import 'package:dry_devil/modules/nmap/services/report_parser/i_nmap_report_parser.dart';
 import 'package:dry_devil/modules/nmap/services/report_parser/nmap_report_parser.dart';
+import 'package:dry_devil/modules/openvas/components/openvas_settings_section/cubit/open_vas_settings_cubit.dart';
+import 'package:dry_devil/modules/openvas/services/runtime/i_openvas_runtime_service.dart';
+import 'package:dry_devil/modules/openvas/services/runtime/openvas_runtime_service.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/cubit/settings_cubit.dart';
 import 'package:dry_devil/modules/settings/repositories/i_settings_repository.dart';
 import 'package:dry_devil/modules/settings/repositories/settings_repository.dart';
@@ -130,6 +153,24 @@ import 'package:dry_devil/modules/software/repositories/software/i_software_repo
 import 'package:dry_devil/modules/software/repositories/software/software_repository.dart';
 import 'package:dry_devil/modules/software/services/software/i_software_service.dart';
 import 'package:dry_devil/modules/software/services/software/software_service.dart';
+import 'package:dry_devil/modules/vulnerabilities/components/vulnerabilities_panel/cubit/vulnerabilities_cubit.dart';
+import 'package:dry_devil/modules/vulnerabilities/repositories/exploit/exploit_repository.dart';
+import 'package:dry_devil/modules/vulnerabilities/repositories/exploit/i_exploit_repository.dart';
+import 'package:dry_devil/modules/vulnerabilities/repositories/vuln_history/i_vulnerability_history_repository.dart';
+import 'package:dry_devil/modules/vulnerabilities/repositories/vuln_history/vulnerability_history_repository.dart';
+import 'package:dry_devil/modules/vulnerabilities/repositories/vuln_scan/i_vuln_scan_repository.dart';
+import 'package:dry_devil/modules/vulnerabilities/repositories/vuln_scan/vuln_scan_repository.dart';
+import 'package:dry_devil/modules/vulnerabilities/services/command_builder/i_vuln_command_builder.dart';
+import 'package:dry_devil/modules/vulnerabilities/services/command_builder/vuln_command_builder.dart';
+import 'package:dry_devil/modules/vulnerabilities/services/exploit/exploit_service.dart';
+import 'package:dry_devil/modules/vulnerabilities/services/exploit/i_exploit_service.dart';
+import 'package:dry_devil/modules/vulnerabilities/services/exploit_catalog/exploit_catalog.dart';
+import 'package:dry_devil/modules/vulnerabilities/services/exploit_catalog/i_exploit_catalog.dart';
+import 'package:dry_devil/modules/vulnerabilities/services/vuln_history/i_vulnerability_history_service.dart';
+import 'package:dry_devil/modules/vulnerabilities/services/vuln_history/vulnerability_history_service.dart';
+import 'package:dry_devil/modules/vulnerabilities/services/vuln_scan/i_vuln_scan_service.dart';
+import 'package:dry_devil/modules/vulnerabilities/services/vuln_scan/open_vas_detection_runner.dart';
+import 'package:dry_devil/modules/vulnerabilities/services/vuln_scan/vuln_scan_service.dart';
 
 /// Composition root. Registers every dependency in the service locator.
 abstract final class IoCManager {
@@ -224,6 +265,108 @@ abstract final class IoCManager {
       )
       ..registerFactory<NmapHistoryCubit>(
         () => NmapHistoryCubit(service: i.resolve<INmapHistoryService>()),
+      )
+      ..registerLazySingleton<IVulnerabilityScanStore>(
+        () => const HiveVulnerabilityScanStore(),
+      )
+      ..registerLazySingleton<IVulnToolProbe>(
+        () => VulnToolProbe(processRunner: i.resolve<IProcessRunner>()),
+      )
+      ..registerLazySingleton<IVulnCommandBuilder>(
+        () => const VulnCommandBuilder(),
+      )
+      ..registerLazySingleton<IMsfRcOutput>(() => const MsfRcOutput())
+      ..registerLazySingleton<INseScriptIndex>(() => NseScriptIndex())
+      ..registerLazySingleton<IMsfSearch>(
+        () => MsfSearch(processRunner: i.resolve<IProcessRunner>()),
+      )
+      ..registerLazySingleton<IVulnerabilityHistoryRepository>(
+        () => VulnerabilityHistoryRepository(
+          store: i.resolve<IVulnerabilityScanStore>(),
+          logger: i.resolve<IAppLogger>(),
+        ),
+      )
+      ..registerLazySingleton<IVulnScanRepository>(
+        () => VulnScanRepository(
+          processRunner: i.resolve<IProcessRunner>(),
+          xmlOutputFactory: i.resolve<INmapXmlOutputFactory>(),
+          toolProbe: i.resolve<IVulnToolProbe>(),
+          logger: i.resolve<IAppLogger>(),
+        ),
+      )
+      ..registerLazySingleton<IExploitRepository>(
+        () => ExploitRepository(
+          processRunner: i.resolve<IProcessRunner>(),
+          toolProbe: i.resolve<IVulnToolProbe>(),
+          rcOutput: i.resolve<IMsfRcOutput>(),
+          nseScriptIndex: i.resolve<INseScriptIndex>(),
+          msfSearch: i.resolve<IMsfSearch>(),
+          logger: i.resolve<IAppLogger>(),
+        ),
+      )
+      ..registerLazySingleton<IOpenVasEndpointSource>(
+        () => OpenVasEndpointSource(store: i.resolve<ISettingsStore>()),
+      )
+      ..registerLazySingleton<IGvmBridgeClient>(() => GvmBridgeClient())
+      ..registerLazySingleton<IDockerComposeRuntime>(
+        () => DockerComposeRuntime(processRunner: i.resolve<IProcessRunner>()),
+      )
+      ..registerLazySingleton<IOpenVasRequirementsProbe>(
+        () => OpenVasRequirementsProbe(
+          processRunner: i.resolve<IProcessRunner>(),
+        ),
+      )
+      ..registerLazySingleton<IGvmServerDiscovery>(
+        () => GvmServerDiscovery(
+          interfacesSource: i.resolve<INetworkInterfacesSource>(),
+          client: i.resolve<IGvmBridgeClient>(),
+        ),
+      )
+      ..registerLazySingleton<OpenVasDetectionRunner>(
+        () => OpenVasDetectionRunner(client: i.resolve<IGvmBridgeClient>()),
+      )
+      ..registerLazySingleton<IVulnScanService>(
+        () => VulnScanService(
+          repository: i.resolve<IVulnScanRepository>(),
+          commandBuilder: i.resolve<IVulnCommandBuilder>(),
+          reportParser: i.resolve<INmapReportParser>(),
+          endpointSource: i.resolve<IOpenVasEndpointSource>(),
+          bridgeClient: i.resolve<IGvmBridgeClient>(),
+          openVasRunner: i.resolve<OpenVasDetectionRunner>(),
+        ),
+      )
+      ..registerLazySingleton<IOpenVasRuntimeService>(
+        () => OpenVasRuntimeService(
+          runtime: i.resolve<IDockerComposeRuntime>(),
+          probe: i.resolve<IOpenVasRequirementsProbe>(),
+          bridgeClient: i.resolve<IGvmBridgeClient>(),
+          discovery: i.resolve<IGvmServerDiscovery>(),
+          endpointSource: i.resolve<IOpenVasEndpointSource>(),
+        ),
+      )
+      ..registerLazySingleton<IExploitCatalog>(() => const ExploitCatalog())
+      ..registerLazySingleton<IExploitService>(
+        () => ExploitService(
+          repository: i.resolve<IExploitRepository>(),
+          catalog: i.resolve<IExploitCatalog>(),
+          toolProbe: i.resolve<IVulnToolProbe>(),
+        ),
+      )
+      ..registerLazySingleton<IVulnerabilityHistoryService>(
+        () => VulnerabilityHistoryService(
+          repository: i.resolve<IVulnerabilityHistoryRepository>(),
+        ),
+      )
+      ..registerFactory<VulnerabilitiesCubit>(
+        () => VulnerabilitiesCubit(
+          vulnScanService: i.resolve<IVulnScanService>(),
+          exploitService: i.resolve<IExploitService>(),
+          historyService: i.resolve<IVulnerabilityHistoryService>(),
+        ),
+      )
+      ..registerFactory<OpenVasSettingsCubit>(
+        () =>
+            OpenVasSettingsCubit(service: i.resolve<IOpenVasRuntimeService>()),
       )
       ..registerLazySingleton<IHandshakeRepository>(
         () => HandshakeRepository(

@@ -5,8 +5,7 @@ sealed class StartHandshakeCaptureOutput {
   const StartHandshakeCaptureOutput();
 }
 
-final class StartHandshakeCaptureSuccess
-    extends StartHandshakeCaptureOutput {
+final class StartHandshakeCaptureSuccess extends StartHandshakeCaptureOutput {
   const StartHandshakeCaptureSuccess(this.session);
 
   final HandshakeSession session;

@@ -7,6 +7,7 @@ import 'package:dry_devil/core/widgets/dd_progress.dart';
 import 'package:dry_devil/core/widgets/dd_scroll_area.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
+import 'package:dry_devil/modules/openvas/components/openvas_settings_section/openvas_settings_section.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/cubit/settings_cubit.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/cubit/settings_state.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/widgets/bettercap_module_section.dart';
@@ -98,35 +99,42 @@ class _SettingsPanelState extends State<SettingsPanel> {
                   ),
                   const SizedBox(height: DdSpacing.sm),
                 ],
-                if (state.section == SettingsSection.general) ...[
-                  LogLevelSection(
-                    logLevel: state.settings.logLevel,
-                    onChanged: _cubit.setLogLevel,
+                switch (state.section) {
+                  SettingsSection.general => Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      LogLevelSection(
+                        logLevel: state.settings.logLevel,
+                        onChanged: _cubit.setLogLevel,
+                      ),
+                      const SizedBox(height: DdSpacing.sm),
+                      DebugConsoleSection(
+                        enabled: state.settings.debugHttpEnabled,
+                        port: state.settings.debugHttpPort,
+                        onEnabledChanged: _cubit.setDebugEnabled,
+                        onPortChanged: _cubit.setDebugPort,
+                      ),
+                      const SizedBox(height: DdSpacing.sm),
+                      LogDirectorySection(
+                        configuredDirectory: state.configuredLogDirectory,
+                        browsePath: state.browsePath,
+                        writable: state.writable,
+                        directories: state.directories,
+                        hasCustomDirectory: state.settings.logDirectory != null,
+                        onReset: _cubit.clearLogDirectory,
+                        onUp: _cubit.goUp,
+                        onSelect: _cubit.selectCurrentDirectory,
+                        onOpen: _cubit.openDirectory,
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: DdSpacing.sm),
-                  DebugConsoleSection(
-                    enabled: state.settings.debugHttpEnabled,
-                    port: state.settings.debugHttpPort,
-                    onEnabledChanged: _cubit.setDebugEnabled,
-                    onPortChanged: _cubit.setDebugPort,
-                  ),
-                  const SizedBox(height: DdSpacing.sm),
-                  LogDirectorySection(
-                    configuredDirectory: state.configuredLogDirectory,
-                    browsePath: state.browsePath,
-                    writable: state.writable,
-                    directories: state.directories,
-                    hasCustomDirectory: state.settings.logDirectory != null,
-                    onReset: _cubit.clearLogDirectory,
-                    onUp: _cubit.goUp,
-                    onSelect: _cubit.selectCurrentDirectory,
-                    onOpen: _cubit.openDirectory,
-                  ),
-                ] else
-                  BettercapModuleSection(
+                  SettingsSection.bettercap => BettercapModuleSection(
                     level: state.settings.bettercapNmapAssistLevel,
                     onChanged: _cubit.setNmapAssistLevel,
                   ),
+                  SettingsSection.openvas => const OpenVasSettingsSection(),
+                },
               ],
             ),
           );

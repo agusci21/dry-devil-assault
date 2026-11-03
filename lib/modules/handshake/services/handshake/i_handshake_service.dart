@@ -21,9 +21,7 @@ abstract interface class IHandshakeService {
     ListWirelessInterfacesInput input,
   );
 
-  Future<ScanAccessPointsOutput> scanAccessPoints(
-    ScanAccessPointsInput input,
-  );
+  Future<ScanAccessPointsOutput> scanAccessPoints(ScanAccessPointsInput input);
 
   Future<StartHandshakeCaptureOutput> startCapture(
     StartHandshakeCaptureInput input,

@@ -87,11 +87,12 @@ SKIP_BUILD=1 ./scripts/redeploy_raspi.sh   # reutiliza el .deb más reciente de 
 ```
 
 El script calcula el hash local y consulta la versión instalada en la Pi. Si
-coinciden y `FORCE!=1`, termina con `status=skipped` **antes** de compilar,
-purgar o reiniciar. Si hay cambios: compila el `.deb` arm64 (salvo
-`SKIP_BUILD=1`), detiene y purga la versión anterior, copia e instala el paquete
-nuevo, reinicia el servicio y muestra los últimos ochenta logs. Pide la
-contraseña de `sudo` en la Pi.
+coinciden y `FORCE!=1`, termina con `status=skipped` **antes** de borrar
+`dist/`, compilar, purgar o reiniciar. Si hay cambios, el orden es: borra
+`dist/`, compila el `.deb` arm64 (salvo `SKIP_BUILD=1`), lo copia a la Pi,
+detiene y purga la versión anterior, instala el paquete nuevo, reinicia el
+servicio y muestra los últimos ochenta logs. Pide la contraseña de `sudo` en la
+Pi una sola vez (desinstalar e instalar van en la misma sesión SSH).
 
 `SKIP_BUILD=1` solo tiene sentido si el `.deb` más reciente de `dist/`
 corresponde a las fuentes actuales; si no hay cambios tampoco instala.
@@ -370,6 +371,45 @@ En el dispositivo la app corre como root, así que `nmap` se ejecuta directament
 En un portátil de desarrollo con usuario normal, la feature Nmap antepone
 `sudo -n`; si sudo requiere contraseña, el escaneo falla con un mensaje en la
 consola. Ver `docs/features/nmap/flow.md`.
+
+## OpenVAS (opcional)
+
+El módulo **Vulnerabilidades** puede usar OpenVAS además de Nmap NSE. El
+servidor Greenbone corre **fuera de la app**, en un host de laboratorio; Dry
+Devil solo consume el **bridge HTTP** en el puerto `9391`.
+
+### Requisitos del servidor
+
+| Recurso | Recomendado |
+|---|---|
+| RAM | **8 GB** (los feeds, Postgres y `openvasd` no caben en 512 MB) |
+| Disco | **20–40 GB** para feeds, base de datos y reportes |
+| Software | Docker Engine + plugin Compose v2 |
+
+- **La Pi Zero 2 W no soporta el servidor local**: úsala solo como cliente y
+  apunta el endpoint a un servidor remoto de la LAN.
+- El compose no incluye GSA/nginx. **No hay UI web ni `127.0.0.1:9392`**: la
+  única superficie es el bridge en `0.0.0.0:9391`.
+- El **primer arranque** descarga feeds y tarda **20–45 min**. Hasta que
+  termine, los scans responden `409 feeds_not_ready`; la UI lo muestra como
+  *feeds sincronizando*.
+- El bridge **no tiene autenticación ni TLS**. Debe escucharse solo en la LAN
+  de laboratorio, con firewall si hace falta; **nunca** lo publiques a
+  Internet. No se guardan secretos en la app: el password GMP vive en el
+  `.env` del servidor.
+
+### Comandos
+
+```bash
+docker compose -f deploy/openvas/openvas-docker-compose.yaml \
+  --env-file deploy/openvas/.env up -d
+docker compose -f deploy/openvas/openvas-docker-compose.yaml ps
+curl -s http://<ip-del-servidor>:9391/health
+```
+
+Después, en **Ajustes → OpenVAS**, pulsa **Descubrir** o elige el servidor
+manual y guárdalo. Ver [`deploy/openvas/README.md`](../deploy/openvas/README.md)
+para volúmenes, tags, seguridad y diagnóstico.
 
 ## Bettercap
 

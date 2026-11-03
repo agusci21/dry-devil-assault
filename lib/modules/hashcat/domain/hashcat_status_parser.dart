@@ -70,10 +70,7 @@ abstract final class HashcatStatusParser {
     r'^Time\.Estimated\.+:\s*(.+)$',
     caseSensitive: false,
   );
-  static final RegExp _eta = RegExp(
-    r'\((\d+)\s*secs?\)',
-    caseSensitive: false,
-  );
+  static final RegExp _eta = RegExp(r'\((\d+)\s*secs?\)', caseSensitive: false);
   static final RegExp _speed = RegExp(
     r'([\d.]+)\s*([kKmMgGtT]?)H/s',
     caseSensitive: false,
@@ -137,8 +134,7 @@ abstract final class HashcatStatusParser {
           0;
     }
 
-    final speed =
-        _asDouble(map['speed']) ?? _firstNumber(map['speed_monitor']);
+    final speed = _asDouble(map['speed']) ?? _firstNumber(map['speed_monitor']);
     final etaSeconds = _asInt(map['eta']) ?? _asInt(map['time_estimated']);
 
     String? estimatedStop;

@@ -73,14 +73,13 @@ abstract final class HashcatDeviceParser {
     }
     flush();
 
-    return devices.values.toList()
-      ..sort((a, b) {
-        final byBackend = a.backendName.toLowerCase().compareTo(
-          b.backendName.toLowerCase(),
-        );
-        if (byBackend != 0) return byBackend;
-        return a.deviceId.compareTo(b.deviceId);
-      });
+    return devices.values.toList()..sort((a, b) {
+      final byBackend = a.backendName.toLowerCase().compareTo(
+        b.backendName.toLowerCase(),
+      );
+      if (byBackend != 0) return byBackend;
+      return a.deviceId.compareTo(b.deviceId);
+    });
   }
 
   static int? _memory(String value) {

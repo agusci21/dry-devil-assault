@@ -7,7 +7,8 @@ import 'package:dry_devil/modules/handshake/entities/handshake_record.dart';
 sealed class HandshakeHistoryState extends Equatable {
   const HandshakeHistoryState();
 
-  @override List<Object?> get props => const [];
+  @override
+  List<Object?> get props => const [];
 }
 
 final class HandshakeHistoryInitial extends HandshakeHistoryState {

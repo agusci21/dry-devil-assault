@@ -81,10 +81,7 @@ class _SystemInfoView extends StatelessWidget {
           DdInfoRow(label: 'Sistema operativo', value: info.osName),
           DdInfoRow(label: 'Kernel', value: info.kernelVersion),
           DdInfoRow(label: 'CPU', value: info.cpuModel),
-          DdInfoRow(
-            label: 'Uptime',
-            value: Format.uptime(info.uptimeSeconds),
-          ),
+          DdInfoRow(label: 'Uptime', value: Format.uptime(info.uptimeSeconds)),
           DdInfoRow(label: 'Carga (1/5/15m)', value: load),
           DdInfoRow(label: 'Memoria', value: memory),
           DdInfoRow(

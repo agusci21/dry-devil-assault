@@ -1,7 +1,15 @@
 import 'package:equatable/equatable.dart';
 
 /// Importance category of a live capture notification.
-enum HandshakeEventKind { accessPoint, client, eapol, complete, pmkid, warning, error }
+enum HandshakeEventKind {
+  accessPoint,
+  client,
+  eapol,
+  complete,
+  pmkid,
+  warning,
+  error,
+}
 
 /// One readable notification shown in the live console.
 ///

@@ -47,8 +47,7 @@ final class FileLogSink implements ILogSink {
       maxBytes: maxBytes,
       maxFiles: maxFiles,
       onError: onError,
-      openFile:
-          openFile ?? (path) => File(path).open(mode: FileMode.append),
+      openFile: openFile ?? (path) => File(path).open(mode: FileMode.append),
     );
     await sink._open();
     return sink;

@@ -39,9 +39,11 @@ import 'package:dry_devil/modules/settings/components/settings_panel/cubit/setti
 import 'package:dry_devil/modules/settings/components/settings_panel/settings_panel.dart';
 import 'package:dry_devil/modules/shell/components/app_shell/cubit/app_shell_cubit.dart';
 import 'package:dry_devil/modules/shell/components/app_shell/cubit/app_shell_state.dart';
-import 'package:dry_devil/modules/shell/components/coming_soon/coming_soon.dart';
 import 'package:dry_devil/modules/shell/components/history_panel/history_panel.dart';
 import 'package:dry_devil/modules/shell/entities/feature_option.dart';
+import 'package:dry_devil/modules/vulnerabilities/components/vulnerabilities_panel/cubit/vulnerabilities_cubit.dart';
+import 'package:dry_devil/modules/vulnerabilities/components/vulnerabilities_panel/cubit/vulnerabilities_state.dart';
+import 'package:dry_devil/modules/vulnerabilities/components/vulnerabilities_panel/vulnerabilities_panel.dart';
 
 /// App shell: fullscreen layout with an overlay feature panel and a content
 /// area.
@@ -67,6 +69,7 @@ class _AppShellState extends State<AppShell> {
   HashcatCubit? _hashcatCubit;
   BettercapCubit? _bettercapCubit;
   SettingsCubit? _settingsCubit;
+  VulnerabilitiesCubit? _vulnerabilitiesCubit;
   HashcatLaunchData? _hashcatData;
   HistoryFeature _historyFeature = HistoryFeature.networkScans;
   bool _historyDetailOpen = false;
@@ -81,12 +84,18 @@ class _AppShellState extends State<AppShell> {
     _bettercapCubit = null;
     _settingsCubit?.close();
     _settingsCubit = null;
+    _disposeVulnerabilitiesCubit();
     super.dispose();
   }
 
   void _disposeNmapCubit() {
     _nmapCubit?.close();
     _nmapCubit = null;
+  }
+
+  void _disposeVulnerabilitiesCubit() {
+    _vulnerabilitiesCubit?.close();
+    _vulnerabilitiesCubit = null;
   }
 
   void _disposeHandshakeCubit() {
@@ -295,6 +304,9 @@ class _AppShellState extends State<AppShell> {
           if (state.selected != FeatureOption.hashcat) {
             _disposeHashcatCubit();
           }
+          if (state.selected != FeatureOption.vulnerabilityScan) {
+            _disposeVulnerabilitiesCubit();
+          }
           _speedDialOpen.value = false;
           _historyDetailOpen = false;
         },
@@ -383,6 +395,10 @@ class _AppShellState extends State<AppShell> {
     final nmapCubit = state.selected == FeatureOption.networkScan
         ? (_nmapCubit ??= IoCManager.get<NmapCubit>())
         : null;
+    final vulnerabilitiesCubit =
+        state.selected == FeatureOption.vulnerabilityScan
+        ? (_vulnerabilitiesCubit ??= IoCManager.get<VulnerabilitiesCubit>())
+        : null;
     final handshakeCubit = state.selected == FeatureOption.handshakeCapture
         ? _captureCubit()
         : state.selected == FeatureOption.hashcat
@@ -451,6 +467,25 @@ class _AppShellState extends State<AppShell> {
               nmapState: nmapState,
             ),
           )
+        else if (!hideHeader && vulnerabilitiesCubit != null)
+          BlocBuilder<VulnerabilitiesCubit, VulnerabilitiesState>(
+            bloc: vulnerabilitiesCubit,
+            buildWhen: (previous, current) =>
+                previous.step != current.step ||
+                previous.phase != current.phase ||
+                previous.hasPrevious != current.hasPrevious ||
+                previous.canGoNext != current.canGoNext ||
+                previous.selectedFinding != current.selectedFinding ||
+                previous.target != current.target ||
+                previous.message != current.message,
+            builder: (context, vulnerabilitiesState) =>
+                _buildVulnerabilitiesHeader(
+                  state,
+                  compact,
+                  cubit: vulnerabilitiesCubit,
+                  vulnerabilitiesState: vulnerabilitiesState,
+                ),
+          )
         else if (!hideHeader && handshakeHeaderCubit != null)
           BlocBuilder<HandshakeCubit, HandshakeState>(
             bloc: handshakeHeaderCubit,
@@ -495,6 +530,7 @@ class _AppShellState extends State<AppShell> {
               hashcatCubit,
               bettercapCubit,
               settingsCubit,
+              vulnerabilitiesCubit,
             ),
           ),
         ),
@@ -674,9 +710,11 @@ class _AppShellState extends State<AppShell> {
           ),
           const SizedBox(width: DdSpacing.xs),
           Icon(
-            section == SettingsSection.general
-                ? Icons.tune
-                : Icons.radar_outlined,
+            switch (section) {
+              SettingsSection.general => Icons.tune,
+              SettingsSection.bettercap => Icons.radar_outlined,
+              SettingsSection.openvas => Icons.dns_outlined,
+            },
             key: const ValueKey<String>('settings-section-icon'),
             size: compact ? 24 : 28,
             color: AppColors.primary,
@@ -715,19 +753,21 @@ class _AppShellState extends State<AppShell> {
             ),
           ),
           SizedBox(width: gap),
-          Semantics(
-            button: true,
-            label: 'Guardar ajustes',
-            child: DdIconButton(
-              key: const ValueKey<String>('settings-save'),
-              icon: Icons.save,
-              size: controlSize,
-              onPressed: settingsState.isLoading || settingsState.isSaving
-                  ? null
-                  : cubit.save,
+          if (section != SettingsSection.openvas) ...[
+            Semantics(
+              button: true,
+              label: 'Guardar ajustes',
+              child: DdIconButton(
+                key: const ValueKey<String>('settings-save'),
+                icon: Icons.save,
+                size: controlSize,
+                onPressed: settingsState.isLoading || settingsState.isSaving
+                    ? null
+                    : cubit.save,
+              ),
             ),
-          ),
-          SizedBox(width: gap),
+            SizedBox(width: gap),
+          ],
           Semantics(
             button: true,
             label: 'Apagar',
@@ -863,6 +903,111 @@ class _AppShellState extends State<AppShell> {
         ],
       ),
     );
+  }
+
+  /// App bar for Vulnerabilidades: the step chevrons live here, like Nmap, so
+  /// the panel body only holds the step content.
+  Widget _buildVulnerabilitiesHeader(
+    AppShellState state,
+    bool compact, {
+    required VulnerabilitiesCubit cubit,
+    required VulnerabilitiesState vulnerabilitiesState,
+  }) {
+    final padding = compact ? DdSpacing.xs : DdSpacing.md;
+    final gap = compact ? DdSpacing.sm : DdSpacing.md;
+    final controlSize = compact ? 40.0 : 48.0;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        padding,
+        compact ? DdSpacing.xs : DdSpacing.md,
+        padding,
+        0,
+      ),
+      child: Row(
+        children: [
+          DdIconButton(
+            icon: Icons.menu,
+            size: controlSize,
+            onPressed: _toggleFeaturePanel,
+          ),
+          SizedBox(width: gap),
+          Semantics(
+            button: true,
+            label: 'Paso anterior',
+            child: DdIconButton(
+              key: const ValueKey<String>('vuln-step-previous'),
+              icon: Icons.chevron_left,
+              size: controlSize,
+              onPressed: vulnerabilitiesState.hasPrevious
+                  ? cubit.previousStep
+                  : null,
+            ),
+          ),
+          const SizedBox(width: DdSpacing.xs),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DdText(
+                  state.selected.label,
+                  variant: compact ? DdTextVariant.body : DdTextVariant.heading,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                DdText(
+                  _vulnerabilitiesSubtitle(vulnerabilitiesState),
+                  variant: DdTextVariant.caption,
+                  color: AppColors.textSecondary,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: DdSpacing.xs),
+          Semantics(
+            button: true,
+            label: 'Paso siguiente',
+            child: DdIconButton(
+              key: const ValueKey<String>('vuln-step-next'),
+              icon: Icons.chevron_right,
+              size: controlSize,
+              onPressed: vulnerabilitiesState.canGoNext ? cubit.nextStep : null,
+            ),
+          ),
+          SizedBox(width: gap),
+          Semantics(
+            button: true,
+            label: 'Apagar',
+            child: DdIconButton(
+              icon: Icons.power_settings_new,
+              size: controlSize,
+              onPressed: _cubit.closeApp,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _vulnerabilitiesSubtitle(VulnerabilitiesState state) {
+    final step = state.step;
+    final label = step == VulnerabilitiesStep.detection
+        ? 'Detección'
+        : 'Explotación';
+    final running =
+        state.phase == VulnRunPhase.running ||
+        state.phase == VulnRunPhase.finishing;
+    final parts = <String>[
+      'Paso ${step.index + 1}/${VulnerabilitiesStep.values.length}',
+      label,
+      if (state.target.isValid) state.target.toNmapText(),
+      if (running)
+        step == VulnerabilitiesStep.detection ? 'Escaneando…' : 'Explotando…',
+    ];
+    return parts.join(' · ');
   }
 
   Widget _hostSubtitle(NmapState state, NmapHost host) {
@@ -1179,6 +1324,7 @@ class _AppShellState extends State<AppShell> {
     HashcatCubit? hashcatCubit,
     BettercapCubit? bettercapCubit,
     SettingsCubit? settingsCubit,
+    VulnerabilitiesCubit? vulnerabilitiesCubit,
   ) => switch (option) {
     FeatureOption.home => const HomePanel(),
     FeatureOption.networkScan => NmapPanel(cubit: nmapCubit, ownsCubit: false),
@@ -1212,7 +1358,10 @@ class _AppShellState extends State<AppShell> {
       cubit: settingsCubit,
       ownsCubit: false,
     ),
-    _ => ComingSoon(featureLabel: option.label),
+    FeatureOption.vulnerabilityScan => VulnerabilitiesPanel(
+      cubit: vulnerabilitiesCubit,
+      ownsCubit: false,
+    ),
   };
 }
 

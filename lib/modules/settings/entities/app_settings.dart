@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 
 import 'package:dry_devil/core/logging/app_log_level.dart';
+import 'package:dry_devil/modules/openvas/entities/openvas_endpoint.dart';
 import 'package:dry_devil/modules/settings/entities/nmap_assist_level.dart';
 
 /// Operator-configurable application settings.
@@ -14,6 +15,7 @@ final class AppSettings extends Equatable {
     this.debugHttpEnabled = false,
     this.debugHttpPort = defaultDebugHttpPort,
     this.bettercapNmapAssistLevel = NmapAssistLevel.defaultLevel,
+    this.openvasEndpoint,
   });
 
   /// Version written into every persisted document.
@@ -48,6 +50,12 @@ final class AppSettings extends Equatable {
   /// [NmapAssistLevel.defaultLevel].
   final NmapAssistLevel bettercapNmapAssistLevel;
 
+  /// Endpoint OpenVAS elegido por el operador; `null` si aún no eligió uno.
+  ///
+  /// El bridge no usa autenticación, así que aquí no se persiste ningún
+  /// secreto.
+  final OpenVasEndpoint? openvasEndpoint;
+
   AppSettings copyWith({
     String? logDirectory,
     bool clearLogDirectory = false,
@@ -55,6 +63,8 @@ final class AppSettings extends Equatable {
     bool? debugHttpEnabled,
     int? debugHttpPort,
     NmapAssistLevel? bettercapNmapAssistLevel,
+    OpenVasEndpoint? openvasEndpoint,
+    bool clearOpenvasEndpoint = false,
   }) {
     return AppSettings(
       logDirectory: clearLogDirectory
@@ -65,6 +75,9 @@ final class AppSettings extends Equatable {
       debugHttpPort: debugHttpPort ?? this.debugHttpPort,
       bettercapNmapAssistLevel:
           bettercapNmapAssistLevel ?? this.bettercapNmapAssistLevel,
+      openvasEndpoint: clearOpenvasEndpoint
+          ? null
+          : (openvasEndpoint ?? this.openvasEndpoint),
     );
   }
 
@@ -76,6 +89,7 @@ final class AppSettings extends Equatable {
       'debugHttpEnabled': debugHttpEnabled,
       'debugHttpPort': debugHttpPort,
       'bettercapNmapAssistLevel': bettercapNmapAssistLevel.value,
+      if (openvasEndpoint != null) 'openvasEndpoint': openvasEndpoint!.toMap(),
     };
   }
 
@@ -118,12 +132,17 @@ final class AppSettings extends Equatable {
       rawNmapAssistLevel is int ? rawNmapAssistLevel : null,
     );
 
+    // Ausente o inválido se normaliza a `null`: no se elige un endpoint por
+    // el operador.
+    final openvasEndpoint = OpenVasEndpoint.fromMap(map['openvasEndpoint']);
+
     return AppSettings(
       logDirectory: logDirectory,
       logLevel: logLevel,
       debugHttpEnabled: debugHttpEnabled,
       debugHttpPort: debugHttpPort,
       bettercapNmapAssistLevel: bettercapNmapAssistLevel,
+      openvasEndpoint: openvasEndpoint,
     );
   }
 
@@ -134,5 +153,6 @@ final class AppSettings extends Equatable {
     debugHttpEnabled,
     debugHttpPort,
     bettercapNmapAssistLevel,
+    openvasEndpoint,
   ];
 }

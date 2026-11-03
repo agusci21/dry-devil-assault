@@ -78,10 +78,7 @@ final class HashcatService implements IHashcatService {
     WriteSsidWordlistInput input,
   ) async {
     final result = await _repository.writeSsidWordlist(
-      WriteSsidWordlistQuery(
-        jobId: input.jobId,
-        candidates: input.candidates,
-      ),
+      WriteSsidWordlistQuery(jobId: input.jobId, candidates: input.candidates),
     );
     return result.fold(
       onSuccess: HashcatWordlistWriteSuccess.new,
@@ -179,10 +176,7 @@ final class HashcatService implements IHashcatService {
 
   static String _defaultId() {
     final now = DateTime.now().millisecondsSinceEpoch;
-    final suffix = _random
-        .nextInt(0xFFFFFF)
-        .toRadixString(16)
-        .padLeft(6, '0');
+    final suffix = _random.nextInt(0xFFFFFF).toRadixString(16).padLeft(6, '0');
     return 'dd_${now}_$suffix';
   }
 }

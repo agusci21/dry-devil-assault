@@ -38,9 +38,8 @@ final class HcxCaptureFiles implements IHcxCaptureFiles {
 
   @override
   Future<void> writeLines(String path, List<String> lines) async {
-    await File(path).writeAsString(
-      lines.isEmpty ? '' : '${lines.join('\n')}\n',
-    );
+    await File(path)
+        .writeAsString(lines.isEmpty ? '' : '${lines.join('\n')}\n');
   }
 
   @override

@@ -6,8 +6,7 @@ import 'package:dry_devil/modules/handshake/services/handshake_history/input_out
 import 'package:dry_devil/modules/handshake/services/handshake_history/input_output/get_history/get_history_output.dart';
 
 /// Loads saved handshake captures for the history panel.
-final class HandshakeHistoryCubit
-    extends Cubit<HandshakeHistoryState> {
+final class HandshakeHistoryCubit extends Cubit<HandshakeHistoryState> {
   HandshakeHistoryCubit({required IHandshakeHistoryService service})
     : _service = service,
       super(const HandshakeHistoryInitial());

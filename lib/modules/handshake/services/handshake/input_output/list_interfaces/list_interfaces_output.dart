@@ -5,8 +5,7 @@ sealed class ListWirelessInterfacesOutput {
   const ListWirelessInterfacesOutput();
 }
 
-final class ListWirelessInterfacesSuccess
-    extends ListWirelessInterfacesOutput {
+final class ListWirelessInterfacesSuccess extends ListWirelessInterfacesOutput {
   const ListWirelessInterfacesSuccess(this.interfaces);
 
   final List<WirelessInterface> interfaces;

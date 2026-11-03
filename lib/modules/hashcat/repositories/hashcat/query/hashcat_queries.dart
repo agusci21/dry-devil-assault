@@ -16,10 +16,7 @@ final class ListHashcatWordlistsQuery {
 
 /// Escribe el diccionario derivado de los SSID dentro del directorio del job.
 final class WriteSsidWordlistQuery {
-  const WriteSsidWordlistQuery({
-    required this.jobId,
-    required this.candidates,
-  });
+  const WriteSsidWordlistQuery({required this.jobId, required this.candidates});
 
   final String jobId;
   final List<String> candidates;
@@ -41,10 +38,7 @@ final class RestoreHashcatJobCommand {
 
 /// Pausa, reanuda o detiene el run activo.
 final class HashcatJobControlCommand {
-  const HashcatJobControlCommand({
-    required this.jobId,
-    required this.action,
-  });
+  const HashcatJobControlCommand({required this.jobId, required this.action});
 
   final String jobId;
   final HashcatJobControlAction action;

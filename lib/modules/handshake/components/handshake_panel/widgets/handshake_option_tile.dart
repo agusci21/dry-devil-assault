@@ -30,7 +30,9 @@ final class HandshakeOptionTile extends StatelessWidget {
       selected: selected,
       label: subtitle == null ? title : '$title, $subtitle',
       child: Material(
-        color: selected ? AppColors.primary.withValues(alpha: 0.12) : AppColors.surfaceAlt,
+        color: selected
+            ? AppColors.primary.withValues(alpha: 0.12)
+            : AppColors.surfaceAlt,
         borderRadius: BorderRadius.circular(10),
         child: InkWell(
           onTap: onTap,

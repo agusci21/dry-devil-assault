@@ -168,7 +168,10 @@ class _EventRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final (icon, color) = switch (event.kind) {
       HandshakeEventKind.accessPoint => (Icons.router_outlined, AppColors.info),
-      HandshakeEventKind.client => (Icons.devices_other, AppColors.textSecondary),
+      HandshakeEventKind.client => (
+        Icons.devices_other,
+        AppColors.textSecondary,
+      ),
       HandshakeEventKind.eapol => (Icons.swap_horiz, AppColors.warning),
       HandshakeEventKind.complete => (
         Icons.check_circle_outline,

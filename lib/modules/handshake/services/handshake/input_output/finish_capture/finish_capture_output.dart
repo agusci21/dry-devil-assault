@@ -5,15 +5,13 @@ sealed class FinishHandshakeCaptureOutput {
   const FinishHandshakeCaptureOutput();
 }
 
-final class FinishHandshakeCaptureSuccess
-    extends FinishHandshakeCaptureOutput {
+final class FinishHandshakeCaptureSuccess extends FinishHandshakeCaptureOutput {
   const FinishHandshakeCaptureSuccess(this.conversion);
 
   final HandshakeConversion conversion;
 }
 
-final class FinishHandshakeCaptureFailed
-    extends FinishHandshakeCaptureOutput {
+final class FinishHandshakeCaptureFailed extends FinishHandshakeCaptureOutput {
   const FinishHandshakeCaptureFailed(this.error);
 
   final AppError error;

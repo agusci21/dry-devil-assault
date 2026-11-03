@@ -42,10 +42,7 @@ final class DdMetricDial extends StatelessWidget {
               alignment: Alignment.center,
               children: [
                 if (icon != null)
-                  Positioned(
-                    top: 4,
-                    child: Icon(icon, size: 10, color: color),
-                  ),
+                  Positioned(top: 4, child: Icon(icon, size: 10, color: color)),
                 DdText(
                   '$value',
                   variant: compact ? DdTextVariant.label : DdTextVariant.body,

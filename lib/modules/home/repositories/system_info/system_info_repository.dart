@@ -13,11 +13,9 @@ import 'package:dry_devil/modules/home/repositories/system_info/query/get_system
 /// Maps the raw OS snapshot (`SystemInfoRaw`) into the domain `SystemInfo`
 /// entity at the data boundary.
 final class SystemInfoRepository implements ISystemInfoRepository {
-  SystemInfoRepository({
-    required ISystemInfoSource source,
-    IAppLogger? logger,
-  }) : _source = source,
-       _logger = logger ?? const NoopAppLogger();
+  SystemInfoRepository({required ISystemInfoSource source, IAppLogger? logger})
+    : _source = source,
+      _logger = logger ?? const NoopAppLogger();
 
   final ISystemInfoSource _source;
   final IAppLogger _logger;

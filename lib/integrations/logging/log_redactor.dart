@@ -22,7 +22,9 @@ abstract final class LogRedactor {
     caseSensitive: false,
   );
 
-  static final RegExp _urlUserInfo = RegExp(r'([a-z][a-z0-9+.-]*://)([^/\s]+)@');
+  static final RegExp _urlUserInfo = RegExp(
+    r'([a-z][a-z0-9+.-]*://)([^/\s]+)@',
+  );
 
   /// Returns a copy of [arguments] with secret values replaced by `***`.
   static List<String> redactArguments(List<String> arguments) {
@@ -55,9 +57,6 @@ abstract final class LogRedactor {
           _keyValueSecret,
           (match) => '${match.group(1)}=$_mask',
         )
-        .replaceAllMapped(
-          _urlUserInfo,
-          (match) => '${match.group(1)}$_mask@',
-        );
+        .replaceAllMapped(_urlUserInfo, (match) => '${match.group(1)}$_mask@');
   }
 }

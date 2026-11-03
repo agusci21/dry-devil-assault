@@ -14,6 +14,10 @@ enum SettingsSection {
   bettercap(
     headerTitle: 'Bettercap',
     headerSubtitle: 'Descubrimiento de hosts',
+  ),
+  openvas(
+    headerTitle: 'OpenVAS',
+    headerSubtitle: 'Servidor de vulnerabilidades',
   );
 
   const SettingsSection({

@@ -2,10 +2,7 @@ import 'package:dry_devil/modules/hashcat/repositories/hashcat/query/hashcat_que
 
 /// Entrada de [IHashcatService.controlJob].
 final class ControlHashcatJobInput {
-  const ControlHashcatJobInput({
-    required this.jobId,
-    required this.action,
-  });
+  const ControlHashcatJobInput({required this.jobId, required this.action});
 
   final String jobId;
   final HashcatJobControlAction action;

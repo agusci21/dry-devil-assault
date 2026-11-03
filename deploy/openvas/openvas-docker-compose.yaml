@@ -1,0 +1,319 @@
+name: dry-devil-openvas
+
+# Greenbone Community Edition (rolling, feed 24.10) sin GSA.
+# Base: https://raw.githubusercontent.com/greenbone/docs/main/src/_static/compose.yaml
+# Adaptado 2026-11: se quitaron gsa, gsad, gvm-config, nginx y gvm-tools.
+# La unica superficie expuesta es el bridge HTTP en 0.0.0.0:9391.
+
+services:
+  vulnerability-tests:
+    image: registry.community.greenbone.net/community/vulnerability-tests
+    restart: "no"
+    environment:
+      FEED_RELEASE: "24.10"
+      KEEP_ALIVE: 1
+    volumes:
+      - vt_data_vol:/mnt
+
+  notus-data:
+    image: registry.community.greenbone.net/community/notus-data
+    restart: "no"
+    environment:
+      KEEP_ALIVE: 1
+    volumes:
+      - notus_data_vol:/mnt
+
+  scap-data:
+    image: registry.community.greenbone.net/community/scap-data
+    restart: "no"
+    environment:
+      KEEP_ALIVE: 1
+    volumes:
+      - scap_data_vol:/mnt
+
+  cert-bund-data:
+    image: registry.community.greenbone.net/community/cert-bund-data
+    restart: "no"
+    environment:
+      KEEP_ALIVE: 1
+    volumes:
+      - cert_data_vol:/mnt
+
+  dfn-cert-data:
+    image: registry.community.greenbone.net/community/dfn-cert-data
+    restart: "no"
+    environment:
+      KEEP_ALIVE: 1
+    volumes:
+      - cert_data_vol:/mnt
+    depends_on:
+      cert-bund-data:
+        condition: service_healthy
+
+  data-objects:
+    image: registry.community.greenbone.net/community/data-objects
+    restart: "no"
+    environment:
+      FEED_RELEASE: "24.10"
+      KEEP_ALIVE: 1
+    volumes:
+      - data_objects_vol:/mnt
+
+  report-formats:
+    image: registry.community.greenbone.net/community/report-formats
+    restart: "no"
+    environment:
+      FEED_RELEASE: "24.10"
+      KEEP_ALIVE: 1
+    volumes:
+      - data_objects_vol:/mnt
+    depends_on:
+      data-objects:
+        condition: service_healthy
+
+  gpg-data:
+    image: registry.community.greenbone.net/community/gpg-data
+    restart: "no"
+    volumes:
+      - gpg_data_vol:/mnt
+
+  redis-server:
+    image: registry.community.greenbone.net/community/redis-server:stable
+    restart: unless-stopped
+    volumes:
+      - redis_socket_vol:/run/redis/
+
+  pg-gvm:
+    image: registry.community.greenbone.net/community/pg-gvm:stable
+    restart: unless-stopped
+    volumes:
+      - psql_data_vol:/var/lib/postgresql
+      - psql_socket_vol:/var/run/postgresql
+    depends_on:
+      pg-gvm-migrator:
+        condition: service_completed_successfully
+
+  pg-gvm-migrator:
+    image: registry.community.greenbone.net/community/pg-gvm-migrator:stable
+    restart: "no"
+    volumes:
+      - psql_data_vol:/var/lib/postgresql
+      - psql_socket_vol:/var/run/postgresql
+
+  gvmd:
+    image: registry.community.greenbone.net/community/gvmd:stable
+    restart: unless-stopped
+    volumes:
+      - gvmd_data_vol:/var/lib/gvm
+      - scap_data_vol:/var/lib/gvm/scap-data/
+      - cert_data_vol:/var/lib/gvm/cert-data
+      - data_objects_vol:/var/lib/gvm/data-objects/gvmd
+      - vt_data_vol:/var/lib/openvas/plugins
+      - psql_data_vol:/var/lib/postgresql
+      - gvmd_socket_vol:/run/gvmd
+      - ospd_openvas_socket_vol:/run/ospd
+      - psql_socket_vol:/var/run/postgresql
+    depends_on:
+      pg-gvm:
+        condition: service_started
+      scap-data:
+        condition: service_healthy
+      cert-bund-data:
+        condition: service_healthy
+      dfn-cert-data:
+        condition: service_healthy
+      data-objects:
+        condition: service_healthy
+      report-formats:
+        condition: service_healthy
+
+  # One-shot: crea dd-admin o, si ya existe, le actualiza el password.
+  # No imprime el password (stdout/stderr de gvmd se descartan).
+  gvmd-setup:
+    image: registry.community.greenbone.net/community/gvmd:stable
+    restart: "no"
+    # El binario gvmd debe correr como el usuario del volumen (UID 1001); como
+    # root falla al abrir la base y los semáforos.
+    user: "1001:1001"
+    entrypoint: ["/bin/sh", "-c"]
+    environment:
+      GMP_PASSWORD: ${GMP_PASSWORD:?}
+    volumes:
+      - gvmd_data_vol:/var/lib/gvm
+      - scap_data_vol:/var/lib/gvm/scap-data/
+      - cert_data_vol:/var/lib/gvm/cert-data
+      - data_objects_vol:/var/lib/gvm/data-objects/gvmd
+      - vt_data_vol:/var/lib/openvas/plugins
+      - psql_data_vol:/var/lib/postgresql
+      - gvmd_socket_vol:/run/gvmd
+      - ospd_openvas_socket_vol:/run/ospd
+      - psql_socket_vol:/var/run/postgresql
+    depends_on:
+      gvmd:
+        condition: service_started
+    command:
+      - |
+        set -u
+        tries=0
+        while [ ! -S /run/gvmd/gvmd.sock ]; do
+          tries=$$((tries + 1))
+          if [ "$$tries" -ge 120 ]; then
+            echo "gvmd-setup: socket /run/gvmd/gvmd.sock no disponible" >&2
+            exit 1
+          fi
+          sleep 5
+        done
+        n=0
+        while [ "$$n" -lt 60 ]; do
+          if gvmd --create-user=dd-admin --password="$$GMP_PASSWORD" --role=Admin >/dev/null 2>&1; then
+            echo "gvmd-setup: usuario dd-admin creado"
+            exit 0
+          fi
+          # MVP: un dd-admin preexistente sin rol Admin no se migra aqui.
+          if gvmd --user=dd-admin --new-password="$$GMP_PASSWORD" >/dev/null 2>&1; then
+            echo "gvmd-setup: password de dd-admin actualizado"
+            exit 0
+          fi
+          n=$$((n + 1))
+          sleep 5
+        done
+        echo "gvmd-setup: no se pudo crear/actualizar dd-admin" >&2
+        exit 1
+
+  # Sets log level of openvas to the set LOG_LEVEL within the env
+  # and changes log output to /var/log/openvas instead /var/log/gvm
+  configure-openvas:
+    image: registry.community.greenbone.net/community/openvas-scanner:stable
+    restart: "no"
+    volumes:
+      - openvas_data_vol:/mnt
+      - openvas_log_data_vol:/var/log/openvas
+    command:
+      - /bin/sh
+      - -c
+      - |
+        printf "table_driven_lsc = yes\nopenvasd_server = http://openvasd:80\n" > /mnt/openvas.conf
+        sed "s/127/128/" /etc/openvas/openvas_log.conf | sed 's/gvm/openvas/' > /mnt/openvas_log.conf
+        chmod 644 /mnt/openvas.conf
+        chmod 644 /mnt/openvas_log.conf
+        touch /var/log/openvas/openvas.log
+        chmod 666 /var/log/openvas/openvas.log
+
+  openvasd:
+    image: registry.community.greenbone.net/community/openvas-scanner:stable
+    restart: unless-stopped
+    environment:
+      # `service_notus` deja solo notus; no se expone la API de openvasd.
+      OPENVASD_MODE: service_notus
+      GNUPGHOME: /etc/openvas/gnupg
+      LISTENING: 0.0.0.0:80
+    volumes:
+      - openvas_data_vol:/etc/openvas
+      - openvas_log_data_vol:/var/log/openvas
+      - gpg_data_vol:/etc/openvas/gnupg
+      - notus_data_vol:/var/lib/notus
+    depends_on:
+      vulnerability-tests:
+        condition: service_healthy
+      notus-data:
+        condition: service_healthy
+      configure-openvas:
+        condition: service_completed_successfully
+      gpg-data:
+        condition: service_completed_successfully
+    networks:
+      default:
+        aliases:
+          - openvasd
+
+  ospd-openvas:
+    image: registry.community.greenbone.net/community/ospd-openvas:stable
+    restart: unless-stopped
+    hostname: ospd-openvas.local
+    cap_add:
+      - NET_ADMIN # for capturing packages in promiscuous mode
+      - NET_RAW # for raw sockets e.g. used for the boreas alive detection
+    security_opt:
+      - seccomp=unconfined
+      - apparmor=unconfined
+    command:
+      [
+        "ospd-openvas",
+        "-f",
+        "--config",
+        "/etc/gvm/ospd-openvas.conf",
+        "--notus-feed-dir",
+        "/var/lib/notus/advisories",
+        "-m",
+        "666",
+      ]
+    volumes:
+      - gpg_data_vol:/etc/openvas/gnupg
+      - vt_data_vol:/var/lib/openvas/plugins
+      - notus_data_vol:/var/lib/notus
+      - ospd_openvas_socket_vol:/run/ospd
+      - redis_socket_vol:/run/redis/
+      - openvas_data_vol:/etc/openvas/
+      - openvas_log_data_vol:/var/log/openvas
+    depends_on:
+      redis-server:
+        condition: service_started
+      gpg-data:
+        condition: service_completed_successfully
+      configure-openvas:
+        condition: service_completed_successfully
+      vulnerability-tests:
+        condition: service_healthy
+      notus-data:
+        condition: service_healthy
+
+  bridge:
+    build: ./bridge
+    restart: unless-stopped
+    # gvmd crea el socket como root y el usuario `app` no puede garantizar el
+    # GID; se corre como root solo para leer /run/gvmd/gvmd.sock (montado ro).
+    user: "0:0"
+    ports:
+      - "0.0.0.0:9391:9391"
+    volumes:
+      - gvmd_socket_vol:/run/gvmd:ro
+    environment:
+      GMP_USERNAME: dd-admin
+      GMP_PASSWORD: ${GMP_PASSWORD:?}
+      GMP_SOCKET: /run/gvmd/gvmd.sock
+      SCAN_CONFIG_ID: daba56c8-73ec-11df-a475-002264764cea
+      SCANNER_ID: 08b69003-5fc2-4037-a479-93b440211c73
+      PORT_LIST_ID: 33d0cd82-57c6-11e1-8ed1-406186ea4fc5
+      BRIDGE_PORT: "9391"
+      TZ: ${TZ:-UTC}
+    depends_on:
+      gvmd:
+        condition: service_started
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9391/live', timeout=3)",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  gpg_data_vol:
+  scap_data_vol:
+  cert_data_vol:
+  data_objects_vol:
+  gvmd_data_vol:
+  psql_data_vol:
+  vt_data_vol:
+  notus_data_vol:
+  psql_socket_vol:
+  gvmd_socket_vol:
+  ospd_openvas_socket_vol:
+  redis_socket_vol:
+  openvas_data_vol:
+  openvas_log_data_vol:

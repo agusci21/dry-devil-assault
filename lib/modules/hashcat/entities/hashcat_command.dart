@@ -14,8 +14,7 @@ final class HashcatCommand extends Equatable {
 
   /// Línea legible con quoting simple (comillas simples para argumentos con
   /// espacios o comillas).
-  String get preview =>
-      [executable, ...arguments].map(_quote).join(' ');
+  String get preview => [executable, ...arguments].map(_quote).join(' ');
 
   Map<String, dynamic> toMap() {
     return {
@@ -46,7 +45,11 @@ final class HashcatCommand extends Equatable {
   }
 
   @override
-  List<Object?> get props => [executable, arguments.join('|'), workingDirectory];
+  List<Object?> get props => [
+    executable,
+    arguments.join('|'),
+    workingDirectory,
+  ];
 }
 
 String _quote(String value) {

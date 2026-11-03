@@ -38,8 +38,7 @@ final class HandshakeStats extends Equatable {
                   event.kind == HandshakeEventKind.complete
               ? 1
               : 0),
-      complete:
-          complete + (event.kind == HandshakeEventKind.complete ? 1 : 0),
+      complete: complete + (event.kind == HandshakeEventKind.complete ? 1 : 0),
       pmkid: pmkid + (event.kind == HandshakeEventKind.pmkid ? 1 : 0),
       errors: errors + (event.kind == HandshakeEventKind.error ? 1 : 0),
     );

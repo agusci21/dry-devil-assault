@@ -29,3 +29,7 @@ flutter:
   assets:
     - assets/hashcat/rules/
     - assets/hashcat/wordlists/
+    - deploy/openvas/openvas-docker-compose.yaml
+    - deploy/openvas/bridge/Dockerfile
+    - deploy/openvas/bridge/requirements.txt
+    - deploy/openvas/bridge/app.py

@@ -32,11 +32,7 @@ final class LoggingBlocObserver extends BlocObserver {
   }
 
   @override
-  void onError(
-    BlocBase<dynamic> bloc,
-    Object error,
-    StackTrace stackTrace,
-  ) {
+  void onError(BlocBase<dynamic> bloc, Object error, StackTrace stackTrace) {
     _logger.error(
       'bloc.error',
       '$error',

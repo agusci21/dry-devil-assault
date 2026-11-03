@@ -58,13 +58,7 @@ abstract final class HashcatRuleCatalog {
     description: 'Capitalización con año y símbolo en una sola variante.',
   );
 
-  static const List<HashcatRule> all = [
-    basic,
-    years,
-    ssidSuffix,
-    leet,
-    combo,
-  ];
+  static const List<HashcatRule> all = [basic, years, ssidSuffix, leet, combo];
 
   /// Devuelve la regla con [id] o `null` si no pertenece al catálogo.
   static HashcatRule? byId(String id) {

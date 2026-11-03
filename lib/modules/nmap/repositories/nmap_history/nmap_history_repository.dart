@@ -10,11 +10,9 @@ import 'package:dry_devil/modules/nmap/repositories/nmap_history/query/save_nmap
 
 /// `INmapHistoryRepository` implementation over [INmapHistoryStore].
 final class NmapHistoryRepository implements INmapHistoryRepository {
-  NmapHistoryRepository({
-    required INmapHistoryStore store,
-    IAppLogger? logger,
-  }) : _store = store,
-       _logger = logger ?? const NoopAppLogger();
+  NmapHistoryRepository({required INmapHistoryStore store, IAppLogger? logger})
+    : _store = store,
+      _logger = logger ?? const NoopAppLogger();
 
   final INmapHistoryStore _store;
   final IAppLogger _logger;
