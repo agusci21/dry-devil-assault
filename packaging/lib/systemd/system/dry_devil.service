@@ -1,5 +1,7 @@
 [Unit]
 Description=Dry Devil network auditing kiosk
+# Kiosco solo si el operador lo activó en este equipo (dry-devil-kiosk on).
+ConditionPathExists=/etc/dry_devil/kiosk
 # La app es el kiosco: solo tiene sentido con escritorio. No se arranca en
 # headless; `graphical.target` lo inicia `display-autostart.timer` únicamente
 # cuando hay una pantalla local (ver packaging/usr/local/sbin/display-autostart).

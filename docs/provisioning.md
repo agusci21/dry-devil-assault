@@ -70,7 +70,7 @@ add_tok() {
 }
 add_tok 'modules-load=dwc2,g_ether'
 add_tok 'fbcon=map:10'
-add_tok 'fbcon=font=ProFont6x11'
+add_tok 'fbcon=font:ProFont6x11'
 add_tok 'g_ether.dev_addr=02:dd:dd:dd:dd:01'
 add_tok 'g_ether.host_addr=02:dd:dd:dd:dd:02'
 ```
@@ -89,6 +89,10 @@ sudo apt-get install -y hcxtools hcxdumptool          # opcional (handshake)
 sudo apt-get install -y bettercap                     # opcional
 ```
 
+> El script de §4.1 hace esto con `--with-tools` (por defecto en la Pi). El
+> `.deb` ya **no** los declara como `Depends`, así que instalarlo en un portátil
+> no arrastra hashcat/PoCL.
+
 Ajuste para el arranque gráfico sin KMS (ver §6.4):
 
 ```bash
@@ -98,6 +102,41 @@ sudo systemctl daemon-reexec
 ```
 
 ## 4. Instalar Dry Devil
+
+### 4.1 Ruta rápida (script idempotente)
+
+`scripts/raspberry-pi/setup_dry_devil.sh` aplica §2, §3, §4 y §6 de una vez, sin
+duplicar líneas si ya estaban:
+
+```bash
+# En el portátil
+./scripts/buildx.sh
+scp dist/dry_devil_*_arm64.deb scripts/raspberry-pi/setup_dry_devil.sh \
+  faci@faci-pi-zero.local:/tmp/
+
+# En la Pi (pide sudo una vez)
+ssh -t faci@faci-pi-zero.local \
+  'sudo bash /tmp/setup_dry_devil.sh /tmp/dry_devil_*_arm64.deb'
+```
+
+| Opción | Efecto |
+|---|---|
+| `--dry-run` | Muestra el plan sin tocar nada |
+| `--no-lcd` | No activa `dtoverlay=waveshare35a` |
+| `--no-usb-gadget` | No configura el gadget USB |
+| `--no-tools` | No instala nmap/aircrack-ng/hashcat/… |
+
+Detecta la plataforma: en una Raspberry Pi configura el kiosco; en **cualquier
+otro equipo instala solo la app** (sin tocar systemd, arranque, red ni `/boot`).
+
+```bash
+# Portátil: solo la app
+sudo ./scripts/raspberry-pi/setup_dry_devil.sh dist/dry_devil_*_amd64.deb
+```
+
+Después de la ruta rápida en la Pi: `sudo reboot`.
+
+### 4.2 Manual
 
 Opción A (desde el portátil, recomendada):
 
@@ -123,8 +162,17 @@ El `.deb` instala:
 | `/etc/default/display-autostart` | `CONFIRM_SECONDS`, `FORCE_DESKTOP`, `LCD_PRESENT_GPIO` |
 | `/etc/logrotate.d/dry_devil` | rotación de logs |
 | `/usr/share/applications/dry_devil.desktop` | lanzador |
+| `/usr/local/sbin/dry-devil-kiosk` | activa/desactiva el kiosco en el equipo |
 
-`postinst` habilita `dry_devil.service` y `display-autostart.timer`.
+**Instalar no activa nada.** No se habilitan unidades ni se toca el arranque:
+las dos unidades llevan `ConditionPathExists=/etc/dry_devil/kiosk`. La
+activación es explícita y por equipo:
+
+```bash
+sudo dry-devil-kiosk on        # crea el marcador y habilita las unidades
+sudo dry-devil-kiosk status    # comprobar
+sudo dry-devil-kiosk off       # revertir
+```
 
 > El hash de versión **no** cubre `packaging/`; si cambiás unidades o scripts,
 > redesplegá con `FORCE=1`.
@@ -154,10 +202,15 @@ ssh faci-pi-zero-usb 'hostname'
 ### 6.1 Target por defecto
 
 ```bash
+sudo dry-devil-kiosk on                  # opt-in del kiosco en este equipo
 sudo systemctl set-default multi-user.target
 ```
 
 La Pi arranca a consola. Nada gráfico se inicia hasta que alguien lo pide.
+
+Sin `dry-devil-kiosk on` (o tras un `off`), el `.deb` queda instalado pero no
+arranca escritorio ni app: útil para instalar en un portátil sin que cambie
+nada del sistema.
 
 ### 6.2 Decisión al arrancar
 
@@ -271,7 +324,7 @@ dtoverlay=dwc2,dr_mode=peripheral
 ### `cmdline.txt` (una línea)
 
 ```text
-console=serial0,115200 console=tty1 root=PARTUUID=<el-de-tu-imagen> rootfstype=ext4 fsck.repair=yes rootwait modules-load=dwc2,g_ether quiet splash plymouth.ignore-serial-consoles ds=nocloud;i=rpi-imager-<id> cfg80211.ieee80211_regdom=AR fbcon=map:10 fbcon=font=ProFont6x11 g_ether.dev_addr=02:dd:dd:dd:dd:01 g_ether.host_addr=02:dd:dd:dd:dd:02
+console=serial0,115200 console=tty1 root=PARTUUID=<el-de-tu-imagen> rootfstype=ext4 fsck.repair=yes rootwait modules-load=dwc2,g_ether quiet splash plymouth.ignore-serial-consoles ds=nocloud;i=rpi-imager-<id> cfg80211.ieee80211_regdom=AR fbcon=map:10 fbcon=font:ProFont6x11 g_ether.dev_addr=02:dd:dd:dd:dd:01 g_ether.host_addr=02:dd:dd:dd:dd:02
 ```
 
 ### Otros

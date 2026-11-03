@@ -2,9 +2,11 @@
 set -e
 
 if command -v systemctl >/dev/null 2>&1; then
-  systemctl disable dry_devil.service || true
-  systemctl disable display-autostart.timer || true
+  systemctl disable --now dry_devil.service display-autostart.timer || true
   systemctl daemon-reload || true
 fi
+
+# El marcador de kiosco lo crea dry-devil-kiosk on; no debe sobrevivir a un purge.
+rm -f /etc/dry_devil/kiosk
 
 exit 0

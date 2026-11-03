@@ -63,6 +63,18 @@ servicio systemd y un `.desktop`. El nombre incluye timestamp y hash; el glob
 puede expandir a varios paquetes (`dist/` suele acumular builds antiguos), así
 que se elige el más nuevo con `ls -t` para que `dpkg` reciba un solo archivo.
 
+**Instalar no activa el kiosco ni modifica el arranque.** No habilita unidades,
+no toca `config.txt`/`cmdline.txt`, no cambia el target por defecto ni la red.
+Para activarlo en la Pi (solo ahí):
+
+```bash
+sudo dry-devil-kiosk on
+```
+
+Fuera de la Pi (por ejemplo, tu portátil) el paquete queda inerte: la app se
+puede lanzar a mano desde el `.desktop`, pero no arranca sola ni se ejecuta como
+root al inicio.
+
 ### Copiar e instalar desde el portátil
 
 ```bash
@@ -132,6 +144,15 @@ El `.deb` instala dos piezas:
 |---|---|
 | `display-autostart.timer` → `display-autostart.service` | 5 s después del boot: si hay LCD declarada, arranca `graphical.target` y espera un **toque de confirmación**; sin toque vuelve a headless |
 | `dry_devil.service` | Kiosco: `WantedBy=graphical.target` + `After=display-manager.service`, así que **solo arranca si hay escritorio** |
+
+Ninguna de las dos se ejecuta si no existe `/etc/dry_devil/kiosk`: la instalación
+no arranca nada por sí sola. Se activa con:
+
+```bash
+sudo dry-devil-kiosk on      # crea el marcador y habilita las unidades
+sudo dry-devil-kiosk status
+sudo dry-devil-kiosk off
+```
 
 La confirmación por toque está en `/etc/default/display-autostart`:
 
@@ -313,10 +334,12 @@ sudo apt-get install -y hcxtools hcxdumptool
 sudo apt-get install -y bettercap
 ```
 
-El `.deb` instala `hashcat` y `pocl-opencl-icd` como `Depends`; `nmap`,
-`hcxtools`, `bettercap` y `network-manager` quedan en `Recommends`, y
-`hcxdumptool` en `Suggests` para que una instalación limpia no fuerce las
-herramientas de captura.
+El `.deb` solo declara librerías en `Depends` (`libgtk-3-0`, `liblzma5`).
+`network-manager` e `iw` quedan en `Recommends`; `nmap`, `aircrack-ng`,
+`hashcat`, `pocl-opencl-icd`, `hcxtools`, `bettercap` y `hcxdumptool` en
+`Suggests`. En la Pi las instala
+`scripts/raspberry-pi/setup_dry_devil.sh` (o la tarjeta **Software requerido**);
+así, instalar el paquete en un portátil no arrastra el stack de cracking.
 
 **`nmap` es opcional/recomendado.** La app arranca y funciona sin él:
 
@@ -337,8 +360,8 @@ hashcat -I        # backends, dispositivos e índices que ofrece el wizard
 ```
 
 - **CPU (recomendado en la Pi)**: `pocl-opencl-icd` implementa OpenCL sobre la
-  CPU e instala `/etc/OpenCL/vendors/pocl.icd`. Es la dependencia del `.deb` y
-  lo que usa la Pi Zero 2 W.
+  CPU e instala `/etc/OpenCL/vendors/pocl.icd`. Es lo que usa la Pi Zero 2 W; lo
+  instala el script de aprovisionamiento (o la tarjeta de software).
 - **GPU**: instala el ICD del fabricante (por ejemplo, el paquete
   `nvidia-opencl-icd` o `intel-opencl-icd`; en Debian algunos viven en
   `non-free`). No instales varios ICD incompatibles a la vez: `hashcat -I`
@@ -366,8 +389,8 @@ hashcat -I       # debe mostrar "Backend Device ID"
 
 Instala el ICD según el fabricante y vuelve a ejecutar `clinfo -l`:
 
-- **CPU / Raspberry Pi**: `pocl-opencl-icd` (ICD `pocl.icd`; dependencia del
-  `.deb`).
+- **CPU / Raspberry Pi**: `pocl-opencl-icd` (ICD `pocl.icd`; lo instala el
+  script de aprovisionamiento).
 - **AMD**: `mesa-opencl-icd` (Rusticl; suele necesitar `clinfo` para
   diagnosticar) o el runtime propietario `rocm-opencl-runtime`. Tener solo
   PoCL no habilita una GPU AMD.
@@ -514,9 +537,9 @@ operador debe pulsar el icono de reproducción de la cabecera.
   `arp.spoof`, `arp.ban`, `net.sniff` y los proxies.
 - Una interfaz con IPv4. El panel lista las interfaces detectadas con `ip`.
 
-El paquete `.deb` declara `bettercap` en `Recommends` (no en `Depends`) para no
+El paquete `.deb` declara `bettercap` en `Suggests` (no en `Depends`) para no
 romper instalaciones mínimas sin repositorio de Bettercap. `nmap` también está
-en `Recommends`; el módulo funciona sin él (solo se pierde la ayuda opcional de
+en `Suggests`; el módulo funciona sin él (solo se pierde la ayuda opcional de
 descubrimiento). Comprueba el estado con:
 
 ```bash

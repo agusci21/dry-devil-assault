@@ -1,6 +1,8 @@
 [Unit]
 Description=Comprueba pantalla local al arrancar
 Documentation=file:/usr/local/sbin/display-autostart
+# Solo si el operador activó el kiosco en este equipo (dry-devil-kiosk on).
+ConditionPathExists=/etc/dry_devil/kiosk
 
 [Timer]
 OnBootSec=5s
