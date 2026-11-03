@@ -37,23 +37,22 @@ VulnToolStatus? vulnToolStatusFor(List<VulnToolStatus> statuses, String id) {
   return null;
 }
 
-/// Botonera táctil de herramientas con su disponibilidad.
+/// Botonera táctil de herramientas con selección múltiple para el plan.
 ///
-/// No conoce servicios ni el locator: recibe los estados y notifica la
-/// selección. Las herramientas no ejecutables siguen visibles y, al pulsarlas,
-/// avisan por [onBlocked] en lugar de iniciar nada.
+/// Las herramientas no instaladas siguen visibles; se pueden agregar al plan
+/// para dejarlo configurado y ver su pista de instalación al ejecutar.
 final class VulnToolList extends StatelessWidget {
   const VulnToolList({
     super.key,
     required this.statuses,
-    required this.selectedId,
-    required this.onSelected,
+    required this.selectedIds,
+    required this.onToggled,
     this.onBlocked,
   });
 
   final List<VulnToolStatus> statuses;
-  final String? selectedId;
-  final ValueChanged<VulnToolStatus> onSelected;
+  final Set<String> selectedIds;
+  final ValueChanged<VulnToolStatus> onToggled;
   final ValueChanged<VulnToolStatus>? onBlocked;
 
   @override
@@ -64,8 +63,8 @@ final class VulnToolList extends StatelessWidget {
         for (var index = 0; index < statuses.length; index++) ...[
           _ToolEntry(
             status: statuses[index],
-            selected: statuses[index].id == selectedId,
-            onSelected: onSelected,
+            selected: selectedIds.contains(statuses[index].id),
+            onToggled: onToggled,
             onBlocked: onBlocked,
           ),
           if (index != statuses.length - 1)
@@ -80,13 +79,13 @@ class _ToolEntry extends StatelessWidget {
   const _ToolEntry({
     required this.status,
     required this.selected,
-    required this.onSelected,
+    required this.onToggled,
     required this.onBlocked,
   });
 
   final VulnToolStatus status;
   final bool selected;
-  final ValueChanged<VulnToolStatus> onSelected;
+  final ValueChanged<VulnToolStatus> onToggled;
   final ValueChanged<VulnToolStatus>? onBlocked;
 
   @override
@@ -102,13 +101,12 @@ class _ToolEntry extends StatelessWidget {
       children: [
         DdButton(
           label: status.label,
-          icon: _stateIcon(status.state),
+          icon: selected ? Icons.check_box : _stateIcon(status.state),
           selected: selected,
           dense: true,
           onPressed: () {
-            if (status.isAvailable) {
-              onSelected(status);
-            } else {
+            onToggled(status);
+            if (!selected && !status.isAvailable) {
               onBlocked?.call(status);
             }
           },
@@ -135,7 +133,7 @@ class _ToolEntry extends StatelessWidget {
 
   IconData _stateIcon(VulnToolState state) {
     return switch (state) {
-      VulnToolState.available => Icons.check_circle_outline,
+      VulnToolState.available => Icons.check_box_outline_blank,
       VulnToolState.requiresConfig => Icons.settings_outlined,
       VulnToolState.unavailable => Icons.block,
     };

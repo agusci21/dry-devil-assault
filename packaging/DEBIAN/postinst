@@ -2,6 +2,7 @@
 set -e
 
 chmod +x /opt/dry_devil/dry_devil || true
+chmod +x /usr/local/sbin/display-autostart || true
 
 # Directorio de auditoría legible por el operador que entra por SSH. La app
 # también lo crea si falta, pero hacerlo aquí garantiza los permisos correctos
@@ -10,7 +11,10 @@ install -d -m 0755 /var/log/dry_devil || true
 
 if command -v systemctl >/dev/null 2>&1; then
   systemctl daemon-reload || true
+  # El kiosco queda ligado a graphical.target (solo con pantalla). El timer es
+  # quien decide, 5 s después del boot, si hay pantalla local.
   systemctl enable dry_devil.service || true
+  systemctl enable display-autostart.timer || true
 fi
 
 # Diagnóstico de hashcat. `hashcat` viene como Depends del paquete, pero el

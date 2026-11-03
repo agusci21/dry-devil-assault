@@ -93,18 +93,32 @@ class _VulnerabilitiesPanelState extends State<VulnerabilitiesPanel> {
         previous.message != current.message ||
         previous.historySaved != current.historySaved ||
         previous.lhost != current.lhost ||
-        previous.lport != current.lport;
+        previous.lport != current.lport ||
+        previous.detectionPlan != current.detectionPlan ||
+        previous.detectionSteps != current.detectionSteps ||
+        previous.activeDetectionStepIndex != current.activeDetectionStepIndex ||
+        previous.scanPortsText != current.scanPortsText ||
+        previous.webPortsText != current.webPortsText ||
+        previous.probeHttps != current.probeHttps ||
+        previous.webPages != current.webPages ||
+        previous.openPorts != current.openPorts;
   }
 
   Widget _stepContent(VulnerabilitiesState state) {
     return switch (state.step) {
       VulnerabilitiesStep.detection => VulnDetectionStep(
         state: state,
-        onToolSelected: _cubit.selectDetectionTool,
+        onToolToggled: _cubit.toggleDetectionTool,
+        onMoveTool: _cubit.moveDetectionTool,
+        onScanPortsChanged: _cubit.setScanPorts,
+        onWebPortsChanged: _cubit.setWebPorts,
+        onProbeHttpsChanged: _cubit.setProbeHttps,
+        onResetPlan: _cubit.resetDetectionPlan,
         onTargetChanged: _cubit.setTarget,
         onStart: _cubit.startDetection,
         onCancel: _cubit.stopDetection,
         onFindingSelected: _cubit.openFinding,
+        onStepSelected: _cubit.selectDetectionStep,
       ),
       VulnerabilitiesStep.exploit => VulnExploitStep(
         state: state,

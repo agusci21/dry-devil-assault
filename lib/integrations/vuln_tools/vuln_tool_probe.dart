@@ -33,6 +33,11 @@ final class VulnToolProbe implements IVulnToolProbe {
   @override
   Future<VulnToolStatus> probeDetection(VulnDetectionTool tool) async {
     return switch (tool) {
+      VulnDetectionTool.naabu => _simpleStatus(tool, await _which('naabu')),
+      VulnDetectionTool.webProbe => _webProbeStatus(),
+      VulnDetectionTool.nuclei => _simpleStatus(tool, await _which('nuclei')),
+      VulnDetectionTool.nikto => _simpleStatus(tool, await _which('nikto')),
+      VulnDetectionTool.wapiti => _simpleStatus(tool, await _which('wapiti')),
       VulnDetectionTool.nmapVuln => _nmapStatus(await _which('nmap')),
       VulnDetectionTool.nmapVulners => _vulnersStatus(await _which('nmap')),
       VulnDetectionTool.openVas => _openVasStatus(
@@ -44,8 +49,17 @@ final class VulnToolProbe implements IVulnToolProbe {
   @override
   Future<List<VulnToolStatus>> probeAllDetection() async {
     final nmapPath = await _which('nmap');
+    final naabuPath = await _which('naabu');
+    final nucleiPath = await _which('nuclei');
+    final niktoPath = await _which('nikto');
+    final wapitiPath = await _which('wapiti');
     final gvmPath = await _whichFirst(const ['gvm-cli', 'omp']);
     return <VulnToolStatus>[
+      _simpleStatus(VulnDetectionTool.naabu, naabuPath),
+      _webProbeStatus(),
+      _simpleStatus(VulnDetectionTool.nuclei, nucleiPath),
+      _simpleStatus(VulnDetectionTool.nikto, niktoPath),
+      _simpleStatus(VulnDetectionTool.wapiti, wapitiPath),
       _nmapStatus(nmapPath),
       _vulnersStatus(nmapPath),
       _openVasStatus(gvmPath),
@@ -105,6 +119,33 @@ final class VulnToolProbe implements IVulnToolProbe {
       label: tool.label,
       state: VulnToolState.available,
       executablePath: nmapPath,
+    );
+  }
+
+  VulnToolStatus _webProbeStatus() {
+    const tool = VulnDetectionTool.webProbe;
+    return VulnToolStatus(
+      id: tool.name,
+      label: tool.label,
+      state: VulnToolState.available,
+      detail: 'Paso interno: no requiere software externo.',
+    );
+  }
+
+  VulnToolStatus _simpleStatus(VulnDetectionTool tool, String? path) {
+    if (path == null) {
+      return VulnToolStatus(
+        id: tool.name,
+        label: tool.label,
+        state: VulnToolState.unavailable,
+        detail: tool.installHint,
+      );
+    }
+    return VulnToolStatus(
+      id: tool.name,
+      label: tool.label,
+      state: VulnToolState.available,
+      executablePath: path,
     );
   }
 

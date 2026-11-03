@@ -5,11 +5,17 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/modules/vulnerabilities/components/vulnerabilities_panel/cubit/vulnerabilities_state.dart';
 import 'package:dry_devil/modules/vulnerabilities/entities/exploit_candidate.dart';
+import 'package:dry_devil/modules/vulnerabilities/entities/vuln_detection_step.dart';
 import 'package:dry_devil/modules/vulnerabilities/entities/vuln_finding.dart';
 import 'package:dry_devil/modules/vulnerabilities/entities/vuln_run_session.dart';
+import 'package:dry_devil/modules/vulnerabilities/entities/vuln_scan_context.dart';
 import 'package:dry_devil/modules/vulnerabilities/entities/vuln_scan_record.dart';
+import 'package:dry_devil/modules/vulnerabilities/entities/vuln_scan_result.dart';
+import 'package:dry_devil/modules/vulnerabilities/entities/vuln_step_control.dart';
+import 'package:dry_devil/modules/vulnerabilities/entities/vuln_step_execution.dart';
 import 'package:dry_devil/modules/vulnerabilities/entities/vuln_target.dart';
 import 'package:dry_devil/modules/vulnerabilities/entities/vuln_tool.dart';
+import 'package:dry_devil/modules/vulnerabilities/entities/vuln_web_page.dart';
 import 'package:dry_devil/modules/vulnerabilities/services/exploit/i_exploit_service.dart';
 import 'package:dry_devil/modules/vulnerabilities/services/exploit/input_output/discover_exploits/discover_exploits_input.dart';
 import 'package:dry_devil/modules/vulnerabilities/services/exploit/input_output/discover_exploits/discover_exploits_output.dart';
@@ -20,12 +26,8 @@ import 'package:dry_devil/modules/vulnerabilities/services/vuln_history/input_ou
 import 'package:dry_devil/modules/vulnerabilities/services/vuln_history/input_output/save_vuln_scan/save_vuln_scan_output.dart';
 import 'package:dry_devil/modules/vulnerabilities/services/vuln_scan/i_vuln_scan_service.dart';
 import 'package:dry_devil/modules/vulnerabilities/services/vuln_scan/input_output/detect_tools/detect_tools_output.dart';
-import 'package:dry_devil/modules/vulnerabilities/services/vuln_scan/input_output/parse_findings/parse_vuln_findings_input.dart';
-import 'package:dry_devil/modules/vulnerabilities/services/vuln_scan/input_output/parse_findings/parse_vuln_findings_output.dart';
-import 'package:dry_devil/modules/vulnerabilities/services/vuln_scan/input_output/start_scan/start_vuln_scan_input.dart';
-import 'package:dry_devil/modules/vulnerabilities/services/vuln_scan/input_output/start_scan/start_vuln_scan_output.dart';
 
-/// Coordina el asistente de vulnerabilidades: detección, hallazgos y
+/// Coordina el asistente de vulnerabilidades: plan de detección, hallazgos y
 /// explotación autorizada.
 final class VulnerabilitiesCubit extends Cubit<VulnerabilitiesState> {
   VulnerabilitiesCubit({
@@ -71,6 +73,8 @@ final class VulnerabilitiesCubit extends Cubit<VulnerabilitiesState> {
   StreamSubscription<double>? _progressSubscription;
   Timer? _timeoutTimer;
 
+  VulnStepControl? _detectionControl;
+
   bool _initialized = false;
   bool _starting = false;
   bool _timedOut = false;
@@ -106,14 +110,16 @@ final class VulnerabilitiesCubit extends Cubit<VulnerabilitiesState> {
         : exploit.isEmpty
         ? 'No se pudieron detectar las herramientas de explotación.'
         : null;
+    final plan = _normalizedPlan(state.detectionPlan, detectionTools);
 
     emit(
       state.copyWith(
         detectionTools: detectionTools,
         exploitTools: exploit,
+        detectionPlan: List<VulnDetectionTool>.unmodifiable(plan),
         selectedDetectionTool:
-            _firstAvailableDetection(detectionTools) ??
-            state.selectedDetectionTool,
+            _firstAvailableInPlan(plan, detectionTools) ??
+            (plan.isEmpty ? null : plan.first),
         selectedExploitTool:
             _firstAvailableExploit(exploit) ?? state.selectedExploitTool,
         message: message,
@@ -138,7 +144,12 @@ final class VulnerabilitiesCubit extends Cubit<VulnerabilitiesState> {
   }
 
   void selectDetectionTool(VulnDetectionTool tool) {
-    if (_isRunning || state.selectedDetectionTool == tool) return;
+    if (_isRunning) return;
+    if (!state.detectionPlan.contains(tool)) {
+      toggleDetectionTool(tool);
+      return;
+    }
+    if (state.selectedDetectionTool == tool) return;
     emit(state.copyWith(selectedDetectionTool: tool, message: null));
   }
 
@@ -157,41 +168,142 @@ final class VulnerabilitiesCubit extends Cubit<VulnerabilitiesState> {
     );
   }
 
-  /// Cambiar el objetivo invalida la autorización anterior.
+  /// Añade o quita una herramienta del plan de detección.
+  void toggleDetectionTool(VulnDetectionTool tool) {
+    if (_isRunning) return;
+    final plan = List<VulnDetectionTool>.of(state.detectionPlan);
+    if (plan.contains(tool)) {
+      plan.remove(tool);
+    } else {
+      plan.add(tool);
+    }
+    _emitPlan(plan);
+  }
+
+  /// Mueve una herramienta del plan hacia arriba o abajo.
+  void moveDetectionTool(VulnDetectionTool tool, int delta) {
+    if (_isRunning) return;
+    final plan = List<VulnDetectionTool>.of(state.detectionPlan);
+    final index = plan.indexOf(tool);
+    if (index < 0) return;
+    final target = (index + delta).clamp(0, plan.length - 1);
+    if (target == index) return;
+    final item = plan.removeAt(index);
+    plan.insert(target, item);
+    _emitPlan(plan);
+  }
+
+  void resetDetectionPlan() {
+    if (_isRunning) return;
+    _emitPlan(_recommendedPlan(state.detectionTools));
+  }
+
+  void _emitPlan(List<VulnDetectionTool> plan) {
+    final unique = <VulnDetectionTool>[];
+    for (final tool in plan) {
+      if (!unique.contains(tool)) unique.add(tool);
+    }
+    final selected =
+        _firstAvailableInPlan(unique, state.detectionTools) ??
+        (unique.isEmpty ? null : unique.first);
+    emit(
+      state.copyWith(
+        detectionPlan: List<VulnDetectionTool>.unmodifiable(unique),
+        selectedDetectionTool: selected,
+        message: null,
+      ),
+    );
+  }
+
+  void setScanPorts(String value) {
+    if (_isRunning) return;
+    emit(state.copyWith(scanPortsText: value, message: null));
+  }
+
+  void setWebPorts(String value) {
+    if (_isRunning) return;
+    emit(state.copyWith(webPortsText: value, message: null));
+  }
+
+  void setProbeHttps(bool value) {
+    if (_isRunning) return;
+    emit(state.copyWith(probeHttps: value, message: null));
+  }
+
+  /// Cambiar el objetivo invalida la autorización y los resultados anteriores.
   void setTarget(VulnTarget target) {
     if (_isRunning) return;
     _authorizationAt = null;
     emit(
       state.copyWith(
         target: target,
+        phase: VulnRunPhase.idle,
         authorizationConfirmed: false,
+        findings: const [],
+        selectedFinding: null,
+        candidates: const [],
+        selectedCandidate: null,
+        selectedExploitTool: null,
+        detectionSteps: const [],
+        activeDetectionStepIndex: 0,
+        webPages: const [],
+        openPorts: const [],
+        progress: null,
+        historySaved: false,
         message: null,
       ),
     );
   }
 
-  /// Inicia la detección con la herramienta seleccionada.
+  /// Inicia el plan de detección configurado.
   Future<void> startDetection() async {
     if (!state.canStartDetection || _starting || isClosed) return;
-    final tool = state.selectedDetectionTool!;
-    final status = _detectionStatus(tool);
-    if (status != null &&
-        !status.isAvailable &&
-        tool != VulnDetectionTool.openVas) {
+
+    final scanText = state.scanPortsText.trim();
+    final webText = state.webPortsText.trim();
+    final scanPorts = scanText.isEmpty
+        ? const <int>[]
+        : parsePortList(scanText);
+    final webPorts = webText.isEmpty
+        ? const <int>[]
+        : parsePortList(webText, maxPorts: 512);
+    if (scanText.isNotEmpty && scanPorts.isEmpty) {
       emit(
         state.copyWith(
-          phase: VulnRunPhase.failed,
-          message: _toolBlockedMessage(status),
+          message:
+              'Puertos de escaneo inválidos. Usá formato 80,443,8000-8100.',
+        ),
+      );
+      return;
+    }
+    if (webText.isNotEmpty && webPorts.isEmpty) {
+      emit(
+        state.copyWith(
+          message: 'Puertos web inválidos. Usá formato 80,8080,8082.',
         ),
       );
       return;
     }
 
+    final plan = _normalizedPlan(state.detectionPlan, state.detectionTools);
+    if (plan.isEmpty) {
+      emit(state.copyWith(message: 'Elegí al menos una herramienta.'));
+      return;
+    }
+
     _starting = true;
     _timedOut = false;
-    _runStep = VulnerabilitiesStep.detection;
+    _runStep = null;
     _startedAt = DateTime.now();
     _authorizationAt = null;
+
+    var steps = <VulnDetectionStep>[
+      for (final tool in plan) VulnDetectionStep(tool: tool),
+    ];
+    var aggregate = VulnScanResult.empty;
+    var cancelled = false;
+    var failedSteps = 0;
+
     emit(
       state.copyWith(
         step: VulnerabilitiesStep.detection,
@@ -206,46 +318,174 @@ final class VulnerabilitiesCubit extends Cubit<VulnerabilitiesState> {
         discoveringExploits: false,
         authorizationConfirmed: false,
         historySaved: false,
-        progress: null,
+        progress: 0,
+        detectionSteps: List<VulnDetectionStep>.unmodifiable(steps),
+        activeDetectionStepIndex: 0,
+        webPages: const [],
+        openPorts: const [],
       ),
     );
 
-    final output = await _vulnScanService.start(
-      StartVulnScanInput(tool: tool, target: state.target),
-    );
-    if (isClosed) {
-      _starting = false;
-      return;
-    }
+    for (var index = 0; index < plan.length; index++) {
+      if (isClosed) return;
+      final tool = plan[index];
 
-    switch (output) {
-      case StartVulnScanSuccess(:final session):
-        _session = session;
-        _startTimeout(
-          tool == VulnDetectionTool.openVas
-              ? openVasDetectionTimeout
-              : detectionTimeout,
+      if (!state.isToolAvailable(tool)) {
+        var step = steps[index].copyWith(
+          status: VulnStepStatus.notInstalled,
+          summary: 'No instalada. ${tool.installHint}',
+          finishedAt: DateTime.now(),
         );
-        _attachSession(session);
-      case StartVulnScanFailed(:final error):
-        _session = null;
-        final message = _errorMessage(
-          error,
-          fallback: 'No se pudo iniciar la detección.',
+        step = _withDetectionLog(
+          step,
+          'No instalada. ${tool.installHint}'.trim(),
         );
+        steps = _replaceDetectionStep(steps, index, step);
         emit(
           state.copyWith(
-            phase: VulnRunPhase.failed,
-            logLines: [message],
-            message: message,
+            detectionSteps: List<VulnDetectionStep>.unmodifiable(steps),
+            activeDetectionStepIndex: index,
           ),
         );
+        continue;
+      }
+
+      steps = _replaceDetectionStep(
+        steps,
+        index,
+        steps[index].copyWith(
+          status: VulnStepStatus.running,
+          startedAt: DateTime.now(),
+        ),
+      );
+      emit(
+        state.copyWith(
+          detectionSteps: List<VulnDetectionStep>.unmodifiable(steps),
+          activeDetectionStepIndex: index,
+          progress: index / plan.length,
+        ),
+      );
+
+      final control = VulnStepControl();
+      _detectionControl = control;
+      final context = VulnScanContext(
+        scanPortsText: scanText,
+        webPortsText: webText,
+        scanPorts: scanPorts,
+        webPorts: webPorts,
+        openPorts: aggregate.openPorts,
+        webUrls: aggregate.webPages
+            .map((page) => page.url)
+            .toList(growable: false),
+        probeHttps: state.probeHttps,
+      );
+
+      VulnStepExecution execution;
+      try {
+        execution = await _vulnScanService.runStep(
+          tool: tool,
+          target: state.target,
+          context: context,
+          control: control,
+          onLog: (line) => _appendDetectionLog(index, line),
+          onProgress: (fraction) {
+            if (fraction == null || isClosed) return;
+            final overall = (index + fraction.clamp(0.0, 1.0)) / plan.length;
+            emit(state.copyWith(progress: overall));
+          },
+        );
+      } on Object catch (error) {
+        execution = VulnStepExecution(
+          error: 'Error inesperado en ${tool.label}: $error',
+        );
+      }
+      if (isClosed) return;
+      _detectionControl = null;
+
+      aggregate = aggregate.merge(execution.result);
+      final status = execution.cancelled
+          ? VulnStepStatus.skipped
+          : execution.error != null && execution.result.isEmpty
+          ? VulnStepStatus.failed
+          : VulnStepStatus.completed;
+      if (status == VulnStepStatus.failed) failedSteps++;
+      var step = steps[index].copyWith(
+        status: status,
+        result: execution.result,
+        summary: execution.summary ?? execution.error,
+        finishedAt: DateTime.now(),
+      );
+      if (execution.error != null) {
+        step = _withDetectionLog(
+          step,
+          'Error: ${execution.error}',
+          isError: true,
+        );
+      }
+      steps = _replaceDetectionStep(steps, index, step);
+      emit(
+        state.copyWith(
+          detectionSteps: List<VulnDetectionStep>.unmodifiable(steps),
+          findings: aggregate.findings,
+          webPages: aggregate.webPages,
+          openPorts: aggregate.openPorts,
+          activeDetectionStepIndex: index,
+          progress: (index + 1) / plan.length,
+        ),
+      );
+
+      if (execution.cancelled) {
+        cancelled = true;
+        break;
+      }
     }
+
+    if (isClosed) return;
     _starting = false;
+    _detectionControl = null;
+    final failed = !cancelled && failedSteps == plan.length;
+    final phase = failed ? VulnRunPhase.failed : VulnRunPhase.done;
+    final message = cancelled
+        ? 'Auditoría cancelada.'
+        : aggregate.findings.isEmpty && aggregate.webPages.isEmpty
+        ? 'La detección no encontró hallazgos.'
+        : null;
+    emit(
+      state.copyWith(
+        phase: phase,
+        message: message,
+        progress: 1,
+        historySaved: false,
+        detectionSteps: List<VulnDetectionStep>.unmodifiable(steps),
+        activeDetectionStepIndex: _lastStepIndex(steps),
+      ),
+    );
+    final record = _recordFor(
+      outcome: cancelled
+          ? VulnRunOutcome.cancelled
+          : failed
+          ? VulnRunOutcome.failed
+          : VulnRunOutcome.completed,
+      finishedAt: DateTime.now(),
+      findings: aggregate.findings,
+      webPages: aggregate.webPages,
+    );
+    if (record != null) await _persist(record);
   }
 
-  /// Cancela la detección en curso.
-  void stopDetection() => _stop();
+  /// Selecciona un paso del plan para ver sus logs.
+  void selectDetectionStep(int index) {
+    if (index < 0 || index >= state.detectionSteps.length) return;
+    emit(state.copyWith(activeDetectionStepIndex: index));
+  }
+
+  /// Cancela el paso de detección en curso.
+  void stopDetection() {
+    _detectionControl?.cancel();
+    if (state.phase == VulnRunPhase.running) {
+      emit(state.copyWith(message: 'Cancelando…'));
+    }
+  }
 
   /// Abre un hallazgo, descubre candidatos curados y dinámicos y deja el
   /// resultado listo para el paso de ejecución.
@@ -448,16 +688,28 @@ final class VulnerabilitiesCubit extends Cubit<VulnerabilitiesState> {
   /// Cancela la explotación en curso.
   void stopExploit() => _stop();
 
-  /// Vuelve al estado inicial conservando las herramientas detectadas.
+  /// Vuelve al estado inicial conservando herramientas y plan configurado.
   void reset() {
+    _detectionControl?.cancel();
+    _detectionControl = null;
     _stopSilently();
     final detectionTools = state.detectionTools;
     final exploitTools = state.exploitTools;
+    final plan = state.detectionPlan;
+    final scanPortsText = state.scanPortsText;
+    final webPortsText = state.webPortsText;
+    final probeHttps = state.probeHttps;
     emit(
       const VulnerabilitiesState.initial().copyWith(
         detectionTools: detectionTools,
         exploitTools: exploitTools,
-        selectedDetectionTool: _firstAvailableDetection(detectionTools),
+        detectionPlan: plan,
+        scanPortsText: scanPortsText,
+        webPortsText: webPortsText,
+        probeHttps: probeHttps,
+        selectedDetectionTool:
+            _firstAvailableInPlan(plan, detectionTools) ??
+            (plan.isEmpty ? null : plan.first),
         selectedExploitTool: _firstAvailableExploit(exploitTools),
       ),
     );
@@ -503,61 +755,10 @@ final class VulnerabilitiesCubit extends Cubit<VulnerabilitiesState> {
 
   Future<void> _finish(VulnRunSession session, int exitCode) async {
     if (isClosed || !identical(_session, session)) return;
-    final step = _runStep;
     _session = null;
     _cancelTimeout();
     _cleanupSubscriptions();
     final finishedAt = DateTime.now();
-
-    if (step == VulnerabilitiesStep.detection) {
-      emit(
-        state.copyWith(
-          phase: VulnRunPhase.finishing,
-          message: null,
-          progress: null,
-        ),
-      );
-      final parsed = await _vulnScanService.findings(
-        ParseVulnFindingsInput(session),
-      );
-      if (isClosed || _runStep != step) return;
-
-      final findings = switch (parsed) {
-        ParseVulnFindingsSuccess(:final findings) => findings,
-        ParseVulnFindingsFailed() => const <VulnFinding>[],
-      };
-      final parseError = parsed is ParseVulnFindingsFailed
-          ? _errorMessage(
-              parsed.error,
-              fallback: 'No se pudieron leer los hallazgos.',
-            )
-          : null;
-      final runFailed = exitCode != 0;
-      final failed = runFailed || parseError != null;
-
-      emit(
-        state.copyWith(
-          phase: failed ? VulnRunPhase.failed : VulnRunPhase.done,
-          findings: findings,
-          message:
-              parseError ??
-              (runFailed
-                  ? _runFailedMessage(exitCode)
-                  : findings.isEmpty
-                  ? 'La detección no encontró hallazgos.'
-                  : null),
-          historySaved: false,
-          progress: null,
-        ),
-      );
-      final record = _recordFor(
-        outcome: failed ? VulnRunOutcome.failed : VulnRunOutcome.completed,
-        finishedAt: finishedAt,
-        findings: findings,
-      );
-      if (record != null) await _persist(record);
-      return;
-    }
 
     final failed = exitCode != 0;
     emit(
@@ -571,9 +772,8 @@ final class VulnerabilitiesCubit extends Cubit<VulnerabilitiesState> {
     final record = _recordFor(
       outcome: failed ? VulnRunOutcome.failed : VulnRunOutcome.completed,
       finishedAt: finishedAt,
-      findings: step == VulnerabilitiesStep.exploit
-          ? _exploitFindings()
-          : const [],
+      findings: _exploitFindings(),
+      webPages: const [],
     );
     if (record != null) await _persist(record);
   }
@@ -601,9 +801,8 @@ final class VulnerabilitiesCubit extends Cubit<VulnerabilitiesState> {
     final record = _recordFor(
       outcome: outcome,
       finishedAt: finishedAt,
-      findings: _runStep == VulnerabilitiesStep.exploit
-          ? _exploitFindings()
-          : const [],
+      findings: _exploitFindings(),
+      webPages: const [],
     );
     if (record != null) unawaited(_persist(record));
   }
@@ -613,9 +812,7 @@ final class VulnerabilitiesCubit extends Cubit<VulnerabilitiesState> {
     _timedOut = true;
     emit(
       state.copyWith(
-        message: _runStep == VulnerabilitiesStep.exploit
-            ? 'La explotación superó el tiempo máximo (5 min).'
-            : 'La detección superó el tiempo máximo (10 min).',
+        message: 'La explotación superó el tiempo máximo (5 min).',
       ),
     );
     _stop();
@@ -660,33 +857,38 @@ final class VulnerabilitiesCubit extends Cubit<VulnerabilitiesState> {
     required VulnRunOutcome outcome,
     required DateTime finishedAt,
     required List<VulnFinding> findings,
+    required List<VulnWebPage> webPages,
   }) {
     final startedAt = _startedAt;
     final step = _runStep;
-    if (startedAt == null || step == null) return null;
-    final tool = step == VulnerabilitiesStep.detection
-        ? state.selectedDetectionTool?.name
-        : state.selectedCandidate?.tool.name;
-    if (tool == null) return null;
+    final isExploit = step == VulnerabilitiesStep.exploit;
+    if (!isExploit && startedAt == null) return null;
+    if (isExploit && startedAt == null) return null;
+    final tool = isExploit
+        ? state.selectedCandidate?.tool.name
+        : state.detectionPlan.map((tool) => tool.name).join('+');
+    if (tool == null || tool.isEmpty) return null;
 
     return VulnScanRecord(
       id: '${finishedAt.microsecondsSinceEpoch}',
       tool: tool,
       target: state.target.toNmapText(),
-      startedAt: startedAt,
+      startedAt: startedAt!,
       finishedAt: finishedAt,
       outcome: outcome,
       findings: findings,
+      webPages: webPages,
       logExcerpt: _logExcerpt(),
-      authorizationConfirmedAt: step == VulnerabilitiesStep.exploit
-          ? _authorizationAt
-          : null,
+      authorizationConfirmedAt: isExploit ? _authorizationAt : null,
     );
   }
 
   String? _logExcerpt() {
-    if (state.logLines.isEmpty) return null;
-    final text = state.logLines.join('\n');
+    final lines = state.logLines.isNotEmpty
+        ? state.logLines
+        : [for (final step in state.detectionSteps) ...step.logs];
+    if (lines.isEmpty) return null;
+    final text = lines.join('\n');
     if (text.length <= maxLogExcerptChars) return text;
     return text.substring(text.length - maxLogExcerptChars);
   }
@@ -705,6 +907,97 @@ final class VulnerabilitiesCubit extends Cubit<VulnerabilitiesState> {
           ),
         );
     }
+  }
+
+  void _appendDetectionLog(int index, String line) {
+    if (isClosed) return;
+    final steps = state.detectionSteps;
+    if (index < 0 || index >= steps.length) return;
+    final step = _withDetectionLog(steps[index], line);
+    final next = _replaceDetectionStep(steps, index, step);
+    emit(
+      state.copyWith(
+        detectionSteps: List<VulnDetectionStep>.unmodifiable(next),
+      ),
+    );
+  }
+
+  VulnDetectionStep _withDetectionLog(
+    VulnDetectionStep step,
+    String line, {
+    bool isError = false,
+  }) {
+    final text = isError ? 'ERROR: $line' : line;
+    final logs = [...step.logs, text];
+    if (logs.length <= maxLogLines) {
+      return step.copyWith(logs: List<String>.unmodifiable(logs));
+    }
+    return step.copyWith(
+      logs: List<String>.unmodifiable(logs.sublist(logs.length - maxLogLines)),
+      truncated: true,
+    );
+  }
+
+  List<VulnDetectionStep> _replaceDetectionStep(
+    List<VulnDetectionStep> steps,
+    int index,
+    VulnDetectionStep step,
+  ) {
+    final next = [...steps];
+    next[index] = step;
+    return next;
+  }
+
+  int _lastStepIndex(List<VulnDetectionStep> steps) {
+    for (var index = steps.length - 1; index >= 0; index--) {
+      if (steps[index].status != VulnStepStatus.pending) return index;
+    }
+    return 0;
+  }
+
+  List<VulnDetectionTool> _normalizedPlan(
+    List<VulnDetectionTool> plan,
+    List<VulnToolStatus> statuses,
+  ) {
+    final unique = <VulnDetectionTool>[];
+    for (final tool in plan) {
+      if (!unique.contains(tool)) unique.add(tool);
+    }
+    return unique;
+  }
+
+  List<VulnDetectionTool> _recommendedPlan(List<VulnToolStatus> statuses) {
+    final available = <String>{
+      for (final status in statuses)
+        if (status.isAvailable) status.id,
+    };
+    final plan = <VulnDetectionTool>[
+      for (final tool in VulnDetectionTool.values)
+        if (tool.recommendedByDefault &&
+            (tool == VulnDetectionTool.webProbe ||
+                available.contains(tool.name)))
+          tool,
+    ];
+    if (!plan.contains(VulnDetectionTool.webProbe)) {
+      plan.insert(0, VulnDetectionTool.webProbe);
+    }
+    return plan;
+  }
+
+  VulnDetectionTool? _firstAvailableInPlan(
+    List<VulnDetectionTool> plan,
+    List<VulnToolStatus> statuses,
+  ) {
+    final available = <String>{
+      for (final status in statuses)
+        if (status.isAvailable) status.id,
+    };
+    for (final tool in plan) {
+      if (tool == VulnDetectionTool.webProbe || available.contains(tool.name)) {
+        return tool;
+      }
+    }
+    return null;
   }
 
   String _runFailedMessage(int exitCode) {
@@ -759,25 +1052,9 @@ final class VulnerabilitiesCubit extends Cubit<VulnerabilitiesState> {
     return fallback;
   }
 
-  VulnToolStatus? _detectionStatus(VulnDetectionTool tool) {
-    for (final status in state.detectionTools) {
-      if (status.id == tool.name) return status;
-    }
-    return null;
-  }
-
   VulnToolStatus? _exploitStatus(VulnExploitTool tool) {
     for (final status in state.exploitTools) {
       if (status.id == tool.name) return status;
-    }
-    return null;
-  }
-
-  VulnDetectionTool? _firstAvailableDetection(List<VulnToolStatus> statuses) {
-    for (final status in statuses) {
-      if (!status.isAvailable) continue;
-      final tool = _detectionForId(status.id);
-      if (tool != null) return tool;
     }
     return null;
   }
@@ -809,13 +1086,6 @@ final class VulnerabilitiesCubit extends Cubit<VulnerabilitiesState> {
     return null;
   }
 
-  VulnDetectionTool? _detectionForId(String id) {
-    for (final tool in VulnDetectionTool.values) {
-      if (tool.name == id) return tool;
-    }
-    return null;
-  }
-
   VulnExploitTool? _exploitForId(String id) {
     for (final tool in VulnExploitTool.values) {
       if (tool.name == id) return tool;
@@ -826,6 +1096,8 @@ final class VulnerabilitiesCubit extends Cubit<VulnerabilitiesState> {
   @override
   Future<void> close() {
     _cancelTimeout();
+    _detectionControl?.cancel();
+    _detectionControl = null;
     _session?.stop();
     _session = null;
     _cleanupSubscriptions();

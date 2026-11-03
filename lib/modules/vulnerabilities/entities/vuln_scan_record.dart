@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 
 import 'package:dry_devil/modules/vulnerabilities/entities/vuln_finding.dart';
+import 'package:dry_devil/modules/vulnerabilities/entities/vuln_web_page.dart';
 
 /// Cómo terminó una corrida de detección o explotación.
 enum VulnRunOutcome { completed, failed, cancelled, blocked }
@@ -18,6 +19,7 @@ final class VulnScanRecord extends Equatable {
     this.finishedAt,
     required this.outcome,
     this.findings = const [],
+    this.webPages = const [],
     this.logExcerpt,
     this.authorizationConfirmedAt,
   });
@@ -33,6 +35,7 @@ final class VulnScanRecord extends Equatable {
   final DateTime? finishedAt;
   final VulnRunOutcome outcome;
   final List<VulnFinding> findings;
+  final List<VulnWebPage> webPages;
 
   /// Cola del log, ya sanitizada y truncada por el servicio.
   final String? logExcerpt;
@@ -48,6 +51,7 @@ final class VulnScanRecord extends Equatable {
       'finishedAt': _dateString(finishedAt),
       'outcome': outcome.name,
       'findings': [for (final finding in findings) _findingToMap(finding)],
+      'webPages': [for (final page in webPages) _webPageToMap(page)],
       'logExcerpt': logExcerpt,
       'authorizationConfirmedAt': _dateString(authorizationConfirmedAt),
     };
@@ -71,6 +75,11 @@ final class VulnScanRecord extends Equatable {
       final finding = _findingFromMap(item);
       if (finding != null) findings.add(finding);
     }
+    final webPages = <VulnWebPage>[];
+    for (final item in _asList(map['webPages'])) {
+      final page = _webPageFromMap(item);
+      if (page != null) webPages.add(page);
+    }
 
     return VulnScanRecord(
       id: id,
@@ -80,6 +89,7 @@ final class VulnScanRecord extends Equatable {
       finishedAt: _date(map['finishedAt']),
       outcome: _outcome(map['outcome']),
       findings: findings,
+      webPages: webPages,
       logExcerpt: _string(map['logExcerpt']),
       authorizationConfirmedAt: _date(map['authorizationConfirmedAt']),
     );
@@ -94,6 +104,7 @@ final class VulnScanRecord extends Equatable {
     finishedAt,
     outcome,
     findings,
+    webPages,
     logExcerpt,
     authorizationConfirmedAt,
   ];
@@ -151,6 +162,41 @@ Map<String, dynamic> _findingToMap(VulnFinding finding) {
     'cves': finding.cves,
     'details': finding.details,
   };
+}
+
+Map<String, dynamic> _webPageToMap(VulnWebPage page) {
+  return {
+    'url': page.url,
+    'host': page.host,
+    'port': page.port,
+    'scheme': page.scheme,
+    'statusCode': page.statusCode,
+    'server': page.server,
+    'title': page.title,
+    'source': page.source,
+  };
+}
+
+VulnWebPage? _webPageFromMap(Object? raw) {
+  final map = _asMap(raw);
+  if (map == null) return null;
+  final url = _string(map['url']);
+  final host = _string(map['host']);
+  final scheme = _string(map['scheme']);
+  final port = _int(map['port']);
+  if (url == null || host == null || scheme == null || port == null) {
+    return null;
+  }
+  return VulnWebPage(
+    url: url,
+    host: host,
+    port: port,
+    scheme: scheme,
+    statusCode: _int(map['statusCode']),
+    server: _string(map['server']),
+    title: _string(map['title']),
+    source: _string(map['source']) ?? 'web-probe',
+  );
 }
 
 VulnFinding? _findingFromMap(Object? raw) {

@@ -1,0 +1,13 @@
+[Unit]
+Description=Inicia el escritorio si hay pantalla local (LCD SPI)
+Documentation=file:/usr/local/sbin/display-autostart
+# Corre después del arranque para poder lanzar graphical.target sin bloquear
+# la transacción de boot (un servicio pedido por multi-user que arranque
+# graphical.target en primer plano produce un ciclo).
+After=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/display-autostart
+# Cubre el arranque de X + la espera de CONFIRM_SECONDS (60 s por defecto).
+TimeoutStartSec=300

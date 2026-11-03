@@ -1,9 +1,11 @@
 import 'package:equatable/equatable.dart';
 
 import 'package:dry_devil/modules/vulnerabilities/entities/exploit_candidate.dart';
+import 'package:dry_devil/modules/vulnerabilities/entities/vuln_detection_step.dart';
 import 'package:dry_devil/modules/vulnerabilities/entities/vuln_finding.dart';
 import 'package:dry_devil/modules/vulnerabilities/entities/vuln_target.dart';
 import 'package:dry_devil/modules/vulnerabilities/entities/vuln_tool.dart';
+import 'package:dry_devil/modules/vulnerabilities/entities/vuln_web_page.dart';
 
 /// Paso activo del asistente de vulnerabilidades.
 enum VulnerabilitiesStep { detection, exploit }
@@ -35,6 +37,19 @@ final class VulnerabilitiesState extends Equatable {
     required this.lport,
     this.discoveringExploits = false,
     this.progress,
+    this.detectionPlan = const [
+      VulnDetectionTool.naabu,
+      VulnDetectionTool.webProbe,
+      VulnDetectionTool.nuclei,
+      VulnDetectionTool.nikto,
+    ],
+    this.detectionSteps = const [],
+    this.activeDetectionStepIndex = 0,
+    this.scanPortsText = '1-10000',
+    this.webPortsText = '80,443,8000,8008,8080,8081,8082,8083,8088,8180,8181,8443,8888,9000,9090',
+    this.probeHttps = false,
+    this.webPages = const [],
+    this.openPorts = const [],
   });
 
   const VulnerabilitiesState.initial()
@@ -56,7 +71,20 @@ final class VulnerabilitiesState extends Equatable {
       historySaved = false,
       lhost = null,
       lport = null,
-      progress = null;
+      progress = null,
+      detectionPlan = const [
+        VulnDetectionTool.naabu,
+        VulnDetectionTool.webProbe,
+        VulnDetectionTool.nuclei,
+        VulnDetectionTool.nikto,
+      ],
+      detectionSteps = const [],
+      activeDetectionStepIndex = 0,
+      scanPortsText = '1-10000',
+      webPortsText = '80,443,8000,8008,8080,8081,8082,8083,8088,8180,8181,8443,8888,9000,9090',
+      probeHttps = false,
+      webPages = const [],
+      openPorts = const [];
 
   final VulnerabilitiesStep step;
   final VulnRunPhase phase;
@@ -86,6 +114,28 @@ final class VulnerabilitiesState extends Equatable {
   /// Progreso de la corrida entre 0 y 1 cuando la herramienta lo publica
   /// (OpenVAS). `null` para corridas sin progreso medible.
   final double? progress;
+
+  /// Herramientas seleccionadas y su orden de ejecución.
+  final List<VulnDetectionTool> detectionPlan;
+
+  /// Pasos de la última corrida, con logs y resultados por herramienta.
+  final List<VulnDetectionStep> detectionSteps;
+  final int activeDetectionStepIndex;
+
+  /// Puertos para Naabu/Nmap (`1-10000`, `80,443,...`).
+  final String scanPortsText;
+
+  /// Puertos para el sondeo web (`80,8080,8082,...`).
+  final String webPortsText;
+
+  /// Probar también HTTPS en el sondeo web.
+  final bool probeHttps;
+
+  /// Páginas y servicios web descubiertos en la corrida.
+  final List<VulnWebPage> webPages;
+
+  /// Puertos abiertos agregados de Naabu/Nmap.
+  final List<int> openPorts;
 
   /// Hallazgos agrupados por host; cada grupo ordenado por severidad.
   Map<String, List<VulnFinding>> get findingsByHost {
@@ -119,8 +169,20 @@ final class VulnerabilitiesState extends Equatable {
   /// `true` si hay al menos un candidato para un motor de explotación.
   bool get hasCompatibleExploits => exploitToolsWithCandidates.isNotEmpty;
 
+  /// Estado de disponibilidad de una herramienta del plan.
+  bool isToolAvailable(VulnDetectionTool tool) {
+    if (tool == VulnDetectionTool.webProbe) return true;
+    for (final status in detectionTools) {
+      if (status.id == tool.name) return status.isAvailable;
+    }
+    return false;
+  }
+
   bool get canStartDetection =>
-      !_isRunning && selectedDetectionTool != null && target.isValid;
+      !_isRunning &&
+      target.isValid &&
+      detectionPlan.isNotEmpty &&
+      detectionPlan.any(isToolAvailable);
 
   bool get canRunExploit =>
       !_isRunning &&
@@ -137,6 +199,17 @@ final class VulnerabilitiesState extends Equatable {
       !_isRunning &&
       step == VulnerabilitiesStep.detection &&
       selectedFinding != null;
+
+  VulnDetectionStep? get activeDetectionStep {
+    if (detectionSteps.isEmpty) return null;
+    final index = activeDetectionStepIndex.clamp(0, detectionSteps.length - 1);
+    return detectionSteps[index];
+  }
+
+  bool get detectionFinished =>
+      detectionSteps.isNotEmpty &&
+      !_isRunning &&
+      detectionSteps.every((step) => step.status.isTerminal);
 
   VulnerabilitiesState copyWith({
     VulnerabilitiesStep? step,
@@ -158,6 +231,14 @@ final class VulnerabilitiesState extends Equatable {
     Object? lhost = _unset,
     Object? lport = _unset,
     Object? progress = _unset,
+    List<VulnDetectionTool>? detectionPlan,
+    List<VulnDetectionStep>? detectionSteps,
+    int? activeDetectionStepIndex,
+    String? scanPortsText,
+    String? webPortsText,
+    bool? probeHttps,
+    List<VulnWebPage>? webPages,
+    List<int>? openPorts,
   }) {
     return VulnerabilitiesState(
       step: step ?? this.step,
@@ -190,6 +271,15 @@ final class VulnerabilitiesState extends Equatable {
       progress: identical(progress, _unset)
           ? this.progress
           : progress as double?,
+      detectionPlan: detectionPlan ?? this.detectionPlan,
+      detectionSteps: detectionSteps ?? this.detectionSteps,
+      activeDetectionStepIndex:
+          activeDetectionStepIndex ?? this.activeDetectionStepIndex,
+      scanPortsText: scanPortsText ?? this.scanPortsText,
+      webPortsText: webPortsText ?? this.webPortsText,
+      probeHttps: probeHttps ?? this.probeHttps,
+      webPages: webPages ?? this.webPages,
+      openPorts: openPorts ?? this.openPorts,
     );
   }
 
@@ -214,5 +304,13 @@ final class VulnerabilitiesState extends Equatable {
     lhost,
     lport,
     progress,
+    detectionPlan,
+    detectionSteps,
+    activeDetectionStepIndex,
+    scanPortsText,
+    webPortsText,
+    probeHttps,
+    webPages,
+    openPorts,
   ];
 }

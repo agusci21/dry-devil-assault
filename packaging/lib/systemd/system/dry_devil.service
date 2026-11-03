@@ -1,11 +1,22 @@
 [Unit]
 Description=Dry Devil network auditing kiosk
-After=graphical.target
+# La app es el kiosco: solo tiene sentido con escritorio. No se arranca en
+# headless; `graphical.target` lo inicia `display-autostart.timer` únicamente
+# cuando hay una pantalla local (ver packaging/usr/local/sbin/display-autostart).
+# Ordenar contra display-manager (no contra graphical.target) evita el ciclo
+# `multi-user -> dry_devil -> graphical -> multi-user` que hacía que systemd
+# eliminara el job en cada arranque.
+Wants=display-manager.service
+After=display-manager.service
 
 [Service]
 User=root
-# Ajusta DISPLAY/XDG según el entorno gráfico de la Pi (ver docs/deployment.md).
+# DISPLAY/XDG según el entorno gráfico de la Pi (ver docs/deployment.md).
 Environment=DISPLAY=:0
+# Xorg de lightdm usa este authfile; sin él, root no puede abrir :0.
+Environment=XAUTHORITY=/var/run/lightdm/root/:0
+# El socket X puede tardar en aparecer aunque display-manager esté activo.
+ExecStartPre=/usr/bin/timeout 60 /bin/sh -c 'until [ -S /tmp/.X11-unix/X0 ]; do sleep 1; done'
 # Auditoría por SSH: archivo rotado en /var/log/dry_devil + journald.
 # La ruta, el nivel y la consola /debug se configuran en Ajustes (Hive); no hay
 # variables de entorno para eso (ver docs/logging.md y docs/deployment.md).
@@ -21,4 +32,5 @@ Restart=always
 RestartSec=2
 
 [Install]
-WantedBy=multi-user.target
+# Solo con escritorio. En headless no se alcanza y el kiosco no arranca.
+WantedBy=graphical.target

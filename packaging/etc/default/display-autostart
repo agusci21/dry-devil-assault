@@ -1,0 +1,18 @@
+# Ajustes de /usr/local/sbin/display-autostart (lo carga como shell script).
+
+# --- Detección de pantalla ------------------------------------------------
+# LCD_PRESENT_GPIO >= 0: HPD casero. El script configura ese GPIO como entrada
+# con pull-up y lo lee; 0 (puente a GND) = panel montado, 1 = panel ausente.
+# Es la únicamente señal que refleja presencia física real. Requiere cable/
+# stacking header porque el módulo tapa los 40 pines.
+# -1 = desactivado: se usa el framebuffer fb_ili9486 como declaración.
+LCD_PRESENT_GPIO=-1
+
+# --- Confirmación por toque ----------------------------------------------
+# Segundos que espera un toque para confirmar el escritorio.
+# 0 = no pedir confirmación (el escritorio se queda si hay pantalla declarada).
+CONFIRM_SECONDS=60
+
+# 1 = arrancar el escritorio aunque no haya pantalla detectada
+# (útil para HDMI/KMS o escritorio remoto).
+FORCE_DESKTOP=0

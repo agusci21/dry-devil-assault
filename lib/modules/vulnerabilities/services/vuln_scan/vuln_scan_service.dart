@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/integrations/openvas/i_gvm_bridge_client.dart';
 import 'package:dry_devil/integrations/openvas/i_openvas_endpoint_source.dart';
@@ -5,6 +7,12 @@ import 'package:dry_devil/modules/nmap/services/report_parser/i_nmap_report_pars
 import 'package:dry_devil/modules/nmap/services/report_parser/input_output/parse_nmap_report_input.dart';
 import 'package:dry_devil/modules/nmap/services/report_parser/input_output/parse_nmap_report_output.dart';
 import 'package:dry_devil/modules/openvas/entities/gvm_server.dart';
+import 'package:dry_devil/modules/vulnerabilities/entities/vuln_finding.dart';
+import 'package:dry_devil/modules/vulnerabilities/entities/vuln_scan_context.dart';
+import 'package:dry_devil/modules/vulnerabilities/entities/vuln_scan_result.dart';
+import 'package:dry_devil/modules/vulnerabilities/entities/vuln_step_control.dart';
+import 'package:dry_devil/modules/vulnerabilities/entities/vuln_step_execution.dart';
+import 'package:dry_devil/modules/vulnerabilities/entities/vuln_target.dart';
 import 'package:dry_devil/modules/vulnerabilities/entities/vuln_tool.dart';
 import 'package:dry_devil/modules/vulnerabilities/repositories/vuln_scan/i_vuln_scan_repository.dart';
 import 'package:dry_devil/modules/vulnerabilities/repositories/vuln_scan/query/detect_vuln_tools_query.dart';
@@ -18,7 +26,9 @@ import 'package:dry_devil/modules/vulnerabilities/services/vuln_scan/input_outpu
 import 'package:dry_devil/modules/vulnerabilities/services/vuln_scan/input_output/start_scan/start_vuln_scan_input.dart';
 import 'package:dry_devil/modules/vulnerabilities/services/vuln_scan/input_output/start_scan/start_vuln_scan_output.dart';
 import 'package:dry_devil/modules/vulnerabilities/services/vuln_scan/open_vas_detection_runner.dart';
+import 'package:dry_devil/modules/vulnerabilities/services/vuln_scan/vuln_cli_step_runner.dart';
 import 'package:dry_devil/modules/vulnerabilities/services/vuln_scan/vuln_finding_mapper.dart';
+import 'package:dry_devil/modules/vulnerabilities/services/vuln_scan/vuln_web_probe.dart';
 
 /// Implementación de [IVulnScanService].
 ///
@@ -34,6 +44,8 @@ final class VulnScanService implements IVulnScanService {
     required IOpenVasEndpointSource endpointSource,
     required IGvmBridgeClient bridgeClient,
     required OpenVasDetectionRunner openVasRunner,
+    required VulnCliStepRunner cliRunner,
+    VulnWebProbe webProbe = const VulnWebProbe(),
     VulnFindingMapper mapper = const VulnFindingMapper(),
   }) : _repository = repository,
        _commandBuilder = commandBuilder,
@@ -41,6 +53,8 @@ final class VulnScanService implements IVulnScanService {
        _endpointSource = endpointSource,
        _bridgeClient = bridgeClient,
        _openVasRunner = openVasRunner,
+       _cliRunner = cliRunner,
+       _webProbe = webProbe,
        _mapper = mapper;
 
   final IVulnScanRepository _repository;
@@ -49,6 +63,8 @@ final class VulnScanService implements IVulnScanService {
   final IOpenVasEndpointSource _endpointSource;
   final IGvmBridgeClient _bridgeClient;
   final OpenVasDetectionRunner _openVasRunner;
+  final VulnCliStepRunner _cliRunner;
+  final VulnWebProbe _webProbe;
   final VulnFindingMapper _mapper;
 
   @override
@@ -131,6 +147,122 @@ final class VulnScanService implements IVulnScanService {
         _mapper.map(report.hosts),
       ),
     };
+  }
+
+  @override
+  Future<VulnStepExecution> runStep({
+    required VulnDetectionTool tool,
+    required VulnTarget target,
+    required VulnScanContext context,
+    required VulnStepControl control,
+    required void Function(String line) onLog,
+    void Function(double? progress)? onProgress,
+  }) async {
+    if (tool == VulnDetectionTool.openVas) {
+      return _runOpenVasStep(
+        target: target,
+        control: control,
+        onLog: onLog,
+        onProgress: onProgress,
+      );
+    }
+    if (tool == VulnDetectionTool.webProbe) {
+      onLog('Buscando páginas web…');
+      final timer = Timer(tool.timeout, control.cancel);
+      try {
+        final result = await _webProbe.probe(
+          target: target,
+          context: context,
+          onLog: onLog,
+          isCancelled: () => control.isCancelled,
+        );
+        if (control.isCancelled) {
+          return VulnStepExecution(
+            result: result,
+            summary: 'Sondeo web cancelado o fuera de tiempo.',
+            cancelled: true,
+          );
+        }
+        return VulnStepExecution(
+          result: result,
+          summary: 'Páginas web: ${result.webPages.length}.',
+        );
+      } on Object catch (error) {
+        return VulnStepExecution(
+          error: 'No se pudo completar el sondeo web: $error',
+        );
+      } finally {
+        timer.cancel();
+      }
+    }
+    return _cliRunner.run(
+      tool: tool,
+      target: target,
+      context: context,
+      control: control,
+      onLog: onLog,
+      onProgress: onProgress,
+    );
+  }
+
+  Future<VulnStepExecution> _runOpenVasStep({
+    required VulnTarget target,
+    required VulnStepControl control,
+    required void Function(String line) onLog,
+    void Function(double? progress)? onProgress,
+  }) async {
+    final endpoint = (await _endpointSource.read()).valueOrNull;
+    if (endpoint == null) {
+      return const VulnStepExecution(
+        error: 'Configurá un servidor OpenVAS/GVM en Ajustes.',
+      );
+    }
+
+    final started = await _openVasRunner.start(endpoint, target);
+    final session = started.valueOrNull;
+    if (session == null) {
+      return VulnStepExecution(
+        error: started.errorOrNull?.message ?? 'No se pudo iniciar OpenVAS.',
+      );
+    }
+
+    control.attach(session.stop);
+    final stdout = session.stdoutLines.listen(onLog);
+    final stderr = session.stderrLines.listen(onLog);
+    final progress = session.progress?.listen(
+      (value) => onProgress?.call(value),
+    );
+    var exitCode = 1;
+    try {
+      exitCode = await session.exitCode;
+    } finally {
+      await stdout.cancel();
+      await stderr.cancel();
+      await progress?.cancel();
+      control.detach();
+    }
+
+    List<VulnFinding> findings;
+    try {
+      findings =
+          await (session.preParsedFindings ??
+              Future.value(const <VulnFinding>[]));
+    } on Object {
+      findings = const <VulnFinding>[];
+    }
+    if (control.isCancelled) {
+      return VulnStepExecution(
+        result: VulnScanResult(findings: findings),
+        summary: 'OpenVAS cancelado.',
+        cancelled: true,
+      );
+    }
+    final summary = 'OpenVAS: ${findings.length} hallazgo(s).';
+    return VulnStepExecution(
+      result: VulnScanResult(findings: findings),
+      summary: summary,
+      error: exitCode == 0 ? null : 'OpenVAS terminó con código $exitCode.',
+    );
   }
 
   /// Resuelve la disponibilidad de OpenVAS consultando el endpoint guardado y

@@ -27,6 +27,14 @@ Base de arquitectura lista para que un LLM genere las features. Hoy implementa:
   coloreado y táctil, explicación y consola en vivo con scroll y botones.
   Ver [`docs/features/nmap/flow.md`](docs/features/nmap/flow.md) y el
   [`catálogo`](docs/features/nmap/catalog.md).
+- **Vulnerabilidades** (Detección y explotación): plan configurable por pasos
+  con **Naabu**, sondeo **HTTP/HTTPS**, **Nuclei**, **Nikto**, **Wapiti**,
+  **Nmap NSE/vulners** y **OpenVAS** al final. Cada paso tiene su estado,
+  consola y resultado; los hallazgos se agrupan por host y las **páginas web
+  locales** (Apache, Tomcat, nginx, etc.) se reportan aparte. La explotación
+  sigue siendo Metasploit/Nmap NSE. SQLMap y los ataques de inyección quedan
+  para un módulo separado. Ver
+  [`docs/features/vulnerabilities/flow.md`](docs/features/vulnerabilities/flow.md).
 - **Captura de handshakes**: asistente táctil de 4 pasos (adaptador, red
   objetivo, opciones, confirmar) con **tres backends seleccionables** en el
   paso Adaptador: **HCX 6.x**, **HCX 7.x** y **airmon-ng + airodump-ng**. Solo
@@ -64,8 +72,6 @@ Base de arquitectura lista para que un LLM genere las features. Hoy implementa:
   [`docs/features/settings/flow.md`](docs/features/settings/flow.md).
 - **Design system** genérico (`Dd*`) y patrón completo
   **componente ⇄ cubit ⇄ servicio ⇄ repositorio ⇄ integración**.
-
-Features planificadas (no implementadas aún): detección de vulnerabilidades.
 
 ## Arquitectura
 
@@ -220,6 +226,8 @@ logs en un solo paso:
 ```
 
 Ver [`docs/deployment.md`](docs/deployment.md).
+Para reconstruir el dispositivo desde una imagen limpia (copia de seguridad):
+[`docs/provisioning.md`](docs/provisioning.md).
 
 ## Licencia
 

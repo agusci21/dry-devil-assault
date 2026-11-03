@@ -1,0 +1,10 @@
+[Unit]
+Description=Comprueba pantalla local al arrancar
+Documentation=file:/usr/local/sbin/display-autostart
+
+[Timer]
+OnBootSec=5s
+Unit=display-autostart.service
+
+[Install]
+WantedBy=timers.target

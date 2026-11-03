@@ -170,7 +170,10 @@ import 'package:dry_devil/modules/vulnerabilities/services/vuln_history/i_vulner
 import 'package:dry_devil/modules/vulnerabilities/services/vuln_history/vulnerability_history_service.dart';
 import 'package:dry_devil/modules/vulnerabilities/services/vuln_scan/i_vuln_scan_service.dart';
 import 'package:dry_devil/modules/vulnerabilities/services/vuln_scan/open_vas_detection_runner.dart';
+import 'package:dry_devil/modules/vulnerabilities/services/vuln_scan/vuln_cli_step_runner.dart';
+import 'package:dry_devil/modules/vulnerabilities/services/vuln_scan/vuln_output_parser.dart';
 import 'package:dry_devil/modules/vulnerabilities/services/vuln_scan/vuln_scan_service.dart';
+import 'package:dry_devil/modules/vulnerabilities/services/vuln_scan/vuln_web_probe.dart';
 
 /// Composition root. Registers every dependency in the service locator.
 abstract final class IoCManager {
@@ -325,6 +328,17 @@ abstract final class IoCManager {
       ..registerLazySingleton<OpenVasDetectionRunner>(
         () => OpenVasDetectionRunner(client: i.resolve<IGvmBridgeClient>()),
       )
+      ..registerLazySingleton<VulnOutputParser>(
+        () => VulnOutputParser(nmapParser: i.resolve<INmapReportParser>()),
+      )
+      ..registerLazySingleton<VulnCliStepRunner>(
+        () => VulnCliStepRunner(
+          processRunner: i.resolve<IProcessRunner>(),
+          commandBuilder: i.resolve<IVulnCommandBuilder>(),
+          parser: i.resolve<VulnOutputParser>(),
+        ),
+      )
+      ..registerLazySingleton<VulnWebProbe>(() => const VulnWebProbe())
       ..registerLazySingleton<IVulnScanService>(
         () => VulnScanService(
           repository: i.resolve<IVulnScanRepository>(),
@@ -333,6 +347,8 @@ abstract final class IoCManager {
           endpointSource: i.resolve<IOpenVasEndpointSource>(),
           bridgeClient: i.resolve<IGvmBridgeClient>(),
           openVasRunner: i.resolve<OpenVasDetectionRunner>(),
+          cliRunner: i.resolve<VulnCliStepRunner>(),
+          webProbe: i.resolve<VulnWebProbe>(),
         ),
       )
       ..registerLazySingleton<IOpenVasRuntimeService>(

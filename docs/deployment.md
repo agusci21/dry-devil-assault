@@ -1,5 +1,8 @@
 # Despliegue
 
+> Reconstrucción completa desde una imagen limpia (copia de seguridad del
+> dispositivo): [`docs/provisioning.md`](provisioning.md).
+
 ## Requisitos del dispositivo
 
 - Raspberry Pi Zero 2 W (o Pi 5) con **Raspberry Pi OS 64-bit**.
@@ -107,21 +110,108 @@ Test bash autónomo de `scripts/lib/version.sh` (hash, versión y selección del
 `.deb`). No usa red, Docker, SSH ni Flutter, así que corre en CI y en local sin
 dependencias.
 
-## Arrancar en modo kiosk
+## Conectar la Pi al portátil por USB
 
-La app se lanza en pantalla completa. Dos opciones:
+La Zero 2 W puede exponer su puerto USB (OTG) como placa de red Ethernet
+emulada (`usb0`, `10.42.0.1/24`), sin depender del Wi-Fi: ~0,2 ms de latencia y
+~27 MB/s. Deja a mano el host `10.42.0.1` para los scripts:
 
-1. **Desde un entorno gráfico** (lightdm/X): ejecutar
-   `/opt/dry_devil/dry_devil` o usar el `.desktop`.
-2. **Vía systemd** (headless con X): editar `dry_devil.service` para apuntar al
-   `DISPLAY` correcto y arrancar:
+```bash
+RASPI_HOST=faci@10.42.0.1 ./scripts/redeploy_raspi.sh
+ssh faci-pi-zero-usb        # alias opcional en ~/.ssh/config
+```
 
-   ```bash
-   sudo systemctl enable --now dry_devil
-   ```
+Configuración del gadget, IP fija, perfil del portátil, móvil Android, DHCP
+opcional y troubleshooting: [`docs/usb-gadget.md`](usb-gadget.md).
 
-   En la Pi Zero 2 W, lo más simple suele ser auto-login en X y lanzar la app
-   con `xinit`/`.xinitrc` apuntando a `/opt/dry_devil/dry_devil`.
+## Arranque: headless por defecto y escritorio solo con pantalla
+
+El `.deb` instala dos piezas:
+
+| Pieza | Función |
+|---|---|
+| `display-autostart.timer` → `display-autostart.service` | 5 s después del boot: si hay LCD declarada, arranca `graphical.target` y espera un **toque de confirmación**; sin toque vuelve a headless |
+| `dry_devil.service` | Kiosco: `WantedBy=graphical.target` + `After=display-manager.service`, así que **solo arranca si hay escritorio** |
+
+La confirmación por toque está en `/etc/default/display-autostart`:
+
+```sh
+CONFIRM_SECONDS=60   # 0 = no pedir confirmación
+FORCE_DESKTOP=0      # 1 = arrancar escritorio aunque no haya fb LCD
+```
+
+Si el panel está puesto, tocá la pantalla dentro de esos 60 s: el temporizador se
+cancela y el escritorio (con el kiosco) queda. Si nadie toca, la Pi vuelve a
+`multi-user.target` y libera X, lightdm y la app. Con el overlay comentado el
+escritorio ni siquiera arranca, así que no hay carga/descarga en bucle.
+
+### Detección física del panel (opcional)
+
+El panel SPI **no tiene HPD ni EDID**: es write-only, no es HAT con EEPROM y la
+Zero 2 W no tiene sensor de consumo. Tampoco sirve el táctil: `GPIO17`
+(pendown del ADS7846) lee `lo` aunque el panel no esté montado.
+
+Si querés detección real de presencia, usá un GPIO libre como "HPD casero":
+puentealo a GND en el conector del panel y configurá:
+
+```sh
+# /etc/default/display-autostart
+LCD_PRESENT_GPIO=27   # -1 = desactivado (usa el overlay como declaración)
+```
+
+El script lo pone como entrada con pull-up y lo lee: `lo` (0 V) = panel
+montado, `hi` = ausente. Requiere stacking header o soldar un cable, porque el
+módulo tapa los 40 pines. Sigue haciendo falta `dtoverlay=waveshare35a` para que
+exista el framebuffer `fb1`.
+
+La detección disponible es el framebuffer `fb_ili9486` que crea
+`dtoverlay=waveshare35a` (pantalla SPI 3.5"). Para que la Pi arranque sin nada
+gráfico, dejá el overlay comentado:
+
+```ini
+# /boot/firmware/config.txt
+#dtoverlay=waveshare35a:rotate=90
+```
+
+| Querés… | Hacer |
+|---|---|
+| Arrancar siempre headless (sin escritorio) | `sudo systemctl set-default multi-user.target` (por defecto tras el `.deb`) y overlay comentado |
+| Volver a arrancar en escritorio siempre | `sudo systemctl set-default graphical.target` |
+| Escritorio ahora, sin reiniciar | `sudo systemctl start graphical.target` |
+| Escritorio sin el kiosco (consola/escritorio normal) | `sudo systemctl disable --now dry_devil` |
+| Kiosco a mano (con escritorio activo) | `sudo systemctl start dry_devil` |
+| Comprobar la decisión del timer | `systemctl status display-autostart.service` y `journalctl -t systemd -u display-autostart` |
+
+La app corre como root con `DISPLAY=:0` y
+`XAUTHORITY=/var/run/lightdm/root/:0` (Xorg de lightdm con autologin).
+
+### lightdm tarda ~90 s en arrancar (sin /dev/dri)
+
+En el stack legacy fbdev no existen `/dev/dri/card0` ni `renderD128`, pero
+`lightdm.service` los declara en `Wants=`/`After=`. systemd agota el
+`DefaultDeviceTimeoutSec` (90 s por defecto) antes de lanzar lightdm, así que
+`graphical.target` tarda ~100 s en alcanzarse.
+
+Arreglo (sin tocar el stack gráfico):
+
+```bash
+sudo sed -i 's/^#DefaultDeviceTimeoutSec=90s/DefaultDeviceTimeoutSec=10s/' /etc/systemd/system.conf
+sudo systemctl daemon-reexec
+```
+
+Alternativa: habilitar `dtoverlay=vc4-kms-v3d` para que exista `/dev/dri` (más
+memoria CMA en 512 MB y cambia el stack; necesario si algún día querés detección
+por HDMI).
+
+> HDMI: todavía **no** se detecta. El stack legacy fbdev no expone presencia
+> (`hdmi_force_hotplug=1` fuerza "conectado" y no hay `/sys/class/drm`). Para
+> añadirlo hay que pasar a `dtoverlay=vc4-kms-v3d` y leer
+> `/sys/class/drm/card*-HDMI-A-1/status` en el script.
+
+> La pantalla SPI no se puede detectar por software: `fb_ili9486` y el táctil
+> ADS7846 se registran aunque el panel no esté montado (verificado), `GPIO17`
+> lee `lo` siempre y no hay sensor de consumo en la Zero 2 W. Por defecto el
+> overlay es la declaración; para presencia real usá `LCD_PRESENT_GPIO`.
 
 ## Auditoría de logs por SSH
 
