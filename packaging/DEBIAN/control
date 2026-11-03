@@ -4,9 +4,6 @@ Section: utils
 Priority: optional
 Architecture: __ARCH__
 Maintainer: Dry Devil contributors
-# Solo librerías de runtime: instalar el paquete no arrastra las herramientas de
-# auditoría. En la Pi las instala setup_dry_devil.sh (o la tarjeta "Software
-# requerido" de la app).
 Depends: libgtk-3-0, liblzma5
 Recommends: network-manager, iw
 Suggests: nmap, aircrack-ng, hashcat, pocl-opencl-icd, hcxtools, hcxdumptool, bettercap, chromium, chromium-driver

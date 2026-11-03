@@ -23,6 +23,12 @@ import 'package:dry_devil/modules/nmap/services/nmap/input_output/start_nmap_sca
 import 'package:dry_devil/modules/nmap/services/report_parser/input_output/parse_nmap_report_output.dart';
 import 'package:dry_devil/modules/nmap/services/command_builder/nmap_command_builder.dart';
 import 'package:dry_devil/modules/nmap/services/report_parser/nmap_report_parser.dart';
+import 'package:dry_devil/modules/power/components/power_dial/cubit/power_cubit.dart';
+import 'package:dry_devil/modules/power/components/power_dial/cubit/power_state.dart';
+import 'package:dry_devil/modules/power/entities/power_action.dart';
+import 'package:dry_devil/modules/power/services/power/i_power_service.dart';
+import 'package:dry_devil/modules/power/services/power/input_output/run_power_action/run_power_action_input.dart';
+import 'package:dry_devil/modules/power/services/power/input_output/run_power_action/run_power_action_output.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/cubit/settings_cubit.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/settings_panel.dart';
 import 'package:dry_devil/modules/shell/entities/feature_option.dart';
@@ -35,11 +41,22 @@ import '../software/software_test_helpers.dart';
 
 import '../../test_helpers.dart';
 
+final class _FakePowerService implements IPowerService {
+  final List<PowerAction> actions = [];
+
+  @override
+  Future<RunPowerActionOutput> runPowerAction(RunPowerActionInput input) async {
+    actions.add(input.action);
+    return const RunPowerActionSuccess();
+  }
+}
+
 void _registerFakeIoc({
   NmapCubit? nmapCubit,
   NmapHistoryCubit? historyCubit,
   FakeSettingsService? settingsService,
   FakeAppLifecycle? lifecycle,
+  PowerCubit? powerCubit,
 }) {
   final injector = Injector();
   IoCManager.registerDependencies(injector: injector);
@@ -75,6 +92,9 @@ void _registerFakeIoc({
       lifecycle: lifecycle ?? FakeAppLifecycle(),
     ),
   );
+  injector.registerFactory<PowerCubit>(
+    () => powerCubit ?? PowerCubit(service: _FakePowerService()),
+  );
 }
 
 Finder _statusSemantics(String label) {
@@ -85,11 +105,12 @@ Finder _statusSemantics(String label) {
   );
 }
 
-Widget _shell({AppShellCubit? cubit}) {
+Widget _shell({AppShellCubit? cubit, PowerCubit? powerCubit}) {
   return MaterialApp(
     theme: AppTheme.dark(),
     home: AppShell(
       cubit: cubit ?? AppShellCubit(appLifecycle: FakeAppLifecycle()),
+      powerCubit: powerCubit,
     ),
   );
 }
@@ -330,22 +351,97 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('tapping the close button requests the app to close', (
+  testWidgets('Salir from the header dial requests the app to close', (
     tester,
   ) async {
     setViewport(tester, const Size(1024, 768));
+    final powerService = _FakePowerService();
     _registerFakeIoc();
     final lifecycle = FakeAppLifecycle();
     await tester.pumpWidget(
-      _shell(cubit: AppShellCubit(appLifecycle: lifecycle)),
+      _shell(
+        cubit: AppShellCubit(appLifecycle: lifecycle),
+        powerCubit: PowerCubit(service: powerService),
+      ),
     );
     await tester.pumpAndSettle();
 
     await tester.tap(find.byIcon(Icons.chevron_left));
     await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.power_settings_new));
+    await tester.tap(find.byKey(const ValueKey<String>('power-dial')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('power-action-exit')));
+    await tester.pumpAndSettle();
 
     expect(lifecycle.closeCalls, 1);
+    expect(powerService.actions, isEmpty);
+  });
+
+  testWidgets('Apagar from the header dial requests a shutdown', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(480, 320));
+    final powerService = _FakePowerService();
+    final powerCubit = PowerCubit(service: powerService);
+    _registerFakeIoc();
+    await tester.pumpWidget(_shell(powerCubit: powerCubit));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.chevron_left));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('power-dial')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('power-action-shutdown')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(powerService.actions, [PowerAction.shutdown]);
+    expect(powerCubit.state, const PowerRunning(PowerAction.shutdown));
+  });
+
+  testWidgets('Reiniciar app from the header dial restarts the service', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(480, 320));
+    final powerService = _FakePowerService();
+    final powerCubit = PowerCubit(service: powerService);
+    _registerFakeIoc();
+    await tester.pumpWidget(_shell(powerCubit: powerCubit));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.chevron_left));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('power-dial')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('power-action-restart-app')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(powerService.actions, [PowerAction.restartApp]);
+    expect(powerCubit.state, const PowerIdle());
+  });
+
+  testWidgets('Reiniciar dispositivo from the header dial requests a reboot', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(480, 320));
+    final powerService = _FakePowerService();
+    final powerCubit = PowerCubit(service: powerService);
+    _registerFakeIoc();
+    await tester.pumpWidget(_shell(powerCubit: powerCubit));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.chevron_left));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('power-dial')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('power-action-reboot')));
+    await tester.pumpAndSettle();
+
+    expect(powerService.actions, [PowerAction.reboot]);
+    expect(powerCubit.state, const PowerRunning(PowerAction.reboot));
   });
 
   testWidgets('480x320 compact layout renders without overflow', (

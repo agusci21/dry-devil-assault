@@ -120,4 +120,65 @@ void main() {
       expect(find.byIcon(Icons.view_list), findsNothing);
     },
   );
+
+  testWidgets('uses the default trigger semantics label', (tester) async {
+    final semantics = tester.ensureSemantics();
+    setViewport(tester, const Size(480, 320));
+
+    await tester.pumpWidget(
+      _wrap(
+        DdSpeedDial(
+          actions: const [
+            DdSpeedDialAction(
+              icon: Icons.view_list,
+              label: 'Lista de hosts',
+              onPressed: null,
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.bySemanticsLabel('Abrir acciones del escaneo'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.apps));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.bySemanticsLabel('Cerrar acciones del escaneo'),
+      findsOneWidget,
+    );
+    semantics.dispose();
+  });
+
+  testWidgets('accepts a custom trigger semantics label', (tester) async {
+    final semantics = tester.ensureSemantics();
+    setViewport(tester, const Size(480, 320));
+
+    await tester.pumpWidget(
+      _wrap(
+        DdSpeedDial(
+          semanticsLabel: 'Abrir panel de red',
+          actions: const [
+            DdSpeedDialAction(
+              icon: Icons.view_list,
+              label: 'Lista de hosts',
+              onPressed: null,
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.bySemanticsLabel('Abrir panel de red'), findsOneWidget);
+    expect(find.bySemanticsLabel('Abrir acciones del escaneo'), findsNothing);
+
+    await tester.tap(find.byIcon(Icons.apps));
+    await tester.pumpAndSettle();
+
+    expect(find.bySemanticsLabel('Cerrar panel de red'), findsOneWidget);
+    semantics.dispose();
+  });
 }

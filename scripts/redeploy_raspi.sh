@@ -142,6 +142,19 @@ if ! ssh "${SSH_OPTS[@]}" "$RASPI_HOST" "
 
   trap 'rm -f ${REMOTE_DEB}' EXIT
 
+  # Autenticación explícita: sudo pide la contraseña una vez y el resto de
+  # llamadas de este bloque la reutilizan. Sin terminal (CI, tuberías) sudo no
+  # puede preguntar, así que se avisa con un mensaje claro en lugar de dejar
+  # fallar cada comando por separado.
+  if ! sudo -n true 2>/dev/null; then
+    if ! sudo -v; then
+      echo 'No se pudo autenticar sudo en la Pi.' >&2
+      echo 'sudo necesita una terminal para pedir la contraseña: ejecutá el' >&2
+      echo 'script desde una terminal interactiva o configurá NOPASSWD.' >&2
+      exit 1
+    fi
+  fi
+
   sudo systemctl stop dry_devil 2>/dev/null || true
   sudo pkill -x dry_devil 2>/dev/null || true
   sudo pkill -f '^/opt/dry_devil/dry_devil' 2>/dev/null || true
@@ -156,6 +169,8 @@ if ! ssh "${SSH_OPTS[@]}" "$RASPI_HOST" "
   echo "Falló la desinstalación/instalación en ${RASPI_HOST}." >&2
   echo "Revisá la salida de arriba y el estado con:" >&2
   echo "  ssh ${RASPI_HOST} 'dpkg -l dry-devil; systemctl status dry_devil'" >&2
+  echo "Si el error es de sudo, corré el script desde una terminal interactiva" >&2
+  echo "(sudo pide la contraseña en la Pi) o configurá NOPASSWD para ese usuario." >&2
   exit 1
 fi
 

@@ -103,6 +103,11 @@ import 'package:dry_devil/modules/nmap/services/nmap_history/i_nmap_history_serv
 import 'package:dry_devil/modules/nmap/services/nmap_history/nmap_history_service.dart';
 import 'package:dry_devil/modules/nmap/services/report_parser/i_nmap_report_parser.dart';
 import 'package:dry_devil/modules/nmap/services/report_parser/nmap_report_parser.dart';
+import 'package:dry_devil/modules/power/components/power_dial/cubit/power_cubit.dart';
+import 'package:dry_devil/modules/power/repositories/power/i_power_repository.dart';
+import 'package:dry_devil/modules/power/repositories/power/power_repository.dart';
+import 'package:dry_devil/modules/power/services/power/i_power_service.dart';
+import 'package:dry_devil/modules/power/services/power/power_service.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/cubit/settings_cubit.dart';
 import 'package:dry_devil/modules/settings/entities/app_settings.dart';
 import 'package:dry_devil/modules/settings/repositories/i_settings_repository.dart';
@@ -154,6 +159,9 @@ void main() {
     );
     expect(IoCManager.get<ISystemInfoService>(), isA<SystemInfoService>());
     expect(IoCManager.get<SystemInfoCubit>(), isA<SystemInfoCubit>());
+    expect(IoCManager.get<IPowerRepository>(), isA<PowerRepository>());
+    expect(IoCManager.get<IPowerService>(), isA<PowerService>());
+    expect(IoCManager.get<PowerCubit>(), isA<PowerCubit>());
     expect(IoCManager.get<INmapCommandBuilder>(), isA<NmapCommandBuilder>());
     expect(IoCManager.get<INmapReportParser>(), isA<NmapReportParser>());
     expect(IoCManager.get<INmapRepository>(), isA<NmapRepository>());

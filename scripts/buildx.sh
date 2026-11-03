@@ -49,6 +49,20 @@ fi
 
 HASH="$(dd_hash_from_version "$VERSION")"
 
+# Preflight del control del paquete: `dpkg-deb` no admite comentarios `#` en
+# DEBIAN/control (falla con "field name '#' must be followed by colon"). Se
+# valida aquí para no descubrirlo tras un build arm64 de varios minutos.
+CONTROL_FILE="${SCRIPT_DIR}/../packaging/DEBIAN/control"
+if [[ ! -f "$CONTROL_FILE" ]]; then
+  echo "buildx.sh: no existe ${CONTROL_FILE}" >&2
+  exit 1
+fi
+if grep -qE '^[[:space:]]*#' "$CONTROL_FILE"; then
+  echo "buildx.sh: ${CONTROL_FILE} contiene líneas comentadas con '#'." >&2
+  echo "buildx.sh: dpkg-deb no las admite; movelas a docs/ o a un comentario del Dockerfile." >&2
+  exit 1
+fi
+
 mkdir -p "$OUTPUT_DIR"
 
 echo "Construyendo .deb v${VERSION} para ${PLATFORMS} ..."

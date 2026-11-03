@@ -35,6 +35,51 @@ stateDiagram-v2
   Failed --> Loading: Reintentar
 ```
 
+## Menú de energía (header del home)
+
+El botón de apagar del header del home es un `DdSpeedDial` (`PowerDial`) con
+cuatro acciones:
+
+| Acción | Icono | Efecto |
+|---|---|---|
+| **Salir** | `logout` | `AppShellCubit.closeApp()` → `IAppLifecycle.close()` |
+| **Apagar** | `power_settings_new` (danger) | `systemctl poweroff` |
+| **Reiniciar app** | `refresh` | `systemctl restart dry_devil.service` (solo el servicio) |
+| **Reiniciar dispositivo** | `restart_alt` | `systemctl reboot` (todo el host) |
+
+Antes de ejecutar `systemctl` para apagar o reiniciar el dispositivo,
+`PowerService` llama a `IAppShutdownCoordinator.run()` (flush de logs y parada
+de bettercap). **Reiniciar app** no llama al coordinator: `systemd` detiene y
+arranca la unidad, y su `ExecStop` ya limpia bettercap. Si el comando falla, el
+cubit emite `PowerFailed(AppError)` y `PowerDial` muestra un `DdAlert` modal
+con **Cerrar**; nunca se lanza una excepción.
+
+```mermaid
+flowchart LR
+  Dial[PowerDial] -->|BlocListener| Cubit[PowerCubit]
+  Cubit -->|IPowerService| Svc[PowerService]
+  Svc -->|IAppShutdownCoordinator| Coord[ShutdownCoordinator]
+  Svc -->|IPowerRepository| Repo[PowerRepository]
+  Repo -->|IProcessRunner| Proc[systemctl poweroff / reboot / restart unit]
+```
+
+```mermaid
+stateDiagram-v2
+  [*] --> PowerIdle
+  PowerIdle --> PowerRunning: requestAction(action)
+  PowerRunning --> PowerIdle: restartApp success
+  PowerRunning --> PowerRunning: shutdown/reboot success
+  PowerRunning --> PowerFailed: RunPowerActionFailed
+  PowerFailed --> PowerIdle: dismissError()
+```
+
+> Tras un apagado o reinicio del dispositivo el cubit permanece en
+> `PowerRunning` porque el host ya se está apagando. Un reinicio de la app sí
+> vuelve a `PowerIdle` cuando `systemd` acepta el comando.
+
+> Alcance actual: solo el header de la pantalla de inicio. Los demás headers
+> conservan su botón de apagar simple.
+
 ## Errores
 
 | Falla | AppError | UI |

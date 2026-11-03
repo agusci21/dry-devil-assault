@@ -8,12 +8,16 @@ import 'package:dry_devil/core/widgets/dd_icon_button.dart';
 /// One action inside a [DdSpeedDial].
 final class DdSpeedDialAction {
   const DdSpeedDialAction({
+    this.key,
     required this.icon,
     required this.label,
     required this.onPressed,
     this.selected = false,
     this.danger = false,
   });
+
+  /// Stable key for the rendered action button (used by tests).
+  final Key? key;
 
   final IconData icon;
   final String label;
@@ -36,6 +40,7 @@ final class DdSpeedDial extends StatelessWidget {
     this.size = 40,
     this.badge = false,
     this.openCloseDial,
+    this.semanticsLabel = 'Abrir acciones del escaneo',
   });
 
   final List<DdSpeedDialAction> actions;
@@ -48,6 +53,12 @@ final class DdSpeedDial extends StatelessWidget {
 
   /// Optional external switch used to close the dial programmatically.
   final ValueNotifier<bool>? openCloseDial;
+
+  /// Accessibility label announced for the closed trigger.
+  ///
+  /// While the dial is open, the leading `Abrir` is replaced by `Cerrar`
+  /// (for example, `Abrir panel de red` becomes `Cerrar panel de red`).
+  final String semanticsLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -65,6 +76,7 @@ final class DdSpeedDial extends StatelessWidget {
       children: [
         for (final action in actions)
           SpeedDialChild(
+            key: action.key,
             child: Icon(action.icon),
             label: action.label,
             labelStyle: DdTextStyles.label.copyWith(
@@ -89,6 +101,7 @@ final class DdSpeedDial extends StatelessWidget {
         size: size,
         open: open,
         badge: badge,
+        semanticsLabel: semanticsLabel,
         onPressed: toggle,
       ),
     );
@@ -101,6 +114,7 @@ class _DdSpeedDialTrigger extends StatelessWidget {
     required this.size,
     required this.open,
     required this.badge,
+    required this.semanticsLabel,
     required this.onPressed,
   });
 
@@ -108,13 +122,25 @@ class _DdSpeedDialTrigger extends StatelessWidget {
   final double size;
   final bool open;
   final bool badge;
+  final String semanticsLabel;
   final VoidCallback onPressed;
+
+  String get _label {
+    if (!open) {
+      return semanticsLabel;
+    }
+    const openPrefix = 'Abrir ';
+    if (semanticsLabel.startsWith(openPrefix)) {
+      return 'Cerrar ${semanticsLabel.substring(openPrefix.length)}';
+    }
+    return 'Cerrar $semanticsLabel';
+  }
 
   @override
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
-      label: open ? 'Cerrar acciones' : 'Abrir acciones del escaneo',
+      label: _label,
       child: SizedBox(
         width: size,
         height: size,

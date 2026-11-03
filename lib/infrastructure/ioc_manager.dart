@@ -142,6 +142,11 @@ import 'package:dry_devil/modules/nmap/services/report_parser/nmap_report_parser
 import 'package:dry_devil/modules/openvas/components/openvas_settings_section/cubit/open_vas_settings_cubit.dart';
 import 'package:dry_devil/modules/openvas/services/runtime/i_openvas_runtime_service.dart';
 import 'package:dry_devil/modules/openvas/services/runtime/openvas_runtime_service.dart';
+import 'package:dry_devil/modules/power/components/power_dial/cubit/power_cubit.dart';
+import 'package:dry_devil/modules/power/repositories/power/i_power_repository.dart';
+import 'package:dry_devil/modules/power/repositories/power/power_repository.dart';
+import 'package:dry_devil/modules/power/services/power/i_power_service.dart';
+import 'package:dry_devil/modules/power/services/power/power_service.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/cubit/settings_cubit.dart';
 import 'package:dry_devil/modules/settings/repositories/i_settings_repository.dart';
 import 'package:dry_devil/modules/settings/repositories/settings_repository.dart';
@@ -383,6 +388,18 @@ abstract final class IoCManager {
       ..registerFactory<OpenVasSettingsCubit>(
         () =>
             OpenVasSettingsCubit(service: i.resolve<IOpenVasRuntimeService>()),
+      )
+      ..registerLazySingleton<IPowerRepository>(
+        () => PowerRepository(processRunner: i.resolve<IProcessRunner>()),
+      )
+      ..registerLazySingleton<IPowerService>(
+        () => PowerService(
+          repository: i.resolve<IPowerRepository>(),
+          shutdownCoordinator: i.resolve<IAppShutdownCoordinator>(),
+        ),
+      )
+      ..registerFactory<PowerCubit>(
+        () => PowerCubit(service: i.resolve<IPowerService>()),
       )
       ..registerLazySingleton<IHandshakeRepository>(
         () => HandshakeRepository(

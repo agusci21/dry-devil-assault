@@ -34,6 +34,8 @@ import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_state.da
 import 'package:dry_devil/modules/nmap/components/nmap_panel/nmap_panel.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_host.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_scan_config.dart';
+import 'package:dry_devil/modules/power/components/power_dial/cubit/power_cubit.dart';
+import 'package:dry_devil/modules/power/components/power_dial/power_dial.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/cubit/settings_cubit.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/cubit/settings_state.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/settings_panel.dart';
@@ -52,9 +54,13 @@ import 'package:dry_devil/modules/vulnerabilities/components/vulnerabilities_pan
 /// leaves the full width available (critical on the 480x320 LCD). Lists are
 /// navigated with on-screen buttons: never with a scroll view.
 final class AppShell extends StatefulWidget {
-  const AppShell({super.key, this.cubit});
+  const AppShell({super.key, this.cubit, this.powerCubit});
 
   final AppShellCubit? cubit;
+
+  /// Optional power cubit for the header dial. Tests inject a fake so the real
+  /// PowerService (which runs `systemctl`) is never instantiated.
+  final PowerCubit? powerCubit;
 
   @override
   State<AppShell> createState() => _AppShellState();
@@ -891,14 +897,10 @@ class _AppShellState extends State<AppShell> {
           if (nmapCubit != null && finished && nmapState!.canShowResults)
             _speedDial(nmapCubit, nmapState, controlSize)
           else
-            Semantics(
-              button: true,
-              label: 'Apagar',
-              child: DdIconButton(
-                icon: Icons.power_settings_new,
-                size: controlSize,
-                onPressed: _cubit.closeApp,
-              ),
+            PowerDial(
+              cubit: widget.powerCubit,
+              onExit: _cubit.closeApp,
+              size: controlSize,
             ),
         ],
       ),
