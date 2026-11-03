@@ -1,0 +1,47 @@
+#!/bin/sh
+# Activa o desactiva el modo kiosco de Dry Devil en ESTE equipo.
+#
+# Instalar el .deb no toca el arranque del sistema: las unidades solo se
+# ejecutan si existe /etc/dry_devil/kiosk (ConditionPathExists). Este comando
+# crea o borra ese marcador y habilita/deshabilita las unidades.
+#
+# uso: dry-devil-kiosk {on|off|status}
+
+set -eu
+
+MARKER=/etc/dry_devil/kiosk
+UNITS="dry_devil.service display-autostart.timer"
+
+usage() {
+  echo "uso: $0 {on|off|status}" >&2
+  exit 2
+}
+
+case "${1:-}" in
+  on)
+    install -d -m 0755 /etc/dry_devil
+    : >"$MARKER"
+    systemctl daemon-reload
+    systemctl enable $UNITS
+    echo "kiosco activado: la app arrancará con el escritorio."
+    echo "el timer comprobará la pantalla 5 s después del boot."
+    echo "sugerencia: sudo systemctl set-default multi-user.target"
+    ;;
+  off)
+    systemctl disable --now $UNITS 2>/dev/null || true
+    rm -f "$MARKER"
+    echo "kiosco desactivado: no se arrancará escritorio ni app automáticamente."
+    ;;
+  status)
+    if [ -e "$MARKER" ]; then
+      echo "kiosco: activado ($MARKER)"
+    else
+      echo "kiosco: desactivado (sin $MARKER)"
+    fi
+    systemctl is-enabled $UNITS 2>/dev/null || true
+    systemctl is-active $UNITS 2>/dev/null || true
+    ;;
+  *)
+    usage
+    ;;
+esac
