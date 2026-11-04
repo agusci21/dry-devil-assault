@@ -21,9 +21,9 @@ void main() {
 
     test('define los valores por defecto del plan', () {
       expect(BettercapConstants.discoverySeconds, 15);
-      expect(BettercapConstants.defaultPlanMinutes, 5);
-      expect(BettercapConstants.minPlanMinutes, 1);
-      expect(BettercapConstants.maxPlanMinutes, 30);
+      // 0 = sin límite (ver BettercapConstants.planDurationPresets).
+      expect(BettercapConstants.defaultPlanMinutes, 0);
+      expect(BettercapConstants.minPlanMinutes, 0);
       expect(BettercapConstants.minVersion, '2.30.0');
       expect(
         BettercapConstants.eventBatchInterval,

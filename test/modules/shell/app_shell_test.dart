@@ -29,6 +29,7 @@ import 'package:dry_devil/modules/power/entities/power_action.dart';
 import 'package:dry_devil/modules/power/services/power/i_power_service.dart';
 import 'package:dry_devil/modules/power/services/power/input_output/run_power_action/run_power_action_input.dart';
 import 'package:dry_devil/modules/power/services/power/input_output/run_power_action/run_power_action_output.dart';
+import 'package:dry_devil/modules/remote_control/components/remote_control_section/cubit/remote_control_cubit.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/cubit/settings_cubit.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/settings_panel.dart';
 import 'package:dry_devil/modules/shell/entities/feature_option.dart';
@@ -94,6 +95,9 @@ void _registerFakeIoc({
   );
   injector.registerFactory<PowerCubit>(
     () => powerCubit ?? PowerCubit(service: _FakePowerService()),
+  );
+  injector.registerFactory<RemoteControlCubit>(
+    () => RemoteControlCubit(service: FakeBtShellService()),
   );
 }
 
@@ -321,9 +325,60 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.text('OpenVAS'), findsOneWidget);
+    expect(find.text('Servidor de vulnerabilidades'), findsOneWidget);
+    expect(
+      tester
+          .widget<Icon>(
+            find.byKey(const ValueKey<String>('settings-section-icon')),
+          )
+          .icon,
+      Icons.dns_outlined,
+    );
+    expect(find.byKey(const ValueKey<String>('settings-save')), findsNothing);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('settings-next-section')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Control remoto'), findsOneWidget);
+    expect(find.text('Terminal por Bluetooth'), findsOneWidget);
+    expect(
+      tester
+          .widget<Icon>(
+            find.byKey(const ValueKey<String>('settings-section-icon')),
+          )
+          .icon,
+      Icons.bluetooth,
+    );
+    expect(find.byKey(const ValueKey<String>('settings-save')), findsNothing);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('settings-next-section')),
+    );
+    await tester.pumpAndSettle();
+
     expect(find.text('General'), findsOneWidget);
-    expect(find.text('Descubrimiento de hosts'), findsNothing);
+    expect(find.text('Terminal por Bluetooth'), findsNothing);
     expect(tester.takeException(), isNull);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('settings-prev-section')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Control remoto'), findsOneWidget);
+    expect(find.text('Terminal por Bluetooth'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('settings-prev-section')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('OpenVAS'), findsOneWidget);
+    expect(find.text('Servidor de vulnerabilidades'), findsOneWidget);
 
     await tester.tap(
       find.byKey(const ValueKey<String>('settings-prev-section')),

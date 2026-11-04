@@ -8,6 +8,7 @@ import 'package:dry_devil/core/widgets/dd_scroll_area.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
 import 'package:dry_devil/modules/openvas/components/openvas_settings_section/openvas_settings_section.dart';
+import 'package:dry_devil/modules/remote_control/components/remote_control_section/remote_control_section.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/cubit/settings_cubit.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/cubit/settings_state.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/widgets/bettercap_module_section.dart';
@@ -134,6 +135,7 @@ class _SettingsPanelState extends State<SettingsPanel> {
                     onChanged: _cubit.setNmapAssistLevel,
                   ),
                   SettingsSection.openvas => const OpenVasSettingsSection(),
+                  SettingsSection.remoteControl => const RemoteControlSection(),
                 },
               ],
             ),

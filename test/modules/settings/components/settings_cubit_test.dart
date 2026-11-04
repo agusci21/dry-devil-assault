@@ -404,7 +404,19 @@ void main() {
       expect(cubit.state.section, SettingsSection.bettercap);
 
       cubit.nextSection();
+      expect(cubit.state.section, SettingsSection.openvas);
+
+      cubit.nextSection();
+      expect(cubit.state.section, SettingsSection.remoteControl);
+
+      cubit.nextSection();
       expect(cubit.state.section, SettingsSection.general);
+
+      cubit.previousSection();
+      expect(cubit.state.section, SettingsSection.remoteControl);
+
+      cubit.previousSection();
+      expect(cubit.state.section, SettingsSection.openvas);
 
       cubit.previousSection();
       expect(cubit.state.section, SettingsSection.bettercap);
@@ -420,6 +432,16 @@ void main() {
       expect(
         SettingsSection.bettercap.headerSubtitle,
         'Descubrimiento de hosts',
+      );
+      expect(SettingsSection.openvas.headerTitle, 'OpenVAS');
+      expect(
+        SettingsSection.openvas.headerSubtitle,
+        'Servidor de vulnerabilidades',
+      );
+      expect(SettingsSection.remoteControl.headerTitle, 'Control remoto');
+      expect(
+        SettingsSection.remoteControl.headerSubtitle,
+        'Terminal por Bluetooth',
       );
     });
 

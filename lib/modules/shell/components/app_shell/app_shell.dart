@@ -720,6 +720,7 @@ class _AppShellState extends State<AppShell> {
               SettingsSection.general => Icons.tune,
               SettingsSection.bettercap => Icons.radar_outlined,
               SettingsSection.openvas => Icons.dns_outlined,
+              SettingsSection.remoteControl => Icons.bluetooth,
             },
             key: const ValueKey<String>('settings-section-icon'),
             size: compact ? 24 : 28,
@@ -759,7 +760,8 @@ class _AppShellState extends State<AppShell> {
             ),
           ),
           SizedBox(width: gap),
-          if (section != SettingsSection.openvas) ...[
+          if (section != SettingsSection.openvas &&
+              section != SettingsSection.remoteControl) ...[
             Semantics(
               button: true,
               label: 'Guardar ajustes',

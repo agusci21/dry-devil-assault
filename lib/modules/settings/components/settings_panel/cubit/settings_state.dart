@@ -18,6 +18,10 @@ enum SettingsSection {
   openvas(
     headerTitle: 'OpenVAS',
     headerSubtitle: 'Servidor de vulnerabilidades',
+  ),
+  remoteControl(
+    headerTitle: 'Control remoto',
+    headerSubtitle: 'Terminal por Bluetooth',
   );
 
   const SettingsSection({

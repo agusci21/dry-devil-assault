@@ -108,6 +108,11 @@ import 'package:dry_devil/modules/power/repositories/power/i_power_repository.da
 import 'package:dry_devil/modules/power/repositories/power/power_repository.dart';
 import 'package:dry_devil/modules/power/services/power/i_power_service.dart';
 import 'package:dry_devil/modules/power/services/power/power_service.dart';
+import 'package:dry_devil/modules/remote_control/components/remote_control_section/cubit/remote_control_cubit.dart';
+import 'package:dry_devil/modules/remote_control/repositories/bt_shell/bt_shell_repository.dart';
+import 'package:dry_devil/modules/remote_control/repositories/bt_shell/i_bt_shell_repository.dart';
+import 'package:dry_devil/modules/remote_control/services/bt_shell/bt_shell_service.dart';
+import 'package:dry_devil/modules/remote_control/services/bt_shell/i_bt_shell_service.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/cubit/settings_cubit.dart';
 import 'package:dry_devil/modules/settings/entities/app_settings.dart';
 import 'package:dry_devil/modules/settings/repositories/i_settings_repository.dart';
@@ -162,6 +167,11 @@ void main() {
     expect(IoCManager.get<IPowerRepository>(), isA<PowerRepository>());
     expect(IoCManager.get<IPowerService>(), isA<PowerService>());
     expect(IoCManager.get<PowerCubit>(), isA<PowerCubit>());
+    expect(IoCManager.get<IBtShellRepository>(), isA<BtShellRepository>());
+    expect(IoCManager.get<IBtShellService>(), isA<BtShellService>());
+    final remoteControlCubit = IoCManager.get<RemoteControlCubit>();
+    expect(remoteControlCubit, isA<RemoteControlCubit>());
+    addTearDown(remoteControlCubit.close);
     expect(IoCManager.get<INmapCommandBuilder>(), isA<NmapCommandBuilder>());
     expect(IoCManager.get<INmapReportParser>(), isA<NmapReportParser>());
     expect(IoCManager.get<INmapRepository>(), isA<NmapRepository>());

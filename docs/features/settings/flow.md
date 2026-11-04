@@ -8,6 +8,8 @@ con las flechas del appbar, para configurar sin teclado y en el LCD de 3,5":
   `warning`, `error`) y el puerto y on/off de la consola HTTP `/debug`.
 - **Bettercap** (subtítulo `Descubrimiento de hosts`, icono de radar): el
   selector de ayuda Nmap (niveles 0, 1 y 2).
+- **Control remoto** (subtítulo `Terminal por Bluetooth`): switch del shell
+  Bluetooth; ver [remote-control](../remote-control/flow.md).
 
 El appbar muestra el título y subtítulo de la sección activa, las flechas `<` y
 `>` para cambiar de sección y **Guardar** como icono (`settings-save`). Guardar
@@ -117,9 +119,9 @@ sequenceDiagram
 - El appbar tiene el menú, la flecha `<` (sección anterior), el título de la
   sección con su subtítulo, la flecha `>` (sección siguiente), el botón
   **Guardar** como icono (`settings-save`) y apagar.
-- `<` y `>` ciclan entre **General** (subtítulo `Ajustes`, icono de ajustes) y
-  **Bettercap** (subtítulo `Descubrimiento de hosts`, icono de radar). Cambiar
-  de sección es navegación, no edición: no marca el formulario como modificado.
+- `<` y `>` ciclan por las secciones (**General**, **Bettercap**, **OpenVAS** y
+  **Control remoto**). Cambiar de sección es navegación, no edición: no marca el
+  formulario como modificado.
 - El contenido del panel solo muestra la sección activa; el resto del panel se
   limita a las alertas de error y, mientras se guarda, `Guardando…`. El
   resultado del guardado se comunica con el popup **Reinicio necesario**.

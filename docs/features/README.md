@@ -17,6 +17,7 @@ Cada feature implementada vive en `docs/features/<feature>/` con, al menos:
 - [`debug-http/`](debug-http/flow.md) — consola `/debug`.
 - [`home/`](home/flow.md) — información del sistema y software requerido.
 - [`settings/`](settings/flow.md) — ajustes persistentes.
+- [`remote-control/`](remote-control/flow.md) — switch del shell Bluetooth.
 - [`software/`](software/flow.md) — requisitos e instalación de herramientas.
 
 ## Plantilla de `flow.md`

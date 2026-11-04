@@ -147,6 +147,11 @@ import 'package:dry_devil/modules/power/repositories/power/i_power_repository.da
 import 'package:dry_devil/modules/power/repositories/power/power_repository.dart';
 import 'package:dry_devil/modules/power/services/power/i_power_service.dart';
 import 'package:dry_devil/modules/power/services/power/power_service.dart';
+import 'package:dry_devil/modules/remote_control/components/remote_control_section/cubit/remote_control_cubit.dart';
+import 'package:dry_devil/modules/remote_control/repositories/bt_shell/bt_shell_repository.dart';
+import 'package:dry_devil/modules/remote_control/repositories/bt_shell/i_bt_shell_repository.dart';
+import 'package:dry_devil/modules/remote_control/services/bt_shell/bt_shell_service.dart';
+import 'package:dry_devil/modules/remote_control/services/bt_shell/i_bt_shell_service.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/cubit/settings_cubit.dart';
 import 'package:dry_devil/modules/settings/repositories/i_settings_repository.dart';
 import 'package:dry_devil/modules/settings/repositories/settings_repository.dart';
@@ -400,6 +405,15 @@ abstract final class IoCManager {
       )
       ..registerFactory<PowerCubit>(
         () => PowerCubit(service: i.resolve<IPowerService>()),
+      )
+      ..registerLazySingleton<IBtShellRepository>(
+        () => BtShellRepository(processRunner: i.resolve<IProcessRunner>()),
+      )
+      ..registerLazySingleton<IBtShellService>(
+        () => BtShellService(repository: i.resolve<IBtShellRepository>()),
+      )
+      ..registerFactory<RemoteControlCubit>(
+        () => RemoteControlCubit(service: i.resolve<IBtShellService>()),
       )
       ..registerLazySingleton<IHandshakeRepository>(
         () => HandshakeRepository(

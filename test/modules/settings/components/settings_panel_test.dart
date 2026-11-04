@@ -9,6 +9,10 @@ import 'package:dry_devil/core/widgets/dd_alert.dart';
 import 'package:dry_devil/core/widgets/dd_button.dart';
 import 'package:dry_devil/core/widgets/dd_expansion_panel.dart';
 import 'package:dry_devil/core/widgets/dd_progress.dart';
+import 'package:dry_devil/infrastructure/ioc_manager.dart';
+import 'package:dry_devil/integrations/injector/injector.dart';
+import 'package:dry_devil/modules/remote_control/components/remote_control_section/cubit/remote_control_cubit.dart';
+import 'package:dry_devil/modules/remote_control/components/remote_control_section/remote_control_section.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/cubit/settings_cubit.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/cubit/settings_state.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/settings_panel.dart';
@@ -229,6 +233,26 @@ void main() {
 
     expect(find.byType(BettercapModuleSection), findsNothing);
     expect(find.text('Nivel de log'), findsOneWidget);
+  });
+
+  testWidgets('renders the remote control section', (tester) async {
+    setViewport(tester, const Size(480, 320));
+    final injector = Injector();
+    IoCManager.registerDependencies(injector: injector);
+    addTearDown(IoCManager.reset);
+    injector.registerFactory<RemoteControlCubit>(
+      () => RemoteControlCubit(service: FakeBtShellService()),
+    );
+    final cubit = _buildCubit(_FakeSettingsService());
+
+    await _pump(tester, cubit);
+    cubit.selectSection(SettingsSection.remoteControl);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(RemoteControlSection), findsOneWidget);
+    expect(find.text('Terminal por Bluetooth'), findsOneWidget);
+    expect(find.text('Inactiva'), findsOneWidget);
+    expect(find.text('Nivel de log'), findsNothing);
   });
 
   testWidgets('shows the Bettercap levels and their descriptions', (

@@ -8,6 +8,12 @@ import 'package:dry_devil/integrations/app_lifecycle/i_app_lifecycle.dart';
 import 'package:dry_devil/modules/home/services/system_info/i_system_info_service.dart';
 import 'package:dry_devil/modules/home/services/system_info/input_output/get_system_info/get_system_info_input.dart';
 import 'package:dry_devil/modules/home/services/system_info/input_output/get_system_info/get_system_info_output.dart';
+import 'package:dry_devil/modules/remote_control/entities/bt_shell_status.dart';
+import 'package:dry_devil/modules/remote_control/services/bt_shell/i_bt_shell_service.dart';
+import 'package:dry_devil/modules/remote_control/services/bt_shell/input_output/read_bt_shell_status/read_bt_shell_status_input.dart';
+import 'package:dry_devil/modules/remote_control/services/bt_shell/input_output/read_bt_shell_status/read_bt_shell_status_output.dart';
+import 'package:dry_devil/modules/remote_control/services/bt_shell/input_output/set_bt_shell_enabled/set_bt_shell_enabled_input.dart';
+import 'package:dry_devil/modules/remote_control/services/bt_shell/input_output/set_bt_shell_enabled/set_bt_shell_enabled_output.dart';
 
 SystemInfo buildSystemInfo() {
   return const SystemInfo(
@@ -50,6 +56,36 @@ class FakeAppLifecycle implements IAppLifecycle {
 
   @override
   Future<void> close() async => closeCalls++;
+}
+
+/// Deterministic [IBtShellService] for shell/settings widget tests.
+final class FakeBtShellService implements IBtShellService {
+  FakeBtShellService({
+    this.readOutput = const ReadBtShellStatusSuccess(
+      BtShellStatus(isInstalled: true, isEnabled: true, isActive: false),
+    ),
+  });
+
+  ReadBtShellStatusOutput readOutput;
+  SetBtShellEnabledOutput setOutput = const SetBtShellEnabledSuccess();
+  int readCalls = 0;
+  final List<bool> setCalls = <bool>[];
+
+  @override
+  Future<ReadBtShellStatusOutput> readStatus(
+    ReadBtShellStatusInput input,
+  ) async {
+    readCalls++;
+    return readOutput;
+  }
+
+  @override
+  Future<SetBtShellEnabledOutput> setEnabled(
+    SetBtShellEnabledInput input,
+  ) async {
+    setCalls.add(input.enabled);
+    return setOutput;
+  }
 }
 
 Widget wrap(Widget child) => MaterialApp(home: Scaffold(body: child));
