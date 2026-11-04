@@ -69,16 +69,19 @@ fi
 # `|| true` remoto tolera que el paquete no esté instalado; si falla el SSH en
 # sí, se aborta antes de compilar (un build arm64 bajo QEMU es muy lento como
 # para descubrir la falta de conexión al final).
+REMOTE_STATUS=""
 REMOTE_VERSION=""
 if ! REMOTE_VERSION_OUT="$(ssh -o ConnectTimeout=10 "$RASPI_HOST" \
-  "dpkg-query -W -f='\${Version}' dry-devil 2>/dev/null || true")"; then
+  "dpkg-query -W -f='\${Status}|\${Version}' dry-devil 2>/dev/null || true")"; then
   echo "No se pudo conectar por SSH a ${RASPI_HOST}." >&2
   echo "¿Está encendida y resuelve el nombre? Prueba:" >&2
   echo "  RASPI_HOST=${RASPI_HOST} $0" >&2
   exit 1
 fi
-REMOTE_VERSION="${REMOTE_VERSION_OUT%%$'\n'*}"
-REMOTE_VERSION="${REMOTE_VERSION//$'\r'/}"
+REMOTE_INFO="${REMOTE_VERSION_OUT%%$'\n'*}"
+REMOTE_INFO="${REMOTE_INFO//$'\r'/}"
+REMOTE_STATUS="${REMOTE_INFO%%|*}"
+REMOTE_VERSION="${REMOTE_INFO##*|}"
 REMOTE_VERSION="${REMOTE_VERSION//$'\0'/}"
 REMOTE_VERSION="${REMOTE_VERSION#"${REMOTE_VERSION%%[![:space:]]*}"}"
 REMOTE_VERSION="${REMOTE_VERSION%"${REMOTE_VERSION##*[![:space:]]}"}"
@@ -87,7 +90,8 @@ REMOTE_HASH="$(dd_hash_from_version "$REMOTE_VERSION")"
 
 # Skip por hash igual: nada que compilar, purgar ni reiniciar. Sin hash local
 # no hay comparación posible, así que nunca se salta.
-if [[ "$FORCE" != "1" && -n "$LOCAL_HASH" && "$REMOTE_HASH" == "$LOCAL_HASH" ]]; then
+if [[ "$FORCE" != "1" && "$REMOTE_STATUS" == "install ok installed" &&
+  -n "$LOCAL_HASH" && "$REMOTE_HASH" == "$LOCAL_HASH" ]]; then
   echo "✓ Sin cambios: ${RASPI_HOST} ya tiene el build ${LOCAL_HASH}."
   echo "  Versión instalada: ${REMOTE_VERSION:-<desconocida>}"
   echo "  Para recompilar y reinstalar de todos modos: FORCE=1 $0"

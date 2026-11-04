@@ -1,0 +1,187 @@
+# Kiosco: panel de funciones y scripts de campo
+
+## Objetivo
+
+Una Pi nueva debe poder habilitar sus funciones desde la pantalla táctil, con
+botones grandes, sin SSH ni comandos. Cada botón llama a un script idempotente
+`on|off|status`; la UI no ejecuta `systemctl` ni `bluetoothctl` directamente.
+
+## Panel “Funciones”
+
+Sección de Ajustes del kiosco (widgets `Dd*`, objetivo táctil mínimo 48 lpx):
+
+| Sección | Botón | Estado visible | Acción |
+|---|---|---|---|
+| Bluetooth | Encender / Apagar | `Powered`, `Pairable`, `Discoverable` | `dry-devil-bluetooth` |
+| Terminal | Habilitar / Deshabilitar | `active`, `enabled`, canal 1 | `dry-devil-terminal` |
+| Control remoto | Habilitar / Deshabilitar | `127.0.0.1:8765`, proceso | `dry-devil-control` |
+| Pareo | Modo pareo (120 s) | cuenta regresiva, `Discoverable`, agente | `dry-devil-pairing` |
+| Pantalla | Usar pantalla / Volver a headless | target activo, timer habilitado, último resultado | `dry-devil-display` |
+| Sistema | Apagar / Reiniciar | confirmación | `dry-devil-poweroff` |
+
+Agregado recomendado: **“Preparar para campo”**, que ejecuta en orden
+`dry-devil-bluetooth on`, `dry-devil-terminal on`, `dry-devil-control on` y deja
+el pareo apagado. Es el botón de primera vez para una Pi nueva.
+
+La UI debe:
+
+- mostrar el estado real (no solo el último clic),
+- deshabilitar el botón mientras la operación está en curso,
+- mostrar errores normalizados y el `journalctl` resumido,
+- pedir confirmación para apagar/reiniciar,
+- no permitir dos operaciones simultáneas sobre el mismo servicio.
+
+## Contratos de los scripts
+
+Convenciones comunes:
+
+```text
+dry-devil-<función> {on|off|status} [--json] [--seconds=N]
+```
+
+- Idempotentes: `on` dos veces no falla; `off` dos veces no falla.
+- `status` devuelve 0 si la función está disponible y un JSON estable con
+  `{"enabled":bool,"active":bool,"detail":...}`.
+- Códigos: `0` ok, `2` uso inválido, `3` no disponible (falta binario/unidad),
+  `4` permiso.
+- Log a journal con tag `dry-devil-field`; sin secretos.
+- Nunca borran el timer ni lo deshabilitan como efecto colateral; el único
+  opt-out explícito es `dry-devil-kiosk off` (y `on` lo restaura).
+
+### `dry-devil-bluetooth`
+
+| Acción | Efecto |
+|---|---|
+| `on` | `bluetoothctl power on`; `pairable on`. **No** enciende `discoverable`. |
+| `off` | `bluetoothctl power off` (corta el enlace; el daemon queda esperando). |
+| `status` | `bluetoothctl show`, `sdptool browse local`, equipos pareados. |
+
+### `dry-devil-terminal`
+
+Gestiona `dry-devil-btshell.service` (RFCOMM + pty + puente de control).
+
+| Acción | Efecto |
+|---|---|
+| `on` | `systemctl enable --now dry-devil-btshell`; verifica canal 1 y SPP. |
+| `off` | `systemctl disable --now dry-devil-btshell`. |
+| `status` | `active/enabled`, última línea del journal, canal SDP. |
+
+La unit debe mantener `Requires=bluetooth.service`,
+`ConditionPathExists=/sys/class/bluetooth/hci0`, `power on` + `sdptool add SP` en
+`ExecStartPre` y `Restart=on-failure`.
+
+### `dry-devil-control`
+
+Gestiona `dry-devil-control.service` (servidor NDJSON headless en
+`127.0.0.1:8765`).
+
+| Acción | Efecto |
+|---|---|
+| `on` | `systemctl enable --now dry-devil-control`; espera el puerto. |
+| `off` | `systemctl disable --now dry-devil-control`. |
+| `status` | proceso, `ss -ltn` en 8765, versión/catálogo si responde. |
+
+Nota: el modo control de `btshell` **requiere** este servicio. Si está apagado,
+las conexiones `0x01` se cierran y solo queda la terminal TTY. Para el celular
+hacen falta **terminal + control**: `dry-devil-terminal` es el transporte RFCOMM
+y `dry-devil-control` el servidor. “Preparar para campo” enciende ambos.
+
+### `dry-devil-pairing`
+
+Ventana de pareo bajo demanda; no deja un agente permanente.
+
+| Acción | Efecto |
+|---|---|
+| `on [--seconds=120]` | `power on`, `pairable on`, `discoverable on`, inicia el agente root `NoInputNoOutput`, aplica `trust` al equipo que paree y programa el cierre. |
+| `off` | Detiene el agente, `discoverable off`, `pairable off`. |
+| `status` | segundos restantes, `Discoverable`, agente activo, último equipo pareado. |
+
+Reglas:
+
+- El agente corre como root (política D-Bus de BlueZ).
+- `discoverable` y `pairable` solo durante la ventana.
+- El pareo persiste en `/var/lib/bluetooth`; no hace falta repetir la ventana
+  para el mismo celular.
+- Si el agente no está disponible, el botón muestra el error y no deja
+  `discoverable` encendido.
+
+### `dry-devil-display`
+
+Gestiona el escritorio **sin tocar el timer**.
+
+| Acción | Efecto |
+|---|---|
+| `on` | `systemctl start graphical.target` (lightdm + kiosco si está habilitado). |
+| `off` | `systemctl isolate multi-user.target` (vuelve a headless). |
+| `status` | target activo, `display-autostart.timer` enabled/active, último resultado del script de pantalla. |
+
+`dry-devil-display` nunca deshabilita el timer ni cambia el default. El único
+opt-out es `dry-devil-kiosk off` (explícito); los scripts de campo no lo tocan.
+
+### `dry-devil-poweroff`
+
+| Acción | Efecto |
+|---|---|
+| `poweroff` | Confirmación en la UI; `systemctl poweroff`. |
+| `reboot` | Confirmación; `systemctl reboot`. |
+
+Debe sincronizar/cerrar antes de apagar y registrarse en el journal. Es la vía
+segura antes de desenchufar la batería.
+
+### `dry-devil-kiosk` (existente)
+
+`on|off|status`: crea/borra `/etc/dry_devil/kiosk` y habilita/deshabilita
+`dry_devil.service` + `display-autostart.timer`. **No** elimina el timer; `off`
+solo lo deshabilita como opt-in del kiosco.
+
+## Seguridad y privilegios
+
+- El kiosco corre como root (ADR 0003); si se ejecuta como `faci`, usar una lista
+  cerrada de sudoers NOPASSWD:
+  ```sudoers
+  faci ALL=(root) NOPASSWD: /usr/local/sbin/dry-devil-bluetooth
+  faci ALL=(root) NOPASSWD: /usr/local/sbin/dry-devil-terminal
+  faci ALL=(root) NOPASSWD: /usr/local/sbin/dry-devil-control
+  faci ALL=(root) NOPASSWD: /usr/local/sbin/dry-devil-pairing
+  faci ALL=(root) NOPASSWD: /usr/local/sbin/dry-devil-display
+  faci ALL=(root) NOPASSWD: /usr/local/sbin/dry-devil-poweroff
+  ```
+  Sin comodines ni `sh -c`.
+- No exponer una shell genérica en el panel ni en el canal de control.
+- El agente de pareo solo existe durante la ventana; al cerrar, se detiene.
+- El botón de apagado pide confirmación y no se puede disparar por accidente.
+
+## Empaquetado
+
+Para que una instalación limpia sea plug-and-play, el `.deb` debe incluir:
+
+- `usr/local/sbin/dry-devil-btshell` (desde `scripts/bt/btshell.py`).
+- `lib/systemd/system/dry-devil-btshell.service`.
+- `usr/lib/systemd/system/bluetooth.service.d/compat.conf` (o el drop-in
+  equivalente para `sdptool add SP` en BlueZ ≥ 5.66).
+- `usr/local/sbin/dry-devil-pairing` + agente + unit/servicio.
+- `usr/local/sbin/dry-devil-{bluetooth,terminal,control,display,poweroff}`.
+- Un `postinst` que habilite `dry-devil-control` y `dry-devil-btshell` (sin
+  tocar el timer de pantalla).
+- `Depends: python3, bluez` (y `nmap` si el catálogo lo requiere).
+
+`scripts/bt/install.sh` puede seguir existiendo para desarrollo, pero no debe ser
+necesario en una Pi de campo.
+
+## Criterios de aceptación
+
+- [ ] Pi limpia + `.deb` + batería: los servicios de control y terminal quedan
+      activos sin comandos.
+- [ ] Panel de funciones visible en el kiosco; cada botón refleja el estado real.
+- [ ] “Preparar para campo” deja Bluetooth + terminal + control listos.
+- [ ] “Modo pareo” permite parear un celular nuevo y se apaga solo.
+- [ ] “Pantalla” arranca/vuelve a headless sin eliminar el timer.
+- [ ] “Apagar” permite desenchufar la batería sin corromper la SD.
+- [ ] Todos los scripts son idempotentes y tienen tests con fakes de
+      `systemctl`/`bluetoothctl`.
+
+## Referencias
+
+- [`overview.md`](overview.md) — decisiones y roadmap.
+- [`flow.md`](flow.md) — diagramas.
+- [`errors-and-fixes.md`](errors-and-fixes.md) — errores y soluciones.

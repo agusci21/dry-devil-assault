@@ -9,6 +9,8 @@ import 'package:dry_devil/core/logging/i_log_feed.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
 import 'package:dry_devil/integrations/storage/hive_bootstrap.dart';
 import 'package:dry_devil/integrations/storage/i_settings_store.dart';
+import 'package:dry_devil/modules/control_api/services/control_server/i_control_server.dart';
+import 'package:dry_devil/modules/control_api/services/control_server/input_output/start_control_server_output.dart';
 import 'package:dry_devil/modules/debug_http/services/debug_http/i_debug_http_service.dart';
 import 'package:dry_devil/modules/debug_http/services/debug_http/input_output/start_debug_http/start_debug_http_input.dart';
 import 'package:dry_devil/modules/settings/entities/app_settings.dart';
@@ -27,6 +29,7 @@ final class AppBootstrap {
     void Function(IAppLogger logger)? registerDependencies,
     void Function()? launch,
     Future<void> Function()? startDebugHttp,
+    Future<void> Function()? startControlServer,
   }) : _logger = logger,
        _logFeed = logFeed,
        _settings = settings,
@@ -41,6 +44,7 @@ final class AppBootstrap {
           settingsStore: _settingsStore,
         ));
     _startDebugHttp = startDebugHttp ?? _defaultStartDebugHttp;
+    _startControlServer = startControlServer ?? _defaultStartControlServer;
   }
 
   final IAppLogger _logger;
@@ -51,6 +55,7 @@ final class AppBootstrap {
   late final void Function(IAppLogger logger) _registerDependencies;
   final void Function() _launch;
   late final Future<void> Function() _startDebugHttp;
+  late final Future<void> Function() _startControlServer;
 
   Future<void> run() async {
     _logger.info(
@@ -75,6 +80,8 @@ final class AppBootstrap {
       _launch();
       // The console is auxiliary: it must never delay (or break) the boot.
       unawaited(_startDebugHttpSafely());
+      // The control API is auxiliary too: a bind failure keeps the kiosk up.
+      unawaited(_startControlServerSafely());
       _logger.info('app.ready', 'Interfaz iniciada.');
     } catch (error, stackTrace) {
       _logger.fatal(
@@ -100,6 +107,31 @@ final class AppBootstrap {
         'debug_http.bootstrap_failed',
         'No se pudo arrancar el servidor de depuración; la app continúa.',
         data: <String, Object?>{'error': '$error'},
+      );
+    }
+  }
+
+  /// Starts the control API without propagating failures.
+  Future<void> _startControlServerSafely() async {
+    try {
+      await _startControlServer();
+    } catch (error) {
+      _logger.error(
+        'control_api.bootstrap_failed',
+        'No se pudo arrancar la control API; la app continúa.',
+        data: <String, Object?>{'error': '$error'},
+      );
+    }
+  }
+
+  Future<void> _defaultStartControlServer() async {
+    final server = IoCManager.get<IControlServer>();
+    final output = await server.start();
+    if (output is StartControlServerFailed) {
+      _logger.error(
+        'control_api.start_failed',
+        'No se pudo abrir el puerto de la control API; la app continúa.',
+        data: <String, Object?>{'error': output.error.code},
       );
     }
   }

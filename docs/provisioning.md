@@ -208,9 +208,22 @@ sudo systemctl set-default multi-user.target
 
 La Pi arranca a consola. Nada gráfico se inicia hasta que alguien lo pide.
 
+> **Regla:** ningún script elimina el `display-autostart.timer` ni lo deshabilita
+> como efecto colateral. El único opt-out explícito es `dry-devil-kiosk off`
+> (`on` lo restaura). `multi-user.target` es el default; el timer decide si hay
+> pantalla y si se confirma con un toque. Si no se usa, vuelve a headless. No
+> usar `systemctl set-default graphical.target` como configuración de campo.
+
 Sin `dry-devil-kiosk on` (o tras un `off`), el `.deb` queda instalado pero no
 arranca escritorio ni app: útil para instalar en un portátil sin que cambie
 nada del sistema.
+
+> **Pendiente de provisión:** `setup_dry_devil.sh` ejecuta
+> `systemctl set-default multi-user.target` (correcto) y después
+> `dry-devil-kiosk on`. El chequeo `command -v dry-devil-kiosk` falla si
+> `/usr/local/sbin` no está en `PATH`; usar la ruta absoluta
+> `/usr/local/sbin/dry-devil-kiosk` y verificar marcador/timer. Ver
+> [`features/field-ready/errors-and-fixes.md`](features/field-ready/errors-and-fixes.md).
 
 ### 6.2 Decisión al arrancar
 
@@ -243,8 +256,9 @@ solo arranca con `graphical.target` (headless = nunca).
 | Escritorio ahora | `sudo systemctl start graphical.target` |
 | Escritorio sin kiosco | `sudo systemctl disable --now dry_devil` |
 | Kiosco a mano | `sudo systemctl start dry_devil` |
-| Volver a arrancar siempre gráfico | `sudo systemctl set-default graphical.target` |
+| Diagnóstico: forzar escritorio siempre (no usar en campo) | `sudo systemctl set-default graphical.target` y volver a `multi-user.target` |
 | Ver la decisión del arranque | `journalctl -u display-autostart -b` |
+| Funciones por botón (Bluetooth, terminal, pareo, pantalla) | ver [`features/field-ready/kiosk-functions.md`](features/field-ready/kiosk-functions.md) |
 
 ### 6.4 lightdm tardaba ~90 s (ya corregido en §3)
 

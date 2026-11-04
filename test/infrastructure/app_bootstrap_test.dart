@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:dry_devil/core/constants/app_constants.dart';
+import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/core/logging/app_log_level.dart';
 import 'package:dry_devil/core/logging/i_log_feed.dart';
 import 'package:dry_devil/infrastructure/app_bootstrap.dart';
@@ -10,6 +11,8 @@ import 'package:dry_devil/infrastructure/ioc_manager.dart';
 import 'package:dry_devil/integrations/injector/injector.dart';
 import 'package:dry_devil/integrations/logging/in_memory_log_sink.dart';
 import 'package:dry_devil/integrations/storage/i_settings_store.dart';
+import 'package:dry_devil/modules/control_api/services/control_server/i_control_server.dart';
+import 'package:dry_devil/modules/control_api/services/control_server/input_output/start_control_server_output.dart';
 import 'package:dry_devil/modules/debug_http/services/debug_http/i_debug_http_service.dart';
 import 'package:dry_devil/modules/debug_http/services/debug_http/input_output/start_debug_http/start_debug_http_input.dart';
 import 'package:dry_devil/modules/debug_http/services/debug_http/input_output/start_debug_http/start_debug_http_output.dart';
@@ -32,6 +35,36 @@ final class _RecordingDebugHttpService implements IDebugHttpService {
   Future<void> stop() async {}
 }
 
+/// Control server fake that records starts instead of binding a socket.
+final class _RecordingControlServer implements IControlServer {
+  _RecordingControlServer({
+    this.output = const StartControlServerSuccess(8765),
+  });
+
+  StartControlServerOutput output;
+  int starts = 0;
+  bool _running = false;
+
+  @override
+  Future<StartControlServerOutput> start() async {
+    starts++;
+    _running = output is StartControlServerSuccess;
+    return output;
+  }
+
+  @override
+  Future<void> stop() async => _running = false;
+
+  @override
+  bool get isRunning => _running;
+
+  @override
+  int? get port => switch (output) {
+    StartControlServerSuccess(:final port) => port,
+    StartControlServerFailed() => null,
+  };
+}
+
 void main() {
   setUp(IoCManager.reset);
   tearDown(IoCManager.reset);
@@ -45,6 +78,7 @@ void main() {
       registerDependencies: (_) => steps.add('di'),
       launch: () => steps.add('launch'),
       startDebugHttp: () async {},
+      startControlServer: () async {},
     );
 
     await bootstrap.run();
@@ -81,6 +115,7 @@ void main() {
       registerDependencies: (_) => steps.add('di'),
       launch: () => steps.add('launch'),
       startDebugHttp: () async => steps.add('debug'),
+      startControlServer: () async {},
     );
 
     await bootstrap.run();
@@ -98,6 +133,7 @@ void main() {
       registerDependencies: (_) {},
       launch: () {},
       startDebugHttp: () async => throw StateError('sin permisos'),
+      startControlServer: () async {},
     );
 
     await bootstrap.run();
@@ -123,6 +159,7 @@ void main() {
         called = true;
         return gate.future;
       },
+      startControlServer: () async {},
     );
 
     await bootstrap.run();
@@ -153,6 +190,7 @@ void main() {
         // Keep the fake registered: do not let the default DI overwrite it.
         registerDependencies: (_) {},
         launch: () {},
+        startControlServer: () async {},
       );
 
       await bootstrap.run();
@@ -178,6 +216,7 @@ void main() {
       initializeStorage: () async {},
       registerDependencies: (_) {},
       launch: () {},
+      startControlServer: () async {},
     );
 
     await bootstrap.run();
@@ -202,6 +241,7 @@ void main() {
         initializeStorage: () async {},
         launch: () {},
         startDebugHttp: () async {},
+        startControlServer: () async {},
       );
 
       await bootstrap.run();
@@ -225,6 +265,7 @@ void main() {
       registerDependencies: (_) {},
       launch: () {},
       startDebugHttp: () async {},
+      startControlServer: () async {},
     );
 
     await bootstrap.run();
@@ -249,6 +290,7 @@ void main() {
       registerDependencies: (_) {},
       launch: () {},
       startDebugHttp: () async {},
+      startControlServer: () async {},
     );
 
     await bootstrap.run();
@@ -258,5 +300,122 @@ void main() {
     expect(entry.data['logLevel'], 'info');
     expect(entry.data['debugHttpEnabled'], isFalse);
     expect(entry.data['debugHttpPort'], AppSettings.defaultDebugHttpPort);
+  });
+
+  test('starts the control server once, after launch', () async {
+    final logger = RecordingLogger();
+    final steps = <String>[];
+    final bootstrap = AppBootstrap(
+      logger: logger,
+      initializeStorage: () async => steps.add('storage'),
+      registerDependencies: (_) => steps.add('di'),
+      launch: () => steps.add('launch'),
+      startDebugHttp: () async {},
+      startControlServer: () async => steps.add('control'),
+    );
+
+    await bootstrap.run();
+    await pumpEventQueue();
+
+    expect(steps, ['storage', 'di', 'launch', 'control']);
+    expect(logger.events('app.ready'), hasLength(1));
+  });
+
+  test('swallows control server failures and logs them', () async {
+    final logger = RecordingLogger();
+    final bootstrap = AppBootstrap(
+      logger: logger,
+      initializeStorage: () async {},
+      registerDependencies: (_) {},
+      launch: () {},
+      startDebugHttp: () async {},
+      startControlServer: () async => throw StateError('sin puerto'),
+    );
+
+    await bootstrap.run();
+    await pumpEventQueue();
+
+    final failure = logger.events('control_api.bootstrap_failed').single;
+    expect(failure.level.name, 'error');
+    expect(failure.data['error'], contains('sin puerto'));
+    expect(logger.events('app.ready'), hasLength(1));
+    expect(logger.events('app.start_failed'), isEmpty);
+  });
+
+  test('does not wait for the control server to finish starting', () async {
+    final logger = RecordingLogger();
+    final gate = Completer<void>();
+    var called = false;
+    final bootstrap = AppBootstrap(
+      logger: logger,
+      initializeStorage: () async {},
+      registerDependencies: (_) {},
+      launch: () {},
+      startDebugHttp: () async {},
+      startControlServer: () {
+        called = true;
+        return gate.future;
+      },
+    );
+
+    await bootstrap.run();
+
+    expect(called, isTrue);
+    expect(logger.events('app.ready'), hasLength(1));
+    expect(logger.events('control_api.bootstrap_failed'), isEmpty);
+
+    gate.complete();
+    await pumpEventQueue();
+  });
+
+  test('default control start resolves the service and starts it', () async {
+    final logger = RecordingLogger();
+    final injector = Injector();
+    final server = _RecordingControlServer();
+    IoCManager.registerDependencies(injector: injector, logger: logger);
+    injector.registerSingleton<IControlServer>(server);
+    final bootstrap = AppBootstrap(
+      logger: logger,
+      initializeStorage: () async {},
+      registerDependencies: (_) {},
+      launch: () {},
+      startDebugHttp: () async {},
+    );
+
+    await bootstrap.run();
+    await pumpEventQueue();
+
+    expect(server.starts, 1);
+    expect(server.isRunning, isTrue);
+    expect(logger.events('control_api.start_failed'), isEmpty);
+  });
+
+  test('default control start logs a failed bind', () async {
+    final logger = RecordingLogger();
+    final injector = Injector();
+    final server = _RecordingControlServer(
+      output: const StartControlServerFailed(
+        CouldNotExecute('control_bind_failed'),
+      ),
+    );
+    IoCManager.registerDependencies(injector: injector, logger: logger);
+    injector.registerSingleton<IControlServer>(server);
+    final bootstrap = AppBootstrap(
+      logger: logger,
+      initializeStorage: () async {},
+      registerDependencies: (_) {},
+      launch: () {},
+      startDebugHttp: () async {},
+    );
+
+    await bootstrap.run();
+    await pumpEventQueue();
+
+    expect(server.starts, 1);
+    expect(server.isRunning, isFalse);
+    final failure = logger.events('control_api.start_failed').single;
+    expect(failure.level.name, 'error');
+    expect(failure.data['error'], 'control_bind_failed');
+    expect(logger.events('control_api.bootstrap_failed'), isEmpty);
   });
 }

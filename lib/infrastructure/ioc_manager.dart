@@ -94,6 +94,16 @@ import 'package:dry_devil/modules/bettercap/services/bettercap_nmap_assist/bette
 import 'package:dry_devil/modules/bettercap/services/bettercap_nmap_assist/i_bettercap_nmap_assist_service.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_plan/bettercap_plan_service.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_plan/i_bettercap_plan_service.dart';
+import 'package:dry_devil/modules/control_api/codec/ndjson_codec.dart';
+import 'package:dry_devil/modules/control_api/services/control_server/control_server.dart';
+import 'package:dry_devil/modules/control_api/services/control_server/i_control_server.dart';
+import 'package:dry_devil/modules/control_api/services/control_server/input_output/start_control_server_input.dart';
+import 'package:dry_devil/modules/control_api/services/operations/i_operation_registry.dart';
+import 'package:dry_devil/modules/control_api/services/operations/i_operation_ui_bus.dart';
+import 'package:dry_devil/modules/control_api/services/operations/nmap_scan_operation.dart';
+import 'package:dry_devil/modules/control_api/services/operations/operation_registry.dart';
+import 'package:dry_devil/modules/control_api/services/operations/operation_ui_bus.dart';
+import 'package:dry_devil/modules/control_api/services/operations/system_ping_operation.dart';
 import 'package:dry_devil/modules/debug_http/repositories/debug_events/debug_events_repository.dart';
 import 'package:dry_devil/modules/debug_http/repositories/debug_events/i_debug_events_repository.dart';
 import 'package:dry_devil/modules/debug_http/services/debug_http/debug_http_service.dart';
@@ -137,6 +147,8 @@ import 'package:dry_devil/modules/nmap/services/nmap/i_nmap_service.dart';
 import 'package:dry_devil/modules/nmap/services/nmap/nmap_service.dart';
 import 'package:dry_devil/modules/nmap/services/nmap_history/i_nmap_history_service.dart';
 import 'package:dry_devil/modules/nmap/services/nmap_history/nmap_history_service.dart';
+import 'package:dry_devil/modules/nmap/services/nmap_run/i_nmap_run_service.dart';
+import 'package:dry_devil/modules/nmap/services/nmap_run/nmap_run_service.dart';
 import 'package:dry_devil/modules/nmap/services/report_parser/i_nmap_report_parser.dart';
 import 'package:dry_devil/modules/nmap/services/report_parser/nmap_report_parser.dart';
 import 'package:dry_devil/modules/openvas/components/openvas_settings_section/cubit/open_vas_settings_cubit.dart';
@@ -266,6 +278,31 @@ abstract final class IoCManager {
       ..registerLazySingleton<INmapHistoryService>(
         () =>
             NmapHistoryService(repository: i.resolve<INmapHistoryRepository>()),
+      )
+      ..registerLazySingleton<INmapRunService>(
+        () => NmapRunService(
+          service: i.resolve<INmapService>(),
+          reportParser: i.resolve<INmapReportParser>(),
+          historyService: i.resolve<INmapHistoryService>(),
+        ),
+      )
+      ..registerLazySingleton<IOperationUiBus>(OperationUiBus.new)
+      ..registerLazySingleton<IOperationRegistry>(
+        () => OperationRegistry([
+          NmapScanOperation(
+            runService: i.resolve<INmapRunService>(),
+            commandBuilder: i.resolve<INmapCommandBuilder>(),
+          ),
+          SystemPingOperation(i.resolve<IProcessRunner>()),
+        ]),
+      )
+      ..registerLazySingleton<IControlServer>(
+        () => ControlServer(
+          codec: const NdjsonCodec(),
+          registry: i.resolve<IOperationRegistry>(),
+          uiBus: i.resolve<IOperationUiBus>(),
+          input: StartControlServerInput(),
+        ),
       )
       ..registerFactory<NmapCubit>(
         () => NmapCubit(

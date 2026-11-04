@@ -145,6 +145,15 @@ El `.deb` instala dos piezas:
 | `display-autostart.timer` → `display-autostart.service` | 5 s después del boot: si hay LCD declarada, arranca `graphical.target` y espera un **toque de confirmación**; sin toque vuelve a headless |
 | `dry_devil.service` | Kiosco: `WantedBy=graphical.target` + `After=display-manager.service`, así que **solo arranca si hay escritorio** |
 
+> **Regla de campo:** ningún script elimina el `display-autostart.timer` ni lo
+> deshabilita como efecto colateral. El único opt-out explícito es
+> `dry-devil-kiosk off` (`on` lo restaura). `multi-user.target` es el default; el timer decide
+> si hay pantalla y si se confirma con un toque. Si no se usa, la Pi vuelve a
+> headless. **No** usar `systemctl set-default graphical.target` como
+> configuración de campo: solo como diagnóstico temporal, y revertir a
+> `multi-user.target`. Ver
+> [`features/field-ready/overview.md`](features/field-ready/overview.md).
+
 Ninguna de las dos se ejecuta si no existe `/etc/dry_devil/kiosk`: la instalación
 no arranca nada por sí sola. Se activa con:
 
@@ -197,8 +206,8 @@ gráfico, dejá el overlay comentado:
 | Querés… | Hacer |
 |---|---|
 | Arrancar siempre headless (sin escritorio) | `sudo systemctl set-default multi-user.target` (por defecto tras el `.deb`) y overlay comentado |
-| Volver a arrancar en escritorio siempre | `sudo systemctl set-default graphical.target` |
-| Escritorio ahora, sin reiniciar | `sudo systemctl start graphical.target` |
+| Diagnóstico: forzar escritorio siempre (no usar en campo) | `sudo systemctl set-default graphical.target` y volver a `multi-user.target` al terminar |
+| Escritorio ahora, sin reiniciar | `sudo systemctl start graphical.target` (o el botón “Pantalla” del kiosco, pendiente) |
 | Escritorio sin el kiosco (consola/escritorio normal) | `sudo systemctl disable --now dry_devil` |
 | Kiosco a mano (con escritorio activo) | `sudo systemctl start dry_devil` |
 | Comprobar la decisión del timer | `systemctl status display-autostart.service` y `journalctl -t systemd -u display-autostart` |

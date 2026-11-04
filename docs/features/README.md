@@ -18,6 +18,9 @@ Cada feature implementada vive en `docs/features/<feature>/` con, al menos:
 - [`home/`](home/flow.md) — información del sistema y software requerido.
 - [`settings/`](settings/flow.md) — ajustes persistentes.
 - [`remote-control/`](remote-control/flow.md) — switch del shell Bluetooth.
+- [`control-api/`](control-api/flow.md) — API de control remoto (NDJSON).
+- [`field-ready/`](field-ready/overview.md) — modo campo, kiosco y
+  plug-and-play (decisiones, scripts por botón, roadmap y errores resueltos).
 - [`software/`](software/flow.md) — requisitos e instalación de herramientas.
 
 ## Plantilla de `flow.md`

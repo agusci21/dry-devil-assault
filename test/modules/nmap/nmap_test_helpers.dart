@@ -285,6 +285,7 @@ final class FakeNmapHistoryService implements INmapHistoryService {
   GetNmapHistoryOutput historyOutput = const GetNmapHistorySuccess([]);
   Completer<SaveNmapScanOutput>? saveCompleter;
   Completer<GetNmapHistoryOutput>? historyCompleter;
+  Object? saveError;
   int saveCalls = 0;
   int loadCalls = 0;
   NmapScanRecord? lastRecord;
@@ -293,6 +294,8 @@ final class FakeNmapHistoryService implements INmapHistoryService {
   Future<SaveNmapScanOutput> save(SaveNmapScanInput input) {
     saveCalls++;
     lastRecord = input.record;
+    final error = saveError;
+    if (error != null) throw error;
     return saveCompleter?.future ?? Future.value(saveOutput);
   }
 

@@ -7,6 +7,13 @@ shell real.
 
 > Uso autorizado únicamente: equipos propios o con permiso explícito.
 
+> **Estado actual y reglas de campo (2026-11):** el primer byte de modo se
+> espera hasta **6 s** (`MODE_TIMEOUT = 6.0`); una sesión por vez; el pareo es
+> **bajo demanda** (ventana con agente root, no agente permanente); el servidor
+> de control es un servicio headless (`dry-devil-control`), no requiere la GUI.
+> Reglas de pantalla/kiosco, botones y roadmap en
+> [`features/field-ready/overview.md`](features/field-ready/overview.md).
+
 ## Por qué no `rfcomm watch` + `agetty`
 
 - `rfcomm watch` sólo crea el dispositivo y lanza un programa; no hay control
@@ -32,18 +39,18 @@ flowchart LR
         BR["bucle select"]
         PTY["pty master"]
         SH["bash -l<br/>(usuario faci)"]
-        CTL["canal 2 (futuro)<br/>control JSON"]
+        CTL["servidor de control<br/>127.0.0.1:8765 (NDJSON)"]
         GUIC["Cubits / servicios<br/>de Dry Devil"]
     end
 
-    APP -- "bytes crudos" --> RF
+    APP -- "0x00 / bytes crudos" --> RF
     RF --> BR
     BR -- "os.write" --> PTY
     PTY --> SH
     SH -- "stdout/stderr" --> PTY
     PTY -- "os.read" --> BR
     BR --> RF
-    APP -. "JSON {module, action, arguments}" .-> CTL
+    APP -. "0x01 + NDJSON" .-> CTL
     CTL -.-> GUIC
 ```
 
@@ -53,25 +60,46 @@ flowchart LR
 |---|---|
 | `RfcommListener` | `socket(AF_BLUETOOTH, SOCK_STREAM, BTPROTO_RFCOMM)`, `bind`, `listen`, `accept` |
 | `Session` | `pty.fork()`, `execve` de la shell, bucle `select` socket ⇄ pty |
+| `ControlBridge` | puente cliente ⇄ `127.0.0.1:8765` con `select` |
 | `write_all` | escritura completa en la pty (puede ser parcial) |
 | `_reap` | cierre ordenado: SIGHUP → SIGTERM → SIGKILL, `waitpid` |
 
 ### Ciclo de una sesión
 
 1. El teléfono se conecta al canal 1 (ya emparejado y `trusted`).
-2. `pty.fork()` crea el par maestro/esclavo; el hijo hace `setsid` y toma la
+2. El daemon lee el primer byte: `0x01` deriva a control, `0x00` (o nada) a
+   la shell y cualquier otro byte se reenvía como primera tecla.
+3. `pty.fork()` crea el par maestro/esclavo; el hijo hace `setsid` y toma la
    pty como terminal de control.
-3. El hijo baja privilegios al usuario configurado y ejecuta `bash -l`.
-4. El padre fija `TIOCSWINSZ` (30×120 por defecto) y entra en `select`.
-5. Bytes del socket → `os.write` en la pty. Salida de la pty → `sendall` al
+4. El hijo baja privilegios al usuario configurado y ejecuta `bash -l`.
+5. El padre fija `TIOCSWINSZ` (30×120 por defecto) y entra en `select`.
+6. Bytes del socket → `os.write` en la pty. Salida de la pty → `sendall` al
    socket.
-6. Al cerrar el cliente, el shell o la conexión, se cierra la pty (SIGHUP) y
+7. Al cerrar el cliente, el shell o la conexión, se cierra la pty (SIGHUP) y
    se espera al hijo. El listener vuelve a aceptar.
 
 El shell ve una TTY real: `tail -f`, `top`, colores ANSI, `Ctrl-C`, `Ctrl-Z`,
 `jobs`, `less`, editores de línea, etc.
 
-## Canal 1 — TTY (implementado)
+## Canal 1 — SPP con byte de modo (implementado)
+
+Todo viaja por el **mismo** canal SPP, el **canal RFCOMM 1**: no hay canal 2.
+El primer byte de la conexión elige el modo y el resto es flujo crudo:
+
+| Primer byte | Modo |
+|---|---|
+| `0x01` | **control**: el daemon se puentea a `127.0.0.1:8765` (NDJSON) |
+| `0x00` | **TTY**: descarta el byte y arranca la shell |
+| cualquier otro | **TTY**: arranca la shell y reenvía ese byte como primera tecla |
+| nada (conexión vacía) | se cierra |
+
+Los clientes TTY que no mandan byte de modo siguen funcionando igual: el
+primer byte que teclean se reenvía a la pty sin pérdida.
+
+El modo control requiere `dry-devil-control.service` activo; si el puerto 8765
+no responde, el daemon cierra la conexión y vuelve a aceptar.
+
+### Modo TTY
 
 - Perfil **Serial Port** (`0x1101`), canal RFCOMM **1**.
 - Flujo **crudo**: la app envía y recibe bytes tal cual, sin framing.
@@ -79,16 +107,18 @@ El shell ve una TTY real: `tail -f`, `top`, colores ANSI, `Ctrl-C`, `Ctrl-Z`,
 - `Enter` debe enviarse como `\r` (0x0D): la disciplina de línea de la TTY lo
   traduce a `\n`. Si la app manda `\r\n`, aparece un `^M` y una línea vacía.
 - `Ctrl-C` = `0x03`, `Ctrl-D` = `0x04`, flechas = secuencias ANSI.
-- Tamaño fijo 30×120. El redimensionado queda para el canal 2 (ver abajo).
+- Tamaño fijo 30×120. El redimensionado queda para el modo control (ver abajo).
 - Una sesión a la vez. Una segunda conexión espera en el backlog hasta que
   termine la primera.
 
 ### Cliente Android
 
 Vive en un **proyecto separado**, fuera de este repo: `../dry_devil_client`.
-Es una app Flutter/Android con canal nativo Kotlin (SPP) y `xterm`, que lista
-los equipos Bluetooth, se conecta al canal 1 y abre la shell. No comparte
-código con la app de explotación: son dos aplicaciones independientes.
+Es una app Flutter/Android con canal nativo Kotlin (SPP) que lista los equipos
+Bluetooth, permite elegir **Terminal** o **Operaciones** (catálogo NDJSON) y se
+conecta al canal 1. **No autoconecta**: la operadora elige el equipo y el modo.
+No comparte código con la app de explotación: son dos aplicaciones
+independientes.
 
 ```bash
 cd ../dry_devil_client
@@ -96,76 +126,61 @@ flutter build apk --release
 # build/app/outputs/flutter-apk/app-release.apk
 ```
 
-## Canal 2 — control de Dry Devil (diseñado, no implementado)
+## Modo control (byte 0x01)
 
-Mismo transporte, **otro canal RFCOMM** y otro registro SDP (UUID privado).
-No se multiplexa sobre el canal 1: la TTY es un flujo de bytes sin framing y
-mezclar JSON obligaría a escapar datos y rompería el control de flujo de la
-terminal.
+El cliente manda `0x01` como primer byte por el **mismo canal RFCOMM 1** y el
+daemon reenvía el resto en ambos sentidos contra el servidor de control local
+de la app (`127.0.0.1:8765`). No hay otro canal ni otro registro SDP: el canal
+SPP sigue siendo el **1**.
 
-### Envoltorio
+- **Requiere `dry-devil-control.service` activo** (lo instala el `.deb` y
+  arranca solo; no requiere la GUI). Si el puerto 8765 no escucha, el daemon
+  registra el error y cierra la conexión Bluetooth; el listener sigue aceptando
+  conexiones TTY.
+- `ControlBridge` es un proxy transparente: el cliente no ve el servidor.
+- Una conexión de control y una TTY no se mezclan; el daemon atiende las
+  conexiones en serie.
+- `--control-port` cambia el puerto (default 8765); `--no-control` deshabilita
+  el modo (un `0x01` cierra la conexión).
 
-Una línea = un objeto JSON en UTF-8 (NDJSON), máximo 4096 bytes por línea.
+### Framing
+
+NDJSON en UTF-8: una línea = un objeto JSON, máximo 64 KiB. El campo `v` es la
+versión del protocolo (hoy `1`). Mensajes (`hello`, `catalog`, `execute`,
+`cancel`, `ping`), salidas en vivo y códigos de error están en
+[`docs/features/control-api/protocol.md`](features/control-api/protocol.md).
 
 ```json
-{"v":1,"id":"7f3c","module":"nmap","action":"scan","arguments":["-vv","-O"]}
+{"v":1,"id":"7f3c","type":"execute","module":"nmap","action":"scan",
+ "arguments":{"target":"192.168.54.0/24"}}
 ```
-
-Respuesta:
-
-```json
-{"v":1,"id":"7f3c","status":"ok","result":{"hosts":3}}
-{"v":1,"id":"7f3c","status":"error","error":{"code":"invalid_operation","message":"..."}}
-```
-
-Salidas grandes por fragmentos, con `seq` y cierre explícito:
-
-```json
-{"v":1,"id":"7f3c","seq":0,"chunk":"<base64>"}
-{"v":1,"id":"7f3c","end":true}
-```
-
-Acciones largas responden primero `{"status":"accepted"}` y después emiten
-eventos `{"id":"7f3c","event":"progress","percent":40}`.
 
 ### Semántica
 
 - **No ejecuta shell.** `module`/`action` se resuelven contra un registro
   (allowlist) y se despachan al **mismo caso de uso que usa la GUI**.
-- Efecto en la interfaz: idéntico a que el usuario lo hubiera hecho a mano.
-  El comando se envía al cubit/servicio correspondiente, el estado se propaga
-  y la UI se actualiza.
-- Historial: cada comando se registra con `origin: "bluetooth"`, timestamp,
-  `module`, `action`, `arguments`, resultado y duración. Aparece en el
-  historial de la app como cualquier otra ejecución.
-- Sin acoplamiento con el canal 1: una sesión de terminal abierta no ve ni
-  bloquea los comandos de control, y viceversa.
+- Historial: cada comando se registra con `origin: "remote"`, timestamp,
+  `module`, `action`, argumentos, resultado y duración.
+- Sin acoplamiento con la TTY: una sesión de terminal abierta no ve ni bloquea
+  los comandos de control, y viceversa.
 - Errores normalizados con los mismos tipos que `AppError`
   (`not_found`, `invalid_operation`, `could_not_execute`, `unexpected`).
 - Versionado por el campo `v`; una versión desconocida devuelve
-  `{"status":"error","error":{"code":"unsupported_protocol"}}`.
-
-### Registro SDP del canal 2
-
-El canal 1 usa el registro estándar (`sdptool add SP`). El canal 2 necesita un
-registro propio con UUID privado para que la app lo descubra sin hardcodear el
-número de canal. Opciones, en orden de preferencia cuando se implemente:
-
-1. `ProfileManager1` por D-Bus: BlueZ abre el socket y entrega el `fd`; es la
-   vía moderna y elimina la dependencia de `--compat`.
-2. Registro SDP en archivo (`sdptool add --channel=2 <archivo>`), mientras
-   sigamos con el socket propio.
+  `{"type":"error","code":"unsupported_protocol"}`.
 
 ## Seguridad
 
-- Solo dispositivos **emparejados y `trusted`**. La Pi queda con
-  `Discoverable: no` fuera del pareo inicial.
+- Solo dispositivos **emparejados**; el `trust` se aplica en la ventana de
+  pareo. La Pi queda con `Discoverable: no` fuera de la ventana.
+- El agente de pareo corre como **root** solo durante la ventana
+  (`dry-devil-pairing`); no hay un agente permanente auto-aceptando.
 - El enlace Bluetooth clásico va cifrado por el pareo; no hay autenticación
   adicional a nivel de aplicación.
 - El daemon corre como root para el `bind`, pero la shell baja a `--user`
   (`faci`). Ojo: `sudo` está configurado sin contraseña en esta Pi, así que en
   la práctica el shell equivale a root.
-- El canal 2 no amplía privilegios: no hay shell, solo acciones registradas.
+- El modo control no amplía privilegios: no hay shell, solo acciones
+  registradas.
 - Cualquier equipo emparejado obtiene terminal. Ante duda, `bluetoothctl
   remove <MAC>`.
 
@@ -183,11 +198,19 @@ Deja `/usr/local/sbin/dry-devil-btshell` y
 `bluetooth.service.d/compat.conf` (necesario para `sdptool add SP` en BlueZ
 ≥ 5.66).
 
+> Esto es la vía de **desarrollo**. Para una Pi de campo, el `.deb` debe incluir
+> estas piezas y habilitarlas en `postinst`; ver
+> [`features/field-ready/kiosk-functions.md#empaquetado`](features/field-ready/kiosk-functions.md#empaquetado).
+
 ```bash
 systemctl status dry-devil-btshell
 journalctl -u dry-devil-btshell -f
 sdptool browse local | grep -A6 "Serial Port"   # debe mostrar Channel: 1
 ```
+
+El modo control usa `127.0.0.1:8765` por defecto; `--control-port=N` lo cambia
+y `--no-control` lo deshabilita (queda solo TTY). Requiere que la app esté
+corriendo: si el puerto no escucha, el daemon cierra la conexión de control.
 
 Prueba local sin Bluetooth:
 
@@ -204,7 +227,9 @@ Bluetooth** que gestiona `dry-devil-btshell.service` sin teclado:
 - Desactivar: `systemctl disable --now dry-devil-btshell.service`.
 - Estado real: `systemctl show -p LoadState -p ActiveState -p UnitFileState`.
   `LoadState=not-found` significa que la unit no está instalada (no es un
-  error) y el switch queda deshabilitado.
+  error) y el switch queda deshabilitado. En una Pi de campo el `.deb` debe
+  instalar la unit; si falta, ver
+  [`features/field-ready/kiosk-functions.md#empaquetado`](features/field-ready/kiosk-functions.md#empaquetado).
 
 El daemon sigue siendo el mismo proceso **Python** (`scripts/bt/btshell.py`)
 instalado por `scripts/bt/install.sh`; la app **solo lo habilita o
@@ -224,12 +249,20 @@ alternativo desde la app. Detalle de capas y estados en
 | La sesión muere al apagar la pantalla | *doze* de Android | mantener la app en primer plano / wakelock |
 | Salida con `^M` o basura | CRLF o ANSI sin renderizar | line ending = CR; terminal con soporte ANSI |
 | El shell arranca como root | `--user` vacío | reinstalar con `BTSHELL_USER=faci` |
+| El modo control se cierra al conectar | `dry-devil-control` no escucha en 8765 | `systemctl status dry-devil-control`; revisar `journalctl -u dry-devil-btshell` |
+| `0x01` no hace nada | daemon arrancado con `--no-control` | reiniciar sin `--no-control` |
 
 ## Hoja de ruta
 
-1. **Canal 2 + app móvil**: registrar el perfil de control y despachar por el
-   registro de módulos.
-2. **Redimensionado**: mensaje `{"event":"resize","cols":80,"rows":24}` por el
-   canal 2 y `TIOCSWINSZ` en la sesión.
-3. **Reconexión**: sesión persistente (tmux) o `--session` con detach.
-4. **Múltiples sesiones**: un `select` por conexión en vez de aceptar en serie.
+1. **App móvil**: implementada (v1) en `../dry_devil_client`: manda `0x01`,
+   consume el catálogo y ejecuta operaciones. **No autoconecta** (decisión de
+   campo): la operadora elige el equipo.
+2. **Redimensionado**: pendiente (`{"type":"resize","cols":80,"rows":24}` por el
+   modo control y `TIOCSWINSZ` en la sesión).
+3. **Reconexión**: no hay autoconexión; el reintento es manual. Una sesión
+   persistente (tmux/detach) queda para más adelante.
+4. **Múltiples sesiones**: no; el adaptador sostiene un enlace ACL y el daemon
+   una sesión. Un segundo cliente espera en backlog.
+5. **Modo campo/kiosco**: botones para Bluetooth, terminal, control, pareo bajo
+   demanda, pantalla y apagado seguro; catálogo total. Ver
+   [`features/field-ready/overview.md`](features/field-ready/overview.md).

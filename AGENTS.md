@@ -79,6 +79,30 @@ para una feature— debe partir de estas premisas:
 - **Errores normalizados**: nunca uses excepciones para control de flujo; usa
   `AppError` (tipado) y `Result<T>` / `XxxOutput`.
 
+## Modo campo y kiosco (REGLAS DURAS)
+
+- **Sin autoconectar**: la app Android no conecta sola al abrir; la operadora
+  elige el equipo. Se puede recordar el último equipo solo para mostrarlo.
+- **Pareo bajo demanda**: no hay un agente de pareo permanente auto-aceptando.
+  La ventana (`dry-devil-pairing`) enciende `discoverable` + agente root por
+  tiempo limitado y luego los apaga. El agente root es necesario por la política
+  D-Bus de BlueZ.
+- **El timer de pantalla es sagrado**: ningún script de instalación, provisión
+  o campo elimina, deshabilita ni reemplaza `display-autostart.timer` como
+  efecto colateral. El único opt-out explícito es `dry-devil-kiosk off`
+  (deshabilita kiosco + timer; `on` los restaura). `dry-devil-display` nunca
+  toca el timer. `multi-user.target` es el default; si hay pantalla, el timer
+  arranca `graphical.target`; si no se confirma con un toque, vuelve a headless.
+  No usar `systemctl set-default graphical.target` como configuración de campo.
+- **Pi nueva sin SSH**: las funciones se habilitan desde el kiosco con botones
+  (`dry-devil-bluetooth`, `-terminal`, `-control`, `-pairing`, `-display`,
+  `-poweroff`), idempotentes y empaquetados en el `.deb`.
+- **Alcance remoto total**: el catálogo de la control API debe cubrir todas las
+  funciones de la app.
+- **Un cliente a la vez**: el adaptador sostiene un enlace ACL y el daemon una
+  sesión; celular y portátil no simultáneos.
+- Detalle: [`docs/features/field-ready/`](docs/features/field-ready/overview.md).
+
 ## Flujo de agentes y contexto (REGLAS DURAS)
 
 - **Una feature = una sesión nueva.** No reutilices una sesión para otra

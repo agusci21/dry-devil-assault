@@ -63,6 +63,14 @@ import 'package:dry_devil/modules/bettercap/services/bettercap_history/bettercap
 import 'package:dry_devil/modules/bettercap/services/bettercap_history/i_bettercap_history_service.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_plan/bettercap_plan_service.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_plan/i_bettercap_plan_service.dart';
+import 'package:dry_devil/modules/control_api/services/control_server/control_server.dart';
+import 'package:dry_devil/modules/control_api/services/control_server/i_control_server.dart';
+import 'package:dry_devil/modules/control_api/services/operations/i_operation_registry.dart';
+import 'package:dry_devil/modules/control_api/services/operations/i_operation_ui_bus.dart';
+import 'package:dry_devil/modules/control_api/services/operations/nmap_scan_operation.dart';
+import 'package:dry_devil/modules/control_api/services/operations/operation_registry.dart';
+import 'package:dry_devil/modules/control_api/services/operations/operation_ui_bus.dart';
+import 'package:dry_devil/modules/control_api/services/operations/system_ping_operation.dart';
 import 'package:dry_devil/modules/debug_http/repositories/debug_events/debug_events_repository.dart';
 import 'package:dry_devil/modules/debug_http/repositories/debug_events/i_debug_events_repository.dart';
 import 'package:dry_devil/modules/debug_http/repositories/debug_events/query/read_debug_events_query.dart';
@@ -101,6 +109,8 @@ import 'package:dry_devil/modules/nmap/services/nmap/i_nmap_service.dart';
 import 'package:dry_devil/modules/nmap/services/nmap/nmap_service.dart';
 import 'package:dry_devil/modules/nmap/services/nmap_history/i_nmap_history_service.dart';
 import 'package:dry_devil/modules/nmap/services/nmap_history/nmap_history_service.dart';
+import 'package:dry_devil/modules/nmap/services/nmap_run/i_nmap_run_service.dart';
+import 'package:dry_devil/modules/nmap/services/nmap_run/nmap_run_service.dart';
 import 'package:dry_devil/modules/nmap/services/report_parser/i_nmap_report_parser.dart';
 import 'package:dry_devil/modules/nmap/services/report_parser/nmap_report_parser.dart';
 import 'package:dry_devil/modules/power/components/power_dial/cubit/power_cubit.dart';
@@ -181,6 +191,10 @@ void main() {
     );
     expect(IoCManager.get<INmapService>(), isA<NmapService>());
     expect(IoCManager.get<INmapHistoryService>(), isA<NmapHistoryService>());
+    expect(IoCManager.get<INmapRunService>(), isA<NmapRunService>());
+    expect(IoCManager.get<IOperationUiBus>(), isA<OperationUiBus>());
+    expect(IoCManager.get<IOperationRegistry>(), isA<OperationRegistry>());
+    expect(IoCManager.get<IControlServer>(), isA<ControlServer>());
     expect(IoCManager.get<NmapCubit>(), isA<NmapCubit>());
     expect(IoCManager.get<NmapHistoryCubit>(), isA<NmapHistoryCubit>());
     expect(IoCManager.get<IHandshakeRepository>(), isA<HandshakeRepository>());
@@ -358,5 +372,28 @@ void main() {
     expect(repository, isA<DebugEventsRepository>());
     expect(repository.read(const ReadDebugEventsQuery()).valueOrNull, isEmpty);
     expect(IoCManager.get<IDebugHttpService>(), isA<DebugHttpService>());
+  });
+
+  test('control API stack resolves and exposes the v1 catalog', () {
+    IoCManager.registerDependencies();
+
+    expect(IoCManager.get<INmapRunService>(), isA<NmapRunService>());
+    expect(IoCManager.get<IOperationUiBus>(), isA<OperationUiBus>());
+    final registry = IoCManager.get<IOperationRegistry>();
+    expect(registry, isA<OperationRegistry>());
+    expect(registry.find('nmap', 'scan'), isA<NmapScanOperation>());
+    expect(registry.find('system', 'ping'), isA<SystemPingOperation>());
+    expect(registry.find('nmap', 'unknown'), isNull);
+
+    final catalog = registry.catalog();
+    expect([for (final module in catalog) module.id], ['nmap', 'system']);
+    expect([for (final action in catalog.first.actions) action.id], ['scan']);
+    expect([for (final action in catalog.last.actions) action.id], ['ping']);
+
+    final server = IoCManager.get<IControlServer>();
+    expect(server, isA<ControlServer>());
+    expect(server, same(IoCManager.get<IControlServer>()));
+    expect(server.isRunning, isFalse);
+    expect(server.port, isNull);
   });
 }

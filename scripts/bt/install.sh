@@ -101,7 +101,14 @@ if [[ ${NEED_BT_RESTART} -eq 1 ]]; then
   sleep 2
 fi
 
-systemctl enable --now "${UNIT_NAME}"
+systemctl enable "${UNIT_NAME}"
+# `enable --now` no reinicia una unit ya activa: el proceso seguiría con el
+# código viejo en memoria. Forzamos restart para aplicar el binario nuevo.
+if systemctl is-active --quiet "${UNIT_NAME}"; then
+  systemctl restart "${UNIT_NAME}"
+else
+  systemctl start "${UNIT_NAME}"
+fi
 sleep 1
 
 if ! systemctl is-active --quiet "${UNIT_NAME}"; then

@@ -40,6 +40,10 @@ RUN flutter pub get
 COPY . .
 RUN flutter build linux --release
 
+# Servidor de control headless: mismo código que la app, sin Flutter ni
+# display. Se empaqueta como dry-devil-control.service.
+RUN dart compile exe tool/control/main.dart -o /app/build/dry_devil_control
+
 # ---------------------------------------------------------------------------
 # Package: monta la estructura del .deb y lo genera
 # ---------------------------------------------------------------------------
@@ -59,6 +63,7 @@ WORKDIR /pkg
 COPY packaging/ /pkg/
 RUN mkdir -p /pkg/opt/dry_devil
 COPY --from=build /app/build/linux/*/release/bundle/ /pkg/opt/dry_devil/
+COPY --from=build /app/build/dry_devil_control /pkg/opt/dry_devil/dry_devil_control
 
 RUN sed -i "s/__VERSION__/${VERSION}/g; s/__ARCH__/${TARGETARCH}/g" \
       /pkg/DEBIAN/control \

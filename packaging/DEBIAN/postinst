@@ -2,6 +2,7 @@
 set -e
 
 chmod +x /opt/dry_devil/dry_devil || true
+chmod +x /opt/dry_devil/dry_devil_control || true
 chmod +x /usr/local/sbin/display-autostart || true
 chmod +x /usr/local/sbin/dry-devil-kiosk || true
 
@@ -12,6 +13,8 @@ install -d -m 0755 /var/log/dry_devil || true
 
 if command -v systemctl >/dev/null 2>&1; then
   systemctl daemon-reload || true
+  # API de control headless (127.0.0.1:8765). No depende del kiosco ni de X.
+  systemctl enable --now dry-devil-control || true
 fi
 
 # Instalar NO activa el kiosco ni toca el arranque del sistema. Las unidades
