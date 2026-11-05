@@ -428,6 +428,48 @@ abierta.
 
 ---
 
+## 17. El AP aparecía y desaparecía (dnsmasq ocupaba el puerto 53)
+
+**Síntoma**: `dry-devil-hotspot start` devolvía éxito y el AP se veía un
+instante, pero desaparecía; `journalctl -u dry-devil-hotspot` mostraba
+`failed to create listening socket for 10.42.0.1: La dirección ya se está usando`.
+El QR WiFi seguía visible, pero no había red a la que unirse.
+
+**Causa**: el `.deb` recomendaba `dnsmasq` (con daemon) y el `dnsmasq.service`
+del sistema arrancaba con `bind-interfaces` en `10.42.0.1:53`. Al levantar el
+AP, el `dnsmasq` del hotspot no podía abrir el socket y `hostapd` terminaba
+saliendo. Además, `wlan0` seguía gestionada por NetworkManager.
+
+**Diagnóstico**:
+
+```bash
+journalctl -u dry-devil-hotspot -n 50 --no-pager
+systemctl status dnsmasq --no-pager
+ss -lunp | grep ':53'
+```
+
+**Solución aplicada**:
+
+- `Recommends: hostapd, dnsmasq-base, network-manager, iw`: `dnsmasq-base`
+  aporta el binario sin el daemon del sistema.
+- El script detiene `dnsmasq.service` mientras el AP está arriba (libera el
+  puerto 53) y lo vuelve a arrancar al parar o si el arranque falla.
+- Antes de levantar el AP, el script libera `wlan0` de NetworkManager
+  (`managed no`), hace flush de IPs y asigna `10.42.0.1/24`; al parar restaura
+  `managed yes` y borra la IP.
+
+**Verificación**:
+
+```bash
+systemctl status dry-devil-hotspot --no-pager
+pgrep -a hostapd
+ip -4 addr show wlan0          # debe mostrar 10.42.0.1/24
+# desde el celular unido al AP:
+curl http://10.42.0.1:8766/v1/health
+```
+
+---
+
 ## Comandos de diagnóstico usados
 
 ```bash

@@ -46,8 +46,6 @@ import 'package:dry_devil/modules/shell/entities/feature_option.dart';
 import 'package:dry_devil/modules/vulnerabilities/components/vulnerabilities_panel/cubit/vulnerabilities_cubit.dart';
 import 'package:dry_devil/modules/vulnerabilities/components/vulnerabilities_panel/cubit/vulnerabilities_state.dart';
 import 'package:dry_devil/modules/vulnerabilities/components/vulnerabilities_panel/vulnerabilities_panel.dart';
-import 'package:dry_devil/modules/wifi_hotspot/components/hotspot_panel/cubit/hotspot_cubit.dart';
-import 'package:dry_devil/modules/wifi_hotspot/components/hotspot_panel/hotspot_panel.dart';
 
 /// App shell: fullscreen layout with an overlay feature panel and a content
 /// area.
@@ -78,7 +76,6 @@ class _AppShellState extends State<AppShell> {
   BettercapCubit? _bettercapCubit;
   SettingsCubit? _settingsCubit;
   VulnerabilitiesCubit? _vulnerabilitiesCubit;
-  HotspotCubit? _hotspotCubit;
   HashcatLaunchData? _hashcatData;
   HistoryFeature _historyFeature = HistoryFeature.networkScans;
   bool _historyDetailOpen = false;
@@ -94,8 +91,6 @@ class _AppShellState extends State<AppShell> {
     _settingsCubit?.close();
     _settingsCubit = null;
     _disposeVulnerabilitiesCubit();
-    _hotspotCubit?.close();
-    _hotspotCubit = null;
     super.dispose();
   }
 
@@ -139,10 +134,6 @@ class _AppShellState extends State<AppShell> {
   /// Cubit cacheado de Ajustes, cerrado al destruir el shell.
   SettingsCubit _settingsCubitFor() =>
       _settingsCubit ??= IoCManager.get<SettingsCubit>();
-
-  /// Cubit cacheado de la red WiFi propia, cerrado al destruir el shell.
-  HotspotCubit _hotspotCubitFor() =>
-      _hotspotCubit ??= IoCManager.get<HotspotCubit>();
 
   void _rescanHost(NmapHost host) {
     _scanCubit().rescanHost(host);
@@ -432,9 +423,6 @@ class _AppShellState extends State<AppShell> {
     final settingsCubit = state.selected == FeatureOption.settings
         ? _settingsCubitFor()
         : null;
-    final hotspotCubit = state.selected == FeatureOption.wifiHotspot
-        ? _hotspotCubitFor()
-        : null;
     final hideHeader =
         (state.selected == FeatureOption.history && _historyDetailOpen) ||
         state.selected == FeatureOption.bettercap ||
@@ -549,7 +537,6 @@ class _AppShellState extends State<AppShell> {
               bettercapCubit,
               settingsCubit,
               vulnerabilitiesCubit,
-              hotspotCubit,
             ),
           ),
         ),
@@ -1342,7 +1329,6 @@ class _AppShellState extends State<AppShell> {
     BettercapCubit? bettercapCubit,
     SettingsCubit? settingsCubit,
     VulnerabilitiesCubit? vulnerabilitiesCubit,
-    HotspotCubit? hotspotCubit,
   ) => switch (option) {
     FeatureOption.home => const HomePanel(),
     FeatureOption.networkScan => NmapPanel(cubit: nmapCubit, ownsCubit: false),
@@ -1361,7 +1347,6 @@ class _AppShellState extends State<AppShell> {
       onTogglePanel: _cubit.togglePanel,
       onPowerOff: _cubit.closeApp,
     ),
-    FeatureOption.wifiHotspot => HotspotPanel(cubit: hotspotCubit),
     FeatureOption.history => HistoryPanel(
       key: ValueKey<HistoryFeature>(_historyFeature),
       initialFeature: _historyFeature,

@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:dry_devil/application/theme/app_theme.dart';
 import 'package:dry_devil/core/widgets/dd_alert.dart';
+import 'package:dry_devil/core/widgets/dd_expansion_panel.dart';
 import 'package:dry_devil/core/widgets/dd_progress.dart';
 import 'package:dry_devil/core/widgets/dd_scroll_area.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
@@ -18,6 +19,7 @@ import 'package:dry_devil/modules/settings/components/settings_panel/widgets/deb
 import 'package:dry_devil/modules/settings/components/settings_panel/widgets/log_directory_section.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/widgets/log_level_section.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/widgets/settings_restart_dialog.dart';
+import 'package:dry_devil/modules/wifi_hotspot/components/hotspot_panel/hotspot_panel.dart';
 
 /// Settings feature component.
 ///
@@ -141,9 +143,28 @@ class _SettingsPanelState extends State<SettingsPanel> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const FieldControlSection(),
+                      const DdExpansionPanel(
+                        title: 'Bluetooth',
+                        subtitle: 'Pareo, terminal y funciones de campo',
+                        icon: Icons.bluetooth,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            FieldControlSection(),
+                            SizedBox(height: DdSpacing.sm),
+                            RemoteControlSection(),
+                          ],
+                        ),
+                      ),
                       const SizedBox(height: DdSpacing.sm),
-                      const RemoteControlSection(),
+                      const DdExpansionPanel(
+                        title: 'Red WiFi propia',
+                        subtitle: 'Punto de acceso y QR para unirse',
+                        icon: Icons.wifi_tethering,
+                        initiallyExpanded: true,
+                        child: HotspotPanel(embedded: true),
+                      ),
                       const SizedBox(height: DdSpacing.sm),
                       const RemoteAccessSection(),
                     ],

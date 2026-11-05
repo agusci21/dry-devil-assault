@@ -13,8 +13,10 @@ import 'package:dry_devil/modules/wifi_hotspot/repositories/hotspot/query/set_ho
 
 /// `IHotspotRepository` over Hive, the runtime env file and `systemctl`.
 ///
-/// The unit is intentionally controlled with `start`/`stop` only: the hotspot
-/// is on demand and must never be enabled at boot.
+/// Turning the hotspot on uses `restart` (stop+start, equivalent to `start`
+/// when the unit is inactive) so a unit left `active` with dead processes can
+/// be recovered; turning it off uses `stop`. The hotspot is on demand and must
+/// never be enabled at boot.
 final class HotspotRepository implements IHotspotRepository {
   HotspotRepository({
     required IHotspotStore store,
@@ -25,6 +27,7 @@ final class HotspotRepository implements IHotspotRepository {
        _runtimeFile = runtimeFile;
 
   static const String executable = 'systemctl';
+  static const String statusExecutable = '/usr/local/sbin/dry-devil-hotspot';
   static const String sshUnitName = 'ssh';
   static const String statusErrorCode = 'hotspot_status_failed';
   static const String toggleErrorCode = 'hotspot_toggle_failed';
@@ -80,12 +83,18 @@ final class HotspotRepository implements IHotspotRepository {
       return Failure<HotspotStatus>(runningResult.errorOrNull!);
     }
 
+    // `systemctl is-active` alone can report `active` for a `Type=oneshot`
+    // unit whose hostapd/dnsmasq processes already died, so a positive verdict
+    // is contrasted against the real PIDs.
+    final systemdRunning = runningResult.valueOrNull ?? false;
+    final running = systemdRunning ? await _isRuntimeAlive() : systemdRunning;
+
     final sshResult = await _isActive(sshUnitName);
     final hasSsh = sshResult.isSuccess && (sshResult.valueOrNull ?? false);
 
     return Success<HotspotStatus>(
       HotspotStatus(
-        running: runningResult.valueOrNull ?? false,
+        running: running,
         config: configResult.valueOrNull!,
         hasSsh: hasSsh,
       ),
@@ -113,7 +122,7 @@ final class HotspotRepository implements IHotspotRepository {
 
     try {
       final result = await _processRunner.run(executable, <String>[
-        query.enabled ? 'start' : 'stop',
+        query.enabled ? 'restart' : 'stop',
         HotspotStatus.unitName,
       ]);
       if (!result.isSuccess) {
@@ -157,6 +166,32 @@ final class HotspotRepository implements IHotspotRepository {
       );
     } catch (error) {
       return Failure<bool>(CouldNotExecute(statusErrorCode, details: '$error'));
+    }
+  }
+
+  /// Confirms the systemd verdict against the real hotspot processes.
+  ///
+  /// `dry-devil-hotspot.service` is `Type=oneshot` with `RemainAfterExit=yes`,
+  /// so `systemctl is-active` may report `active` while `hostapd`/`dnsmasq`
+  /// are down. `/usr/local/sbin/dry-devil-hotspot status` validates the live
+  /// PIDs and returns:
+  ///
+  /// * exit `0` → the hotspot is running (`true`);
+  /// * exit `1` → no live process (`false`);
+  /// * any other exit code → keep the systemd verdict (`true`);
+  /// * thrown error (script missing on desktop/CI) → keep `true`.
+  ///
+  /// This helper never throws and never uses exceptions for control flow.
+  Future<bool> _isRuntimeAlive() async {
+    try {
+      final result = await _processRunner.run(statusExecutable, const <String>[
+        'status',
+      ]);
+      if (result.isSuccess) return true;
+      if (result.exitCode == 1) return false;
+      return true;
+    } catch (_) {
+      return true;
     }
   }
 

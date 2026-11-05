@@ -398,20 +398,24 @@ sudo /usr/local/sbin/dry-devil-hotspot status
 - La app escribe `/etc/dry-devil/hotspot.env` (`0600`) antes de arrancar; si no
   existe o no tiene SSID/contraseña, el script falla con un mensaje claro.
 - Red: `10.42.0.1/24`, DHCP `10.42.0.10..50`, WPA2. SSID oculto por defecto.
-- `hostapd` y `dnsmasq` están en `Recommends`; si faltan,
-  `sudo apt-get install -y --no-install-recommends hostapd dnsmasq`.
+- `hostapd`, `dnsmasq-base`, `network-manager` e `iw` están en `Recommends`; si
+  faltan, `sudo apt-get install -y --no-install-recommends hostapd dnsmasq-base network-manager iw`.
+  `dnsmasq-base` aporta solo el binario, sin el daemon del sistema.
 - **Una sola radio**: si `wlan0` está asociada a la red del cliente, no puede
-  ser AP a la vez. Libera la interfaz antes de arrancar:
+  ser AP a la vez. El script **libera la interfaz automáticamente** (saca
+  `wlan0` de NetworkManager con `nmcli device set wlan0 managed no`, hace flush
+  de IPs y asigna `10.42.0.1/24`) y, al parar, vuelve a `managed yes` (NM
+  reconecta) y borra la IP. No hace falta parar `NetworkManager` a mano.
 
-  ```bash
-  sudo systemctl stop NetworkManager wpa_supplicant
-  sudo systemctl start dry-devil-hotspot
-  # al terminar, restaurar la red del cliente:
-  sudo systemctl start NetworkManager wpa_supplicant
-  ```
+  Levantar el AP **corta la WiFi cliente de la Pi y el SSH por `wlan0`**; usá
+  el enlace USB (`usb0`) o la consola local durante el cambio.
 
-  Ese `stop` **corta el SSH por WiFi** si estás entrando por `wlan0`; usá el
-  enlace USB (`usb0`) o la consola local durante el cambio.
+- **Conflicto con `dnsmasq.service`**: si el daemon del sistema está activo,
+  ocupa el puerto 53 y `dnsmasq` del AP fallaba con `failed to create listening
+  socket for 10.42.0.1: La dirección ya se está usando` (el AP aparecía y
+  desaparecía). El script lo detiene mientras el AP está arriba y lo vuelve a
+  arrancar al parar. Para evitarlo de raíz, el `.deb` recomienda `dnsmasq-base`
+  en lugar de `dnsmasq`.
 
 - Al conectar un equipo al AP, el acceso SSH es:
 
@@ -421,6 +425,17 @@ sudo /usr/local/sbin/dry-devil-hotspot status
 
   Si SSH no está activo: `sudo systemctl enable --now ssh`. El panel muestra el
   aviso cuando `ssh.service` está inactivo.
+
+- **Control desde el celular**:
+  1. Escaneá el QR WiFi del panel y unite a `DryDevil-XXXXXX`.
+  2. Abrí **Ajustes → API por WiFi** en el kiosco y activala.
+  3. Escaneá el QR de control (`drydevil://pair?...&token=...`): con el AP
+     arriba el host es `10.42.0.1`; en LAN es la IP de `wlan0`.
+  4. La app móvil habla con `http://10.42.0.1:8766` (o HTTPS `8767`) usando el
+     token Bearer del QR. `127.0.0.1:8765` es solo loopback.
+
+  El AP **no enruta a Internet**: Android puede pedir si mantener esta WiFi sin
+  conectividad; aceptá **mantener esta WiFi** para que no la descarte.
 
 > **Regla de campo:** ni el hotspot, ni su script, ni la API por WiFi tocan
 > `display-autostart.timer` ni el target por defecto de systemd. El único
@@ -462,9 +477,9 @@ sudo apt-get install -y bettercap
 ```
 
 El `.deb` solo declara librerías en `Depends` (`libgtk-3-0`, `liblzma5`).
-`hostapd`, `dnsmasq`, `network-manager` e `iw` quedan en `Recommends`
-(`Recommends: hostapd, dnsmasq, network-manager, iw`): el hotspot propio y la
-red gestionada los necesitan, pero un portátil puede instalar el paquete sin
+`hostapd`, `dnsmasq-base`, `network-manager` e `iw` quedan en `Recommends`
+(`Recommends: hostapd, dnsmasq-base, network-manager, iw`): el hotspot propio y
+la red gestionada los necesitan, pero un portátil puede instalar el paquete sin
 ellos; `nmap`, `aircrack-ng`, `hashcat`, `pocl-opencl-icd`, `hcxtools`,
 `bettercap` y `hcxdumptool` en `Suggests`. En la
 Pi las instala `scripts/raspberry-pi/setup_dry_devil.sh` (o la tarjeta

@@ -22,9 +22,13 @@ import 'package:dry_devil/modules/wifi_hotspot/entities/hotspot_config.dart';
 /// The operator can join the private field network without a keyboard. Every
 /// action goes through [HotspotCubit]; the widget never talks to a service.
 final class HotspotPanel extends StatefulWidget {
-  const HotspotPanel({super.key, this.cubit});
+  const HotspotPanel({super.key, this.cubit, this.embedded = false});
 
   final HotspotCubit? cubit;
+
+  /// When true the panel is rendered bare (no [DdScrollArea]) so it can be
+  /// embedded inside another scroll area without nesting scrolls.
+  final bool embedded;
 
   @override
   State<HotspotPanel> createState() => _HotspotPanelState();
@@ -57,21 +61,20 @@ class _HotspotPanelState extends State<HotspotPanel> {
     return BlocBuilder<HotspotCubit, HotspotState>(
       bloc: _cubit,
       builder: (context, state) {
+        final view = _HotspotView(
+          state: state,
+          cubit: _cubit,
+          showPassword: _showPassword,
+          onShowPasswordChanged: (value) =>
+              setState(() => _showPassword = value),
+          onRegenerate: _confirmRegenerate,
+          onExpandQr: _showLargeQr,
+          sshUser: _sshUser,
+        );
+        if (widget.embedded) return view;
         return DdScrollArea(
           key: const ValueKey<String>('hotspot-panel'),
-          child: DdPanel(
-            title: 'Red WiFi propia',
-            child: _HotspotView(
-              state: state,
-              cubit: _cubit,
-              showPassword: _showPassword,
-              onShowPasswordChanged: (value) =>
-                  setState(() => _showPassword = value),
-              onRegenerate: _confirmRegenerate,
-              onExpandQr: _showLargeQr,
-              sshUser: _sshUser,
-            ),
-          ),
+          child: DdPanel(title: 'Red WiFi propia', child: view),
         );
       },
     );
@@ -177,7 +180,8 @@ class _HotspotView extends StatelessWidget {
     final status = state.status;
     final config = status?.config ?? const HotspotConfig();
     final waitingFirstStatus = state.isLoading && status == null;
-    final disabled = state.isLoading || state.isBusy || status == null;
+    final busy = state.isLoading || state.isBusy || status == null;
+    final canEnable = !busy && config.hasCredentials;
     final (statusColor, statusLabel) = _status();
 
     return Column(
@@ -189,19 +193,27 @@ class _HotspotView extends StatelessWidget {
         else
           DdStatusIndicator(color: statusColor, label: statusLabel),
         const SizedBox(height: DdSpacing.sm),
+        if (status != null && !config.hasCredentials) ...[
+          const DdAlert(
+            message:
+                'Generá credenciales con «Regenerar credenciales» antes de '
+                'activar la red.',
+          ),
+          const SizedBox(height: DdSpacing.sm),
+        ],
         DdSwitch(
           key: const ValueKey<String>('hotspot-enabled'),
           label: 'Activar red',
           subtitle: 'Levanta el punto de acceso bajo demanda.',
           value: status?.running ?? false,
-          onChanged: disabled ? null : cubit.toggleEnabled,
+          onChanged: canEnable ? cubit.toggleEnabled : null,
         ),
         DdSwitch(
           key: const ValueKey<String>('hotspot-hidden'),
           label: 'Ocultar SSID',
           subtitle: 'La red no se anuncia en el escaneo.',
           value: config.hidden,
-          onChanged: disabled ? null : cubit.toggleHidden,
+          onChanged: busy ? null : cubit.toggleHidden,
         ),
         const SizedBox(height: DdSpacing.sm),
         if (status != null) ...[
@@ -266,7 +278,7 @@ class _HotspotView extends StatelessWidget {
           label: 'Regenerar credenciales',
           icon: Icons.autorenew,
           dense: true,
-          onPressed: disabled ? null : onRegenerate,
+          onPressed: busy ? null : onRegenerate,
         ),
         if (state.error != null) ...[
           const SizedBox(height: DdSpacing.sm),

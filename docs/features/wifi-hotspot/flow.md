@@ -2,7 +2,8 @@
 
 ## Flujo de usuario
 
-1. La operadora elige **Red WiFi propia** en el shell del kiosco.
+1. La operadora abre **Ajustes → Control remoto** y usa la sección
+   **Red WiFi propia**.
 2. `HotspotPanel` llama a `load()` y muestra el estado del AP, el SSID, la
    contraseña enmascarada, el host `10.42.0.1`, el comando SSH y el QR WiFi.
 3. **Activar red**: escribe `/etc/dry-devil/hotspot.env` (0600) y ejecuta
@@ -86,6 +87,10 @@ sequenceDiagram
   F-->>R: chmod 600 OK
   R->>X: systemctl start dry-devil-hotspot.service
   X->>U: start
+  U->>U: libera wlan0 (NM managed no) + 10.42.0.1/24
+  opt dnsmasq.service activo
+    U->>U: stop dnsmasq.service (libera :53)
+  end
   U->>U: hostapd + dnsmasq
   alt arranque OK
     X-->>R: exit 0
@@ -99,6 +104,27 @@ sequenceDiagram
     S-->>C: SetHotspotEnabledFailed
     C-->>P: DdAlert + reintentar
   end
+```
+
+Al parar o si el arranque falla, el script restaura `wlan0` a NetworkManager
+(`managed yes`, borra `10.42.0.1/24`) y vuelve a arrancar `dnsmasq.service` si
+lo había detenido.
+
+## Ciclo de vida del script
+
+```mermaid
+flowchart TD
+  A["start"] --> B["lee hotspot.env (0600)"]
+  B -->|falta o incompleto| E["exit != 0"]
+  B --> C["nmcli device set wlan0 managed no<br/>flush de IPs + 10.42.0.1/24"]
+  C --> D{"¿dnsmasq.service activo?"}
+  D -->|sí| D1["systemctl stop dnsmasq.service"]
+  D -->|no| F
+  D1 --> F["hostapd + dnsmasq (AP arriba)"]
+  F -->|fallo| G["restaura wlan0 y dnsmasq.service"]
+  F -->|stop| H["para hostapd + dnsmasq"]
+  H --> G
+  G --> I["managed yes (NM reconecta)<br/>borra 10.42.0.1/24"]
 ```
 
 Si el `.env` no se puede escribir o `chmod 600` falla, el repositorio **no**
@@ -148,7 +174,8 @@ verdad es `systemctl is-active`.
 | `systemctl is-active` falla (no exit 0/3) | `CouldNotExecute('hotspot_status_failed')` | `DdAlert` + reintentar |
 | `systemctl start/stop` falla o falta root | `CouldNotExecute('hotspot_toggle_failed', details: stderr)` | `DdAlert` + reintentar |
 | Escribir `hotspot.env` o `chmod 600` | `CouldNotExecute('hotspot_config_failed')` | `DdAlert` + reintentar |
-| Faltan `hostapd`/`dnsmasq` o la interfaz no soporta AP | el script sale ≠ 0; el repositorio devuelve `hotspot_toggle_failed` con el stderr | `DdAlert` + reintentar |
+| Faltan `hostapd`/`dnsmasq-base` o la interfaz no soporta AP | el script sale ≠ 0; el repositorio devuelve `hotspot_toggle_failed` con el stderr | `DdAlert` + reintentar |
+| `dnsmasq.service` del sistema ocupa el puerto 53 | el AP no arranca o aparece y desaparece; stderr `failed to create listening socket for 10.42.0.1` | el script lo detiene/restaura; si persiste, instalar `dnsmasq-base` |
 | Regenerar con el AP activo y falla el reinicio | `hotspot_toggle_failed` | credenciales guardadas pero AP detenido; reintentar |
 | Excepción inesperada en el cubit | `UnexpectedError('$error')` | `DdAlert` |
 | SSH inactivo | no es error: `hasSsh=false` | aviso informativo, no bloquea el AP |

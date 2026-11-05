@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/core/widgets/dd_alert.dart';
+import 'package:dry_devil/core/widgets/dd_button.dart';
 import 'package:dry_devil/core/widgets/dd_qr_code.dart';
 import 'package:dry_devil/core/widgets/dd_switch.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
@@ -181,6 +182,55 @@ void main() {
 
     expect(find.text('Sin configurar'), findsNWidgets(2));
     expect(find.byKey(const ValueKey<String>('hotspot-qr')), findsOneWidget);
+  });
+
+  testWidgets('blocks activation until credentials are regenerated', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(480, 320));
+    final service = _FakeHotspotService()
+      ..readOutput = const ReadHotspotStatusSuccess(
+        HotspotStatus(running: false, config: HotspotConfig()),
+      );
+    final cubit = _buildCubit(service);
+
+    await _pumpPanel(tester, cubit);
+
+    expect(_switch(tester, 'hotspot-enabled').onChanged, isNull);
+    expect(_switch(tester, 'hotspot-hidden').onChanged, isNotNull);
+    expect(find.textContaining('Generá credenciales'), findsOneWidget);
+
+    final regenerate = find.byKey(const ValueKey<String>('hotspot-regenerate'));
+    expect(tester.widget<DdButton>(regenerate).onPressed, isNotNull);
+
+    await _ensureVisible(tester, regenerate);
+    await tester.tap(regenerate);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('hotspot-regenerate-confirm')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(service.regenerateCalls, 1);
+    expect(find.textContaining('Generá credenciales'), findsNothing);
+    expect(_switch(tester, 'hotspot-enabled').onChanged, isNotNull);
+  });
+
+  testWidgets('enables activation when credentials already exist', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(480, 320));
+    final cubit = _buildCubit(
+      _FakeHotspotService()
+        ..readOutput = const ReadHotspotStatusSuccess(
+          HotspotStatus(running: false, config: _config, hasSsh: true),
+        ),
+    );
+
+    await _pumpPanel(tester, cubit);
+
+    expect(_switch(tester, 'hotspot-enabled').onChanged, isNotNull);
+    expect(find.textContaining('Generá credenciales'), findsNothing);
   });
 
   testWidgets('shows a stopped hotspot with its credentials and QR', (

@@ -198,6 +198,7 @@ void main() {
     test('reports a running hotspot and SSH', () async {
       final runner = _FakeProcessRunner()
         ..enqueue(_active)
+        ..enqueue(_active)
         ..enqueue(_active);
       final repository = _repository(
         store: _FakeHotspotStore(storedValues: _config.toMap()),
@@ -220,6 +221,7 @@ void main() {
           '--quiet',
           'dry-devil-hotspot.service',
         ],
+        <String>['/usr/local/sbin/dry-devil-hotspot', 'status'],
         <String>['systemctl', 'is-active', '--quiet', 'ssh'],
       ]);
     });
@@ -241,6 +243,95 @@ void main() {
       final status = result.valueOrNull!;
       expect(status.running, isFalse);
       expect(status.hasSsh, isFalse);
+      // An inactive systemd verdict short-circuits the runtime probe.
+      expect(runner.calls, <List<String>>[
+        <String>[
+          'systemctl',
+          'is-active',
+          '--quiet',
+          'dry-devil-hotspot.service',
+        ],
+        <String>['systemctl', 'is-active', '--quiet', 'ssh'],
+      ]);
+    });
+
+    test('keeps the hotspot running when the probe exits 0', () async {
+      final runner = _FakeProcessRunner()
+        ..enqueue(_active)
+        ..enqueue(const CommandResult(exitCode: 0, stdout: '', stderr: ''))
+        ..enqueue(_inactive);
+      final repository = _repository(
+        store: _FakeHotspotStore(storedValues: _config.toMap()),
+        runner: runner,
+        runtimeFile: _FakeRuntimeFile(),
+      );
+
+      final result = await repository.readStatus(
+        const ReadHotspotStatusQuery(),
+      );
+
+      expect(result.valueOrNull!.running, isTrue);
+      expect(result.valueOrNull!.hasSsh, isFalse);
+    });
+
+    test('reports the hotspot stopped when the probe exits 1', () async {
+      final runner = _FakeProcessRunner()
+        ..enqueue(_active)
+        ..enqueue(const CommandResult(exitCode: 1, stdout: '', stderr: ''))
+        ..enqueue(_inactive);
+      final repository = _repository(
+        store: _FakeHotspotStore(storedValues: _config.toMap()),
+        runner: runner,
+        runtimeFile: _FakeRuntimeFile(),
+      );
+
+      final result = await repository.readStatus(
+        const ReadHotspotStatusQuery(),
+      );
+
+      expect(result.isSuccess, isTrue);
+      expect(result.valueOrNull!.running, isFalse);
+    });
+
+    test('keeps the systemd verdict when the probe exits 2', () async {
+      final runner = _FakeProcessRunner()
+        ..enqueue(_active)
+        ..enqueue(const CommandResult(exitCode: 2, stdout: '', stderr: ''))
+        ..enqueue(_inactive);
+      final repository = _repository(
+        store: _FakeHotspotStore(storedValues: _config.toMap()),
+        runner: runner,
+        runtimeFile: _FakeRuntimeFile(),
+      );
+
+      final result = await repository.readStatus(
+        const ReadHotspotStatusQuery(),
+      );
+
+      expect(result.valueOrNull!.running, isTrue);
+    });
+
+    test('keeps the systemd verdict when the probe is missing', () async {
+      final runner = _FakeProcessRunner()
+        ..enqueue(_active)
+        ..enqueueError(
+          const ProcessException('/usr/local/sbin/dry-devil-hotspot', <String>[
+            'status',
+          ]),
+        )
+        ..enqueue(_inactive);
+      final repository = _repository(
+        store: _FakeHotspotStore(storedValues: _config.toMap()),
+        runner: runner,
+        runtimeFile: _FakeRuntimeFile(),
+      );
+
+      final result = await repository.readStatus(
+        const ReadHotspotStatusQuery(),
+      );
+
+      expect(result.isSuccess, isTrue);
+      expect(result.valueOrNull!.running, isTrue);
     });
 
     test('fails with stderr details when the hotspot check fails', () async {
@@ -304,6 +395,7 @@ void main() {
     test('treats an SSH failure as no SSH instead of failing', () async {
       final runner = _FakeProcessRunner()
         ..enqueue(_active)
+        ..enqueue(_active)
         ..enqueueError(StateError('ssh unavailable'));
       final repository = _repository(
         store: _FakeHotspotStore(storedValues: _config.toMap()),
@@ -337,9 +429,10 @@ void main() {
   });
 
   group('HotspotRepository.setEnabled', () {
-    test('writes the env file with 0600 and starts the unit', () async {
+    test('writes the env file with 0600 and restarts the unit', () async {
       final store = _FakeHotspotStore(storedValues: _config.toMap());
       final runner = _FakeProcessRunner()
+        ..enqueue(_active)
         ..enqueue(_active)
         ..enqueue(_active)
         ..enqueue(_inactive);
@@ -359,7 +452,7 @@ void main() {
       expect(result.valueOrNull!.config.enabled, isTrue);
       expect(runner.calls.first, <String>[
         'systemctl',
-        'start',
+        'restart',
         HotspotStatus.unitName,
       ]);
       expect(store.lastWritten, _config.copyWith(enabled: true).toMap());

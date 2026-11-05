@@ -58,7 +58,14 @@ para una feature— debe partir de estas premisas:
 
 ## Objetivos no funcionales (REGLAS DURAS)
 
-- **Kiosk fullscreen**: la app ocupa toda la pantalla (GTK desktop).
+- **Agnóstico al hardware**: la app debe funcionar en **cualquier Linux de
+  escritorio** (GTK), incluido el portátil de desarrollo. La Raspberry Pi Zero
+  2 W con LCD 3.5" 480x320 es el objetivo **principal de campo**, no un
+  requisito de compilación ni de runtime. No hardcodees usuario, rutas,
+  interfaz de red, resolución ni hardware: detectá o hacé configurable. Toda
+  feature debe poder probarse en el portátil sin la Pi.
+- **Kiosk fullscreen**: en el perfil Pi la app ocupa toda la pantalla (GTK
+  desktop); en un escritorio normal corre como ventana.
 - **Touch-first, botones grandes**: tamaño mínimo táctil 48 lpx (`AppConstants.minTouchTarget`).
 - **Scroll con controles**: se permite scroll táctil y con rueda cuando el
   contenido no cabe, pero **todo** scroll debe envolverse en `DdScrollArea`
@@ -71,15 +78,22 @@ para una feature— debe partir de estas premisas:
   panel `Opciones avanzadas` plegado al final del paso. Los botones de
   repetición del selector IP y de los steppers usan 36–40 px para caber en la
   LCD; es una excepción intencional al mínimo táctil general.
-- **Muy eficiente en memoria**: el target es una Pi Zero 2 W (512 MB RAM).
+- **Muy eficiente en memoria**: el objetivo de referencia es una Pi Zero 2 W
+  (512 MB RAM), aunque la app corra en cualquier Linux.
   - Evita rebuilds innecesarios; usa `BlocBuilder` con `buildWhen` cuando aporte.
   - Libera recursos (`dispose` de controllers/cubits) siempre que corresponda.
   - No acumules listeners; usa streams/`StreamSubscription` y cancélalos.
-- **100 % de cobertura** en unit + widget + e2e. El CI falla por debajo de 100 %.
+- **Tests bajo demanda**: primero la feature debe **funcionar**. No escribas
+  tests salvo que el operador los pida explícitamente o sean imprescindibles
+  para validar el cambio en ese momento. La cobertura 100 % es una meta
+  opcional, no un gate por defecto.
 - **Errores normalizados**: nunca uses excepciones para control de flujo; usa
   `AppError` (tipado) y `Result<T>` / `XxxOutput`.
 
 ## Modo campo y kiosco (REGLAS DURAS)
+
+Aplican al **perfil de campo** (LCD 3.5" + Pi como referencia). En un Linux de
+escritorio la app corre como ventana normal y no instala estos servicios.
 
 - **Sin autoconectar**: la app Android no conecta sola al abrir; la operadora
   elige el equipo. Se puede recordar el último equipo solo para mostrarlo.
@@ -107,15 +121,14 @@ para una feature— debe partir de estas premisas:
 
 - **Una feature = una sesión nueva.** No reutilices una sesión para otra
   feature ni para tareas no relacionadas.
-- **Pipeline obligatorio**: `explore` → `planner` → un `implementer` por paso →
-  `verifier` → `test-fixer` si falla. El hilo principal solo recibe resúmenes;
-  no vuelca código, logs ni archivos completos.
+- **Pipeline**: `explore` → `planner` → un `implementer` por paso. `verifier` y
+  `test-fixer` solo se usan si el operador pide tests o el gate. El hilo
+  principal consume resúmenes; no vuelca código, logs ni archivos completos.
 - **El orquestador no implementa.** Si el hilo principal necesita un dato, lo
   pide a `explore`; no lee archivos completos.
-- **Tests al final**: durante la implementación no se corre la suite. El gate
-  final es `./scripts/check_full.sh` (analyze + suite + cobertura 100 %). Si
-  falla, `test-fixer` lee el test y el código, hace el cambio mínimo y corre
-  solo ese test.
+- **Tests al final y opcionales**: no se corre la suite durante la
+  implementación. `./scripts/check_full.sh` se ejecuta solo si el operador lo
+  pide; no es requisito para dar una feature por terminada.
 - **Compactación**: si el contexto supera ~150k, ejecutá
   `./scripts/oc_compact.sh <session-id> 150000` (el ID está en el system
   prompt). Si no hay `opencode-cli`, pedile al usuario que compacte desde la
@@ -130,12 +143,13 @@ para una feature— debe partir de estas premisas:
 
 | Target | Render | Notas |
 |---|---|---|
-| Raspberry Pi Zero 2 W | GTK desktop (fullscreen) | requiere SO 64-bit (Raspberry Pi OS 64-bit) para arm64 |
+| Cualquier Linux de escritorio (x86_64/arm64) | GTK desktop (ventana) | objetivo de desarrollo y pruebas |
+| Raspberry Pi Zero 2 W | GTK desktop (fullscreen) | objetivo principal de campo; requiere SO 64-bit |
 | Raspberry Pi 5 | GTK desktop (fullscreen) | |
-| x86_64 (Linux) | GTK desktop | desarrollo y CI |
 
-- Pantalla principal: LCD SPI 3.5" (MPI3501), **480x320 landscape**.
-  Entrada: **solo touch**.
+- Pantalla de referencia de campo: LCD SPI 3.5" (MPI3501), **480x320
+  landscape**. La UI debe adaptarse a cualquier resolución de escritorio.
+  Entrada: **touch-first**; en desktop también teclado y ratón.
 - Build multi-arch (`arm64`, `amd64`) con Docker Buildx. Siempre se publica un
   **`.deb`**.
 
@@ -242,20 +256,20 @@ Antes de implementar, lee el skill correspondiente (`.opencode/skills/`). Si
 hay una decisión ambigua (contrato de datos, alcance, permisos), **consulta al
 usuario** en lugar de decidir en silencio.
 
-## Tests (REGLAS DURAS)
+## Tests (bajo demanda)
 
-- Unit tests (`test/`) por capa; widget tests para widgets y componentes; e2e
-  (`integration_test/`) para el arranque y flujos completos.
-- **Cobertura 100 %** con gate duro. Chequeo rápido durante el desarrollo:
-  `./scripts/check_fast.sh [ruta...]`. Gate final:
-  `./scripts/check_full.sh` (analyze + suite + cobertura). No corras la suite
-  completa después de cada edición.
-- Si un test falla: lee el test y el código, entiende la aserción y hace el
-  cambio mínimo. No borres ni relajes tests para "hacer pasar".
+- **Por defecto no se agregan tests.** Primero se implementa y se verifica que
+  la feature funcione en el portátil o en el equipo real; los tests se agregan
+  solo si el operador los pide.
+- Cuando se pidan: unit (`test/`) por capa, widget para UI y e2e
+  (`integration_test/`) para flujos completos. Fakes a mano o `Injector()`
+  limpio, sin red ni procesos reales (salvo e2e).
+- Si un test **existente** falla por un cambio intencional, actualizalo con el
+  cambio mínimo; no borres ni relajes aserciones para "hacer pasar".
 - `flutter analyze` debe salir limpio (0 issues). `analysis_options.yaml` usa
   `flutter_lints` + ajustes documentados.
-- Los tests usan fakes (clases a mano) o `IoCManager` con `Injector()` limpio.
-  No dependen de red ni de procesos reales (salvo e2e / casos explícitos).
+- `./scripts/check_full.sh` queda como gate opcional, solo cuando el operador
+  lo pida.
 
 ## Build y entrega
 

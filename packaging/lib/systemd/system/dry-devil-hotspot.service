@@ -1,14 +1,14 @@
 [Unit]
 Description=Dry Devil own WiFi hotspot (hostapd + dnsmasq, on demand)
 Documentation=file:/opt/dry_devil/docs/features/field-ready/overview.md
-After=network.target
+After=network.target NetworkManager.service
 
 [Service]
-Type=forking
+Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/local/sbin/dry-devil-hotspot start
 ExecStop=/usr/local/sbin/dry-devil-hotspot stop
-TimeoutStartSec=30
+TimeoutStartSec=45
 TimeoutStopSec=30
 
 [Install]

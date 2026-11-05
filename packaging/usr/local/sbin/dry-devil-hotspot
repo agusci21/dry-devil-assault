@@ -16,6 +16,10 @@ DNSMASQ_CONF="$RUN_DIR/dnsmasq.conf"
 HOSTAPD_PID="$RUN_DIR/hostapd.pid"
 DNSMASQ_PID="$RUN_DIR/dnsmasq.pid"
 
+# Flags que recuerdan qué hay que restaurar al parar el AP.
+NM_FLAG="$RUN_DIR/nm-unmanaged"
+SYSTEM_DNSMASQ_FLAG="$RUN_DIR/system-dnsmasq-stopped"
+
 usage() {
   echo "uso: $0 {start|stop|status}" >&2
   exit 2
@@ -59,6 +63,73 @@ load_environment() {
   PREFIX="${PREFIX:-24}"
 }
 
+# Libera el adaptador para poder levantar el AP: quita rfkill, saca la
+# interfaz de NetworkManager (si la gestiona) y le asigna la IP del AP.
+release_interface() {
+  if command -v rfkill >/dev/null 2>&1; then
+    rfkill unblock wifi 2>/dev/null || true
+    rfkill unblock wlan 2>/dev/null || true
+  fi
+
+  # NetworkManager reconectaría solo y rompería el AP; se libera a mano y se
+  # recuerda con un flag para devolverlo al parar.
+  if command -v nmcli >/dev/null 2>&1; then
+    managed="$(nmcli -t -f GENERAL.MANAGED device show "$IFACE" 2>/dev/null | cut -d: -f2 || true)"
+    if [ "$managed" != "no" ]; then
+      if nmcli device set "$IFACE" managed no >/dev/null 2>&1; then
+        : >"$NM_FLAG"
+      fi
+    fi
+  fi
+
+  ip link set dev "$IFACE" down 2>/dev/null || true
+  ip addr flush dev "$IFACE" 2>/dev/null || true
+  if ! ip addr add "$IP/$PREFIX" dev "$IFACE"; then
+    echo "hotspot: no se pudo asignar $IP/$PREFIX a $IFACE." >&2
+    return 1
+  fi
+  ip link set dev "$IFACE" up
+}
+
+# Deshace lo hecho por release_interface; NetworkManager reconecta solo.
+restore_interface() {
+  if command -v ip >/dev/null 2>&1; then
+    ip addr del "$IP/$PREFIX" dev "$IFACE" 2>/dev/null || true
+  fi
+
+  if [ -f "$NM_FLAG" ]; then
+    if command -v nmcli >/dev/null 2>&1; then
+      nmcli device set "$IFACE" managed yes >/dev/null 2>&1 || true
+    fi
+    rm -f "$NM_FLAG"
+  fi
+}
+
+# Arranca el dnsmasq del hotspot. Si existe el dnsmasq del sistema escuchando
+# en 0.0.0.0:53, se detiene y se recuerda para restaurarlo en stop.
+start_hotspot_dnsmasq() {
+  if command -v systemctl >/dev/null 2>&1 \
+    && systemctl is-active --quiet dnsmasq.service 2>/dev/null; then
+    echo "hotspot: se detiene dnsmasq.service del sistema para liberar el puerto 53." >&2
+    if ! systemctl stop dnsmasq.service >/dev/null 2>&1; then
+      echo "hotspot: no se pudo detener dnsmasq.service." >&2
+      return 1
+    fi
+    : >"$SYSTEM_DNSMASQ_FLAG"
+  fi
+
+  dnsmasq --conf-file="$DNSMASQ_CONF" --pid-file="$DNSMASQ_PID"
+}
+
+stop_hotspot_dnsmasq() {
+  if [ -f "$SYSTEM_DNSMASQ_FLAG" ]; then
+    if command -v systemctl >/dev/null 2>&1; then
+      systemctl start dnsmasq.service >/dev/null 2>&1 || true
+    fi
+    rm -f "$SYSTEM_DNSMASQ_FLAG"
+  fi
+}
+
 start_hotspot() {
   if is_running; then
     echo "hotspot: ya está activo"
@@ -93,6 +164,17 @@ start_hotspot() {
   install -d -m 0700 "$RUN_DIR"
   umask 077
 
+  # Limpia restos de un arranque anterior a medias.
+  stop_pid_file "$HOSTAPD_PID"
+  stop_pid_file "$DNSMASQ_PID"
+
+  if ! release_interface; then
+    echo "hotspot: no se pudo preparar $IFACE para el AP." >&2
+    restore_interface
+    stop_hotspot_dnsmasq
+    exit 1
+  fi
+
   {
     echo "interface=$IFACE"
     echo "driver=nl80211"
@@ -118,22 +200,21 @@ start_hotspot() {
     echo "dhcp-option=6,$IP"
   } >"$DNSMASQ_CONF"
 
-  if ! ip addr show dev "$IFACE" 2>/dev/null | grep -q "inet $IP/$PREFIX"; then
-    if ! ip addr add "$IP/$PREFIX" dev "$IFACE"; then
-      echo "hotspot: no se pudo asignar $IP/$PREFIX a $IFACE." >&2
-      exit 1
-    fi
-  fi
-  ip link set dev "$IFACE" up
-
   if ! hostapd -B -P "$HOSTAPD_PID" "$HOSTAPD_CONF"; then
     echo "hotspot: hostapd no arrancó; revisa 'hostapd -dd $HOSTAPD_CONF'." >&2
+    stop_pid_file "$HOSTAPD_PID"
+    stop_pid_file "$DNSMASQ_PID"
+    restore_interface
+    stop_hotspot_dnsmasq
     exit 1
   fi
 
-  if ! dnsmasq --conf-file="$DNSMASQ_CONF" --pid-file="$DNSMASQ_PID"; then
+  if ! start_hotspot_dnsmasq; then
     echo "hotspot: dnsmasq no arrancó; se detiene hostapd." >&2
     stop_pid_file "$HOSTAPD_PID"
+    stop_pid_file "$DNSMASQ_PID"
+    restore_interface
+    stop_hotspot_dnsmasq
     exit 1
   fi
 
@@ -141,6 +222,8 @@ start_hotspot() {
     echo "hotspot: los procesos no quedaron activos; revisa el log." >&2
     stop_pid_file "$HOSTAPD_PID"
     stop_pid_file "$DNSMASQ_PID"
+    restore_interface
+    stop_hotspot_dnsmasq
     exit 1
   fi
 
@@ -157,9 +240,8 @@ stop_hotspot() {
   stop_pid_file "$HOSTAPD_PID"
   stop_pid_file "$DNSMASQ_PID"
 
-  if command -v ip >/dev/null 2>&1; then
-    ip addr del "$IP/$PREFIX" dev "$IFACE" 2>/dev/null || true
-  fi
+  restore_interface
+  stop_hotspot_dnsmasq
 
   echo "hotspot: detenido"
 }

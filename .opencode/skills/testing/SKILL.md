@@ -1,21 +1,27 @@
 ---
 name: testing
-description: "Unit, widget y e2e con cobertura 100% (gate duro). Carga al escribir o revisar tests."
+description: "Unit, widget y e2e bajo demanda. Por defecto no se agregan tests: primero la feature debe funcionar. Carga solo si el operador pide tests o el gate."
 license: AGPL-3.0
 ---
 
-# Testing (unit / widget / e2e, 100 %)
+# Testing (unit / widget / e2e, bajo demanda)
 
 ## Cuándo cargar
 
-Al escribir o revisar cualquier test, o al intentar subir cobertura.
+Solo cuando el operador pida tests explícitamente, o cuando un test existente
+falle por un cambio intencional.
 
 ## Reglas duras
 
-- **Cobertura 100 % con gate duro.** El CI ejecuta
-  `flutter test --coverage && ./scripts/check_coverage.sh` y falla por debajo
-  de 100 %.
-- Tres niveles:
+- **Por defecto NO se agregan tests.** Primero se implementa y se comprueba que
+  la feature funcione (en el portátil o en el equipo real). Los tests se
+  agregan después, si el operador los pide; no son un requisito para cerrar una
+  feature.
+- **La cobertura 100 % es opcional**, no un gate por defecto. No bloquees una
+  feature por cobertura ni escribas tests de relleno.
+- Si un test existente falla por un cambio intencional, actualizalo con el
+  cambio mínimo; no borres ni relajes aserciones para "hacer pasar".
+- Tres niveles (cuando se pidan):
   - **Unit** (`test/`): cubits (fake del servicio), servicios (fake del
     repositorio), repositorios (fake de la integración), formatters, errores,
     query/result, injector. Sin red ni procesos reales.

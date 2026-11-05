@@ -24,6 +24,12 @@ flowchart LR
 
 ## Reglas duras
 
+- **Agnóstico al hardware**: la app debe funcionar en cualquier Linux de
+  escritorio. La Pi Zero 2 W + LCD 3.5" es el objetivo de campo, no un
+  requisito. No hardcodees usuario, rutas, interfaz de red, resolución ni
+  hardware; detectá o hacé configurable. Toda feature debe poder probarse en el
+  portátil.
+
 - Un módulo vive en `lib/modules/<feature>/` y agrupa `components/`, `services/`,
   `repositories/` y `entities/`. No pongas lógica de un feature en `core/` salvo
   que sea genuinamente compartida.

@@ -12,6 +12,11 @@ Al crear o modificar cualquier widget, componente, pantalla o estilo.
 
 ## Reglas duras
 
+- **Agnóstico al hardware y a la resolución**: la UI debe funcionar en cualquier
+  Linux de escritorio (ventana, teclado y ratón) y en el LCD 3.5" 480x320
+  (fullscreen, touch). Diseñá con 480x320 como mínimo, pero no hardcodees
+  tamaños absolutos de pantalla ni asumas touch: usá `DdLayout.isCompact`,
+  `MediaQuery` y `DdScrollArea`. Toda pantalla debe ser navegable con teclado.
 - **Usa SIEMPRE los widgets `Dd*`** de `lib/core/widgets/`:
   `DdText`, `DdButton`, `DdIconButton`, `DdPanel`, `DdInfoRow`,
   `DdStatusIndicator`, `DdDivider`, `DdProgress`, `DdAlert`, `DdDpad`,

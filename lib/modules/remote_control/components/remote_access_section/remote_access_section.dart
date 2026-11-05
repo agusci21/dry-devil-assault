@@ -74,7 +74,7 @@ class _RemoteAccessView extends StatelessWidget {
 
     return DdExpansionPanel(
       title: 'API por WiFi',
-      subtitle: 'Control remoto HTTP/HTTPS',
+      subtitle: 'Exponer o no la API en la red local',
       icon: Icons.wifi_tethering,
       titleColor: statusColor,
       child: Column(
@@ -98,7 +98,8 @@ class _RemoteAccessView extends StatelessWidget {
             ),
           ),
           const DdText(
-            'QR de emparejamiento',
+            'Escanéalo con la app del celular para configurar host, puerto y '
+            'token.',
             variant: DdTextVariant.caption,
             color: AppColors.textSecondary,
             textAlign: TextAlign.center,

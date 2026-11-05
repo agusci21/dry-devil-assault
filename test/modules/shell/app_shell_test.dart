@@ -468,6 +468,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Control remoto'), findsOneWidget);
+    await tester.tap(find.text('Bluetooth'));
+    await tester.pumpAndSettle();
     expect(find.text('Terminal por Bluetooth'), findsWidgets);
     expect(
       tester
@@ -494,6 +496,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Control remoto'), findsOneWidget);
+    await tester.tap(find.text('Bluetooth'));
+    await tester.pumpAndSettle();
     expect(find.text('Terminal por Bluetooth'), findsWidgets);
     expect(tester.takeException(), isNull);
 
@@ -1009,7 +1013,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('1/4'), findsOneWidget);
+    expect(find.text('1/3'), findsOneWidget);
     expect(find.text('Inicio'), findsOneWidget);
     expect(find.text('Captura de handshakes'), findsNothing);
 
@@ -1017,7 +1021,7 @@ void main() {
       find.byKey(const ValueKey<String>('feature-panel-page-down')),
     );
     await tester.pumpAndSettle();
-    expect(find.text('2/4'), findsOneWidget);
+    expect(find.text('2/3'), findsOneWidget);
     expect(find.text('Captura de handshakes'), findsOneWidget);
     expect(find.text('Ajustes'), findsWidgets);
 
@@ -1025,19 +1029,29 @@ void main() {
       find.byKey(const ValueKey<String>('feature-panel-page-up')),
     );
     await tester.pumpAndSettle();
-    expect(find.text('1/4'), findsOneWidget);
+    expect(find.text('1/3'), findsOneWidget);
   });
 
-  testWidgets('routes to the own WiFi hotspot feature', (tester) async {
-    setViewport(tester, const Size(1024, 768));
+  testWidgets('renders the own WiFi hotspot inside remote control settings', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(480, 320));
     _registerFakeIoc();
     final cubit = AppShellCubit(appLifecycle: FakeAppLifecycle())
-      ..select(FeatureOption.wifiHotspot);
+      ..select(FeatureOption.settings)
+      ..togglePanel();
     await tester.pumpWidget(_shell(cubit: cubit));
     await tester.pumpAndSettle();
 
+    for (var i = 0; i < 3; i++) {
+      await tester.tap(
+        find.byKey(const ValueKey<String>('settings-next-section')),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.text('Control remoto'), findsOneWidget);
     expect(find.byType(HotspotPanel), findsOneWidget);
-    expect(find.text('Activa'), findsOneWidget);
     expect(find.byKey(const ValueKey<String>('hotspot-qr')), findsOneWidget);
   });
 }

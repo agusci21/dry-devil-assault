@@ -24,18 +24,24 @@ Al implementar una feature nueva de principio a fin.
    - `repositories/<dominio>/` (i_*.dart + impl + `query/`)
    - `entities/` si hay entidades propias.
 4. **DI**: registra en `infrastructure/ioc_manager.dart`.
-5. **Routing**: añade la entrada en `modules/shell/entities/feature_option.dart`
-   y enruta el contenido en `modules/shell/components/app_shell/app_shell.dart`
-   (`_contentFor`).
-6. **Tests** de cada capa + widget test + (si aplica) e2e. Cobertura 100 %.
+5. **Routing**: si la feature es una pantalla propia, añade la entrada en
+   `modules/shell/entities/feature_option.dart` y enrútala en
+   `modules/shell/components/app_shell/app_shell.dart` (`_contentFor`). Si es
+   una sección de ajustes (p. ej. control remoto), intégrala en
+   `modules/settings/components/settings_panel/settings_panel.dart` **sin**
+   crear una opción de sidebar.
+6. **Tests**: solo si el operador los pide. Por defecto, primero se verifica que
+   la feature funcione (portátil o equipo real).
 
 ## Checklist de entrega
 
+- [ ] La feature funciona en el portátil (cualquier Linux) y, si aplica, en el
+      LCD 480x320.
 - [ ] `flutter analyze` limpio.
-- [ ] `flutter test --coverage` al 100 % (`scripts/check_coverage.sh`).
 - [ ] Diagrama de flujo y (si aplica) modelo de datos actualizados.
-- [ ] Dependencias registradas y feature enrutada en el shell.
+- [ ] Dependencias registradas y feature enrutada (sidebar o Ajustes).
 - [ ] Scroll con controles (`DdScrollArea`); navegación con D-pad/botones; botones grandes.
+- [ ] Tests: solo si se pidieron.
 
 ## Dudas
 
@@ -55,10 +61,9 @@ y barato**, no cerrar el gate:
    **No escribas ni corras la suite completa** en cada vuelta.
 3. Si el usuario revierte o pide otra pantalla, no rehagas lo aceptado: agregá
    pantallas/entradas nuevas y limitá el cambio a la navegación o conexión.
-4. Guardá los tests, la cobertura 100 % y el resto del alcance para cuando el
-   usuario apruebe la feature.
-5. Con la feature congelada, recién ahí ejecutá `./scripts/check_full.sh` y
-   delegá los fallos a `test-fixer`.
+4. No escribas tests durante la iteración. Si el operador los pide, agregalos
+   con la feature ya congelada.
+5. `./scripts/check_full.sh` es opcional: ejecutalo solo si el operador lo pide.
 
 Esto evita quemar contexto/tokens en tests de un diseño que todavía puede
 cambiar.

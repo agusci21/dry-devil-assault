@@ -38,6 +38,18 @@ import 'package:dry_devil/modules/settings/services/settings/input_output/load_s
 import 'package:dry_devil/modules/settings/services/settings/input_output/load_settings/load_settings_output.dart';
 import 'package:dry_devil/modules/settings/services/settings/input_output/save_settings/save_settings_input.dart';
 import 'package:dry_devil/modules/settings/services/settings/input_output/save_settings/save_settings_output.dart';
+import 'package:dry_devil/modules/wifi_hotspot/components/hotspot_panel/hotspot_panel.dart';
+import 'package:dry_devil/modules/wifi_hotspot/entities/hotspot_config.dart';
+import 'package:dry_devil/modules/wifi_hotspot/entities/hotspot_status.dart';
+import 'package:dry_devil/modules/wifi_hotspot/services/hotspot/i_hotspot_service.dart';
+import 'package:dry_devil/modules/wifi_hotspot/services/hotspot/input_output/read_status/read_hotspot_status_input.dart';
+import 'package:dry_devil/modules/wifi_hotspot/services/hotspot/input_output/read_status/read_hotspot_status_output.dart';
+import 'package:dry_devil/modules/wifi_hotspot/services/hotspot/input_output/regenerate_credentials/regenerate_credentials_input.dart';
+import 'package:dry_devil/modules/wifi_hotspot/services/hotspot/input_output/regenerate_credentials/regenerate_credentials_output.dart';
+import 'package:dry_devil/modules/wifi_hotspot/services/hotspot/input_output/set_enabled/set_hotspot_enabled_input.dart';
+import 'package:dry_devil/modules/wifi_hotspot/services/hotspot/input_output/set_enabled/set_hotspot_enabled_output.dart';
+import 'package:dry_devil/modules/wifi_hotspot/services/hotspot/input_output/set_hidden/set_hotspot_hidden_input.dart';
+import 'package:dry_devil/modules/wifi_hotspot/services/hotspot/input_output/set_hidden/set_hotspot_hidden_output.dart';
 
 import '../../field_control/field_control_test_helpers.dart';
 import '../../../test_helpers.dart';
@@ -122,6 +134,36 @@ const DirectoryEntry _nginxEntry = DirectoryEntry(
   name: 'nginx',
   path: '/var/log/app/nginx',
 );
+
+const HotspotConfig _hotspotConfig = HotspotConfig(
+  ssid: 'dry-devil',
+  password: 'password123',
+);
+const HotspotStatus _hotspotStatus = HotspotStatus(
+  running: false,
+  config: _hotspotConfig,
+);
+
+final class _FakeHotspotService implements IHotspotService {
+  @override
+  Future<ReadHotspotStatusOutput> readStatus(
+    ReadHotspotStatusInput input,
+  ) async => const ReadHotspotStatusSuccess(_hotspotStatus);
+
+  @override
+  Future<SetHotspotEnabledOutput> setEnabled(
+    SetHotspotEnabledInput input,
+  ) async => const SetHotspotEnabledSuccess(_hotspotStatus);
+
+  @override
+  Future<SetHotspotHiddenOutput> setHidden(SetHotspotHiddenInput input) async =>
+      const SetHotspotHiddenSuccess(_hotspotConfig);
+
+  @override
+  Future<RegenerateCredentialsOutput> regenerateCredentials(
+    RegenerateCredentialsInput input,
+  ) async => const RegenerateCredentialsSuccess(_hotspotConfig);
+}
 
 SettingsCubit _buildCubit(
   _FakeSettingsService service, {
@@ -269,15 +311,19 @@ void main() {
     );
     injector.registerSingleton<IRemoteAccessRuntime>(_FakeRemoteRuntime());
     injector.registerSingleton<IFieldControlService>(FakeFieldControlService());
+    injector.registerSingleton<IHotspotService>(_FakeHotspotService());
     final cubit = _buildCubit(_FakeSettingsService());
 
     await _pump(tester, cubit);
     cubit.selectSection(SettingsSection.remoteControl);
     await tester.pumpAndSettle();
 
+    await _expand(tester, 'Bluetooth');
+
     expect(find.byType(FieldControlSection), findsOneWidget);
     expect(find.byType(RemoteControlSection), findsOneWidget);
     expect(find.byType(RemoteAccessSection), findsOneWidget);
+    expect(find.byType(HotspotPanel), findsOneWidget);
     expect(find.text('Funciones de campo'), findsOneWidget);
     expect(find.text('Terminal por Bluetooth'), findsNWidgets(2));
     expect(find.text('API por WiFi'), findsOneWidget);
