@@ -43,6 +43,9 @@ import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/
 import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/input_output/status/remote_api_status_input.dart';
 import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/input_output/status/remote_api_status_output.dart';
 import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/remote_access_runtime.dart';
+import 'package:dry_devil/modules/remote_ui/screens/nmap_ui_screen.dart';
+import 'package:dry_devil/modules/remote_ui/services/remote_ui_service.dart';
+import 'package:dry_devil/modules/remote_ui/services/ui_screen_registry.dart';
 
 Future<void> main(List<String> arguments) async {
   final options = _Options.parse(arguments);
@@ -69,18 +72,26 @@ Future<void> main(List<String> arguments) async {
     SystemPingOperation(processRunner),
   ]);
 
+  final remoteUi = RemoteUiService(
+    registry: UiScreenRegistry.remoteUi(
+      nmap: NmapUiScreen(builder: NmapCommandBuilder(), runService: runService),
+    ),
+  );
+
   final uiBus = OperationUiBus();
   final server = ControlServer(
     codec: const NdjsonCodec(),
     registry: registry,
     uiBus: uiBus,
     input: StartControlServerInput(port: options.port),
+    remoteUi: remoteUi,
   );
   final httpServer = ControlHttpServer(
     codec: const NdjsonCodec(),
     registry: registry,
     uiBus: uiBus,
     tlsProvider: TlsCertificateProvider(processRunner: processRunner),
+    remoteUi: remoteUi,
   );
 
   final started = await server.start();

@@ -13,6 +13,7 @@ import 'package:dry_devil/modules/control_api/services/control_session/control_s
 import 'package:dry_devil/modules/control_api/services/control_session/i_control_line_channel.dart';
 import 'package:dry_devil/modules/control_api/services/operations/i_operation_registry.dart';
 import 'package:dry_devil/modules/control_api/services/operations/i_operation_ui_bus.dart';
+import 'package:dry_devil/modules/remote_ui/services/i_remote_ui_service.dart';
 
 /// HTTP + WebSocket adapter for the v1 NDJSON control protocol.
 ///
@@ -25,10 +26,12 @@ final class ControlHttpServer implements IControlHttpServer {
     required IOperationRegistry registry,
     required IOperationUiBus uiBus,
     required ITlsCertificateProvider tlsProvider,
+    IRemoteUiService? remoteUi,
   }) : _codec = codec,
        _registry = registry,
        _uiBus = uiBus,
-       _tlsProvider = tlsProvider;
+       _tlsProvider = tlsProvider,
+       _remoteUi = remoteUi;
 
   static const _healthPath = '/v1/health';
   static const _controlPath = '/v1/control';
@@ -44,6 +47,7 @@ final class ControlHttpServer implements IControlHttpServer {
   final IOperationRegistry _registry;
   final IOperationUiBus _uiBus;
   final ITlsCertificateProvider _tlsProvider;
+  final IRemoteUiService? _remoteUi;
 
   HttpServer? _server;
   int? _port;
@@ -52,6 +56,7 @@ final class ControlHttpServer implements IControlHttpServer {
   bool _requireAuth = false;
   String _token = '';
   _ActiveClient? _active;
+  int _sessionCounter = 0;
 
   @override
   bool get isRunning => _server != null;
@@ -175,6 +180,8 @@ final class ControlHttpServer implements IControlHttpServer {
       registry: _registry,
       uiBus: _uiBus,
       channel: _HttpResponseLineChannel(request.response),
+      sessionId: 'http-${++_sessionCounter}',
+      remoteUi: _remoteUi,
     );
     client.session = session;
 
@@ -219,6 +226,8 @@ final class ControlHttpServer implements IControlHttpServer {
         registry: _registry,
         uiBus: _uiBus,
         channel: _WebSocketLineChannel(socket),
+        sessionId: 'http-${++_sessionCounter}',
+        remoteUi: _remoteUi,
       );
       client.session = session;
 

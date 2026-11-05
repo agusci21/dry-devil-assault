@@ -1,0 +1,59 @@
+{
+  "id": "nmap",
+  "title": "Nmap",
+  "revision": 80,
+  "root": {
+    "type": "screen",
+    "children": [
+      {
+        "type": "header",
+        "props": {
+          "title": "Nmap",
+          "subtitle": "Completado",
+          "step": 5,
+          "steps": 5
+        }
+      },
+      {
+        "type": "section",
+        "props": {"title": "Resultado"},
+        "children": [
+          {
+            "type": "info",
+            "props": {"label": "Hosts", "value": "4"}
+          },
+          {
+            "type": "info",
+            "props": {"label": "Puertos abiertos", "value": "7"}
+          },
+          {
+            "type": "info",
+            "props": {"label": "Código de salida", "value": "0"}
+          }
+        ]
+      },
+      {
+        "id": "scan-console",
+        "type": "console",
+        "props": {
+          "lines": [
+            "Starting Nmap 7.94 ( https://nmap.org )",
+            "Nmap done: 256 IP addresses (4 hosts up) scanned in 12.34 seconds"
+          ],
+          "max": 2000
+        }
+      },
+      {
+        "type": "actions",
+        "children": [
+          {
+            "id": "scan.new",
+            "type": "button",
+            "props": {"label": "Nuevo escaneo", "style": "primary"},
+            "action": {"type": "event", "event": "press"}
+          }
+        ]
+      }
+    ]
+  }
+}

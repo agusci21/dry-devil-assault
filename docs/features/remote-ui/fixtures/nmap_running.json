@@ -1,0 +1,49 @@
+{
+  "id": "nmap",
+  "title": "Nmap",
+  "revision": 20,
+  "root": {
+    "type": "screen",
+    "children": [
+      {
+        "type": "header",
+        "props": {
+          "title": "Nmap",
+          "subtitle": "Ejecutando",
+          "step": 5,
+          "steps": 5
+        }
+      },
+      {
+        "id": "scan-progress",
+        "type": "progress",
+        "props": {"label": "Escaneo en curso", "indeterminate": true}
+      },
+      {
+        "id": "scan-command",
+        "type": "info",
+        "props": {
+          "label": "Comando",
+          "value": "nmap -T3 192.168.1.0/24",
+          "mono": true
+        }
+      },
+      {
+        "id": "scan-console",
+        "type": "console",
+        "props": {"lines": [], "max": 2000}
+      },
+      {
+        "type": "actions",
+        "children": [
+          {
+            "id": "scan.cancel",
+            "type": "button",
+            "props": {"label": "Cancelar", "style": "danger"},
+            "action": {"type": "event", "event": "press"}
+          }
+        ]
+      }
+    ]
+  }
+}

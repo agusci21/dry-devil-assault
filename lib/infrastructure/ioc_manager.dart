@@ -192,6 +192,10 @@ import 'package:dry_devil/modules/remote_control/services/remote_access/i_remote
 import 'package:dry_devil/modules/remote_control/services/remote_access/remote_access_service.dart';
 import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/i_remote_access_runtime.dart';
 import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/remote_access_runtime.dart';
+import 'package:dry_devil/modules/remote_ui/screens/nmap_ui_screen.dart';
+import 'package:dry_devil/modules/remote_ui/services/i_remote_ui_service.dart';
+import 'package:dry_devil/modules/remote_ui/services/remote_ui_service.dart';
+import 'package:dry_devil/modules/remote_ui/services/ui_screen_registry.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/cubit/settings_cubit.dart';
 import 'package:dry_devil/modules/settings/repositories/i_settings_repository.dart';
 import 'package:dry_devil/modules/settings/repositories/settings_repository.dart';
@@ -319,6 +323,17 @@ abstract final class IoCManager {
           historyService: i.resolve<INmapHistoryService>(),
         ),
       )
+      ..registerLazySingleton<UiScreenRegistry>(
+        () => UiScreenRegistry.remoteUi(
+          nmap: NmapUiScreen(
+            builder: i.resolve<INmapCommandBuilder>(),
+            runService: i.resolve<INmapRunService>(),
+          ),
+        ),
+      )
+      ..registerLazySingleton<IRemoteUiService>(
+        () => RemoteUiService(registry: i.resolve<UiScreenRegistry>()),
+      )
       ..registerLazySingleton<IOperationUiBus>(OperationUiBus.new)
       ..registerLazySingleton<IOperationRegistry>(
         () => OperationRegistry([
@@ -335,6 +350,7 @@ abstract final class IoCManager {
           registry: i.resolve<IOperationRegistry>(),
           uiBus: i.resolve<IOperationUiBus>(),
           input: StartControlServerInput(),
+          remoteUi: i.resolve<IRemoteUiService>(),
         ),
       )
       ..registerLazySingleton<ITlsCertificateProvider>(
@@ -347,6 +363,7 @@ abstract final class IoCManager {
           registry: i.resolve<IOperationRegistry>(),
           uiBus: i.resolve<IOperationUiBus>(),
           tlsProvider: i.resolve<ITlsCertificateProvider>(),
+          remoteUi: i.resolve<IRemoteUiService>(),
         ),
       )
       ..registerFactory<NmapCubit>(

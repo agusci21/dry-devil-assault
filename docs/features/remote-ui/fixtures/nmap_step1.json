@@ -1,0 +1,63 @@
+{
+  "id": "nmap",
+  "title": "Nmap",
+  "revision": 1,
+  "root": {
+    "type": "screen",
+    "children": [
+      {
+        "type": "header",
+        "props": {
+          "title": "Nmap",
+          "subtitle": "Objetivo",
+          "step": 1,
+          "steps": 5
+        }
+      },
+      {
+        "type": "section",
+        "props": {"title": "Objetivo"},
+        "children": [
+          {
+            "id": "target",
+            "type": "field",
+            "props": {
+              "kind": "text",
+              "label": "Objetivo (IP, CIDR, rango o nombre)",
+              "value": "192.168.1.0/24",
+              "hint": "Ej.: 192.168.1.0/24, 10.0.0.1-20 o host.local"
+            },
+            "action": {"type": "event", "event": "change"}
+          },
+          {
+            "id": "exclude",
+            "type": "field",
+            "props": {
+              "kind": "text",
+              "label": "Excluir objetivos",
+              "value": "",
+              "hint": "Opcional; separá con comas o espacios"
+            },
+            "action": {"type": "event", "event": "change"}
+          }
+        ]
+      },
+      {
+        "id": "validation",
+        "type": "alert",
+        "props": {"severity": "error", "message": null}
+      },
+      {
+        "type": "actions",
+        "children": [
+          {
+            "id": "next",
+            "type": "button",
+            "props": {"label": "Siguiente", "style": "primary"},
+            "action": {"type": "event", "event": "press"}
+          }
+        ]
+      }
+    ]
+  }
+}

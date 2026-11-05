@@ -26,6 +26,9 @@ Cada feature implementada vive en `docs/features/<feature>/` con, al menos:
   plug-and-play (decisiones, scripts por botón, roadmap y errores resueltos;
   ver también [`remote-bootstrap.md`](field-ready/remote-bootstrap.md)).
 - [`software/`](software/flow.md) — requisitos e instalación de herramientas.
+- [`remote-ui/`](remote-ui/flow.md) — UI server-driven para operar Dry Devil
+  desde `dry_devil_client` por BT/WiFi
+  ([contrato](remote-ui/schema.md), [plan](remote-ui/plan.md)).
 
 ## Plantilla de `flow.md`
 

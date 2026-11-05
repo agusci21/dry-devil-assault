@@ -225,6 +225,10 @@ logs en un solo paso:
 ./scripts/redeploy_raspi.sh
 ```
 
+El script pregunta `¿Compilar la app de nuevo antes de desplegar? [Y/n]`. Si
+respondés `n`, reutiliza el `.deb` más reciente de `dist/`; con `REBUILD=0` o
+`REBUILD=1` se salta la pregunta (útil en CI).
+
 Ver [`docs/deployment.md`](docs/deployment.md).
 Para reconstruir el dispositivo desde una imagen limpia (copia de seguridad):
 [`docs/provisioning.md`](docs/provisioning.md).

@@ -101,20 +101,38 @@ antiguos sin `.g<hash>` se instalan siempre. Antes comprueba que la Pi sea
 ```bash
 ./scripts/redeploy_raspi.sh
 RASPI_HOST=faci@192.168.1.50 ./scripts/redeploy_raspi.sh
+REBUILD=0 ./scripts/redeploy_raspi.sh      # no pregunta: reutiliza el .deb de dist/
+REBUILD=1 ./scripts/redeploy_raspi.sh      # no pregunta: compila y reinstala
 FORCE=1 ./scripts/redeploy_raspi.sh        # recompila y reinstala aunque no haya cambios
 SKIP_BUILD=1 ./scripts/redeploy_raspi.sh   # reutiliza el .deb más reciente de dist/
 ```
 
+Antes de conectar o compilar, el script pregunta:
+
+```text
+¿Compilar la app de nuevo antes de desplegar? [Y/n]
+```
+
+- `Y` (Enter): borra `dist/`, compila el `.deb` arm64 y fuerza la
+  reinstalación, aunque el hash no haya cambiado.
+- `n`: reutiliza el `.deb` más reciente de `dist/` (equivale a
+  `SKIP_BUILD=1`). Si no hay ningún `.deb`, el script avisa y compila igual.
+- En CI o sin terminal interactiva no se queda esperando: compila por defecto.
+  Para reutilizar el paquete, usá `REBUILD=0` o `SKIP_BUILD=1`.
+
 El script calcula el hash local y consulta la versión instalada en la Pi. Si
-coinciden y `FORCE!=1`, termina con `status=skipped` **antes** de borrar
-`dist/`, compilar, purgar o reiniciar. Si hay cambios, el orden es: borra
-`dist/`, compila el `.deb` arm64 (salvo `SKIP_BUILD=1`), lo copia a la Pi,
-detiene y purga la versión anterior, instala el paquete nuevo, reinicia el
-servicio y muestra los últimos ochenta logs. Pide la contraseña de `sudo` en la
-Pi una sola vez (desinstalar e instalar van en la misma sesión SSH).
+coinciden, `FORCE!=1` y el operador eligió no recompilar, termina con
+`status=skipped` **antes** de borrar `dist/`, compilar, purgar o reiniciar. Si
+hay cambios (o se pidió recompilar), el orden es: borra `dist/`, compila el
+`.deb` arm64 (salvo `SKIP_BUILD=1`), lo copia a la Pi, detiene y purga la
+versión anterior, instala el paquete nuevo, reinicia el servicio y muestra los
+últimos ochenta logs. Pide la contraseña de `sudo` en la Pi una sola vez
+(desinstalar e instalar van en la misma sesión SSH).
 
 `SKIP_BUILD=1` solo tiene sentido si el `.deb` más reciente de `dist/`
 corresponde a las fuentes actuales; si no hay cambios tampoco instala.
+`copy_and_install_in_raspi.sh` no compila: asume que el `.deb` ya existe en
+`dist/`.
 
 ### Probar el helper de versionado
 

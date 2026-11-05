@@ -11,6 +11,7 @@ import 'package:dry_devil/modules/control_api/services/control_session/control_s
 import 'package:dry_devil/modules/control_api/services/control_session/i_control_line_channel.dart';
 import 'package:dry_devil/modules/control_api/services/operations/i_operation_registry.dart';
 import 'package:dry_devil/modules/control_api/services/operations/i_operation_ui_bus.dart';
+import 'package:dry_devil/modules/remote_ui/services/i_remote_ui_service.dart';
 
 /// TCP adapter for the v1 NDJSON control protocol.
 ///
@@ -23,19 +24,23 @@ final class ControlServer implements IControlServer {
     required IOperationRegistry registry,
     required IOperationUiBus uiBus,
     required StartControlServerInput input,
+    IRemoteUiService? remoteUi,
   }) : _codec = codec,
        _registry = registry,
        _uiBus = uiBus,
-       _input = input;
+       _input = input,
+       _remoteUi = remoteUi;
 
   final NdjsonCodec _codec;
   final IOperationRegistry _registry;
   final IOperationUiBus _uiBus;
   final StartControlServerInput _input;
+  final IRemoteUiService? _remoteUi;
 
   final Set<_ClientConnection> _clients = {};
   ServerSocket? _server;
   int? _port;
+  int _sessionCounter = 0;
 
   @override
   bool get isRunning => _server != null;
@@ -82,6 +87,8 @@ final class ControlServer implements IControlServer {
       codec: _codec,
       registry: _registry,
       uiBus: _uiBus,
+      sessionId: 'tcp-${++_sessionCounter}',
+      remoteUi: _remoteUi,
     );
     _clients.add(client);
     unawaited(
@@ -100,12 +107,16 @@ final class _ClientConnection {
     required NdjsonCodec codec,
     required IOperationRegistry registry,
     required IOperationUiBus uiBus,
+    required String sessionId,
+    IRemoteUiService? remoteUi,
   }) : _socket = socket,
        _session = ControlSession(
          codec: codec,
          registry: registry,
          uiBus: uiBus,
          channel: _SocketLineChannel(socket),
+         sessionId: sessionId,
+         remoteUi: remoteUi,
        );
 
   final Socket _socket;

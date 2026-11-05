@@ -283,6 +283,32 @@ Códigos de error: `invalid_message`, `invalid_operation`, `invalid_argument`,
 {"v":1,"id":"5","type":"pong"}
 ```
 
+## UI remota (Remote UI v1)
+
+La control API también puede transportar pantallas declarativas para
+`dry_devil_client`. Es **aditivo**: el catálogo de acciones sigue funcionando
+igual y un cliente viejo lo ignora.
+
+- `hello` agrega `capabilities: ["ui"]` y `ui.screens`.
+- El cliente pide una pantalla con `ui.open`, manda interacciones con
+  `ui.event` y libera el control con `ui.close`.
+- La Pi responde `ui.screen` (árbol completo) o `ui.patch` (cambio incremental).
+- Hay **un solo dueño de UI** a la vez; el segundo cliente recibe `busy`.
+- El estado de la pantalla sobrevive a la desconexión (5 min o hasta que
+  termine la operación en curso). No se refleja en el kiosco.
+
+```text
+C: {"v":1,"id":"2","type":"ui.open","screen":"nmap"}
+S: {"v":1,"id":"2","type":"ui.screen","screen":{"id":"nmap","revision":1,"root":{...}}}
+C: {"v":1,"id":"3","type":"ui.event","screen":"nmap","revision":1,"node":"next","event":"press"}
+S: {"v":1,"id":"3","type":"ui.screen","screen":{"id":"nmap","revision":2,"root":{...}}}
+S: {"v":1,"id":"3","type":"ui.patch","screen":"nmap","revision":3,"ops":[...]}
+```
+
+El contrato de nodos, acciones y parches está en
+[`../remote-ui/schema.md`](../remote-ui/schema.md). La implementación actual
+cubre **Nmap**; Home/System y el resto de módulos quedan pendientes.
+
 ## Flujo WebSocket completo
 
 ```mermaid

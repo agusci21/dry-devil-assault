@@ -11,6 +11,8 @@
 # Uso:
 #   ./scripts/redeploy_raspi.sh
 #   RASPI_HOST=faci@192.168.1.50 ./scripts/redeploy_raspi.sh
+#   REBUILD=0 ./scripts/redeploy_raspi.sh   # sin prompt: reutiliza el .deb
+#   REBUILD=1 ./scripts/redeploy_raspi.sh   # sin prompt: compila y reinstala
 #   SKIP_BUILD=1 ./scripts/redeploy_raspi.sh
 #   FORCE=1 ./scripts/redeploy_raspi.sh
 #
@@ -26,6 +28,10 @@
 #               dist/ (es lo único para lo que tiene sentido)
 #   FORCE       si vale 1, recompila y reinstala aunque no haya cambios; con
 #               SKIP_BUILD=1 solo reinstala (por defecto 0)
+#   REBUILD     respuesta al prompt de compilación: 1 = compilar, 0 = reutilizar
+#               el .deb. Si no se define y hay terminal, el script pregunta
+#               `¿Compilar la app de nuevo? [Y/n]`. En CI (sin TTY) compila por
+#               defecto; definí REBUILD=0 para reutilizar el paquete.
 #
 # Skip por hash:
 #   El hash de `.g<hash12>` cubre `lib/` + `pubspec.yaml` + `pubspec.lock`. Si
@@ -49,7 +55,60 @@ VERSION="${VERSION:-}"
 PLATFORMS="${PLATFORMS:-linux/arm64}"
 SKIP_BUILD="${SKIP_BUILD:-0}"
 FORCE="${FORCE:-0}"
+REBUILD="${REBUILD:-}"
 DIST_DIR="${REPO_ROOT}/dist"
+
+# Pregunta interactiva antes de cualquier compilación o conexión SSH. Así el
+# operador decide si gastar varios minutos de Buildx/QEMU o reutilizar el .deb
+# que ya está en dist/. Los entornos no interactivos (CI, tuberías) no se
+# quedan esperando: compilan por defecto salvo REBUILD=0/SKIP_BUILD=1.
+prompt_rebuild() {
+  if [[ -n "$REBUILD" ]]; then
+    case "$REBUILD" in
+      1 | y | Y | yes | YES | s | S | si | SI | sí | SÍ) REBUILD=1 ;;
+      0 | n | N | no | NO) REBUILD=0 ;;
+      *)
+        echo "REBUILD inválido: '${REBUILD}' (usá 1 para compilar o 0 para reutilizar)." >&2
+        exit 1
+        ;;
+    esac
+  elif [[ "$SKIP_BUILD" == "1" ]]; then
+    REBUILD=0
+  elif [[ "$FORCE" == "1" ]]; then
+    REBUILD=1
+  elif [[ -z "$(dd_latest_deb "$DIST_DIR" arm64 2>/dev/null || true)" ]]; then
+    echo "→ No hay ningún .deb en ${DIST_DIR}; hay que compilar."
+    REBUILD=1
+  elif [[ ! -t 0 ]]; then
+    echo "→ Sin terminal interactiva: compilo por defecto (REBUILD=0 para reutilizar el .deb)."
+    REBUILD=1
+  else
+    local answer=""
+    read -r -p "¿Compilar la app de nuevo antes de desplegar? [Y/n] " answer || true
+    case "${answer:-Y}" in
+      [YySs]*) REBUILD=1 ;;
+      [Nn]*) REBUILD=0 ;;
+      *)
+        echo "Respuesta no reconocida; compilo por defecto."
+        REBUILD=1
+        ;;
+    esac
+  fi
+
+  if [[ "$REBUILD" == "1" ]]; then
+    SKIP_BUILD=0
+    # Si el operador pidió compilar, también quiere reinstalar aunque el hash
+    # de `lib/` no haya cambiado.
+    FORCE=1
+    echo "→ Compilar de nuevo: sí (build + reinstalación forzada)."
+  else
+    SKIP_BUILD=1
+    echo "→ Compilar de nuevo: no (reutilizo el .deb más reciente de ${DIST_DIR})."
+  fi
+}
+
+echo "→ Destino: ${RASPI_HOST}"
+prompt_rebuild
 
 SSH_OPTS=(-o ConnectTimeout=10)
 # -t solo si hay terminal, para que sudo pueda pedir la contraseña en la Pi
@@ -57,8 +116,6 @@ SSH_OPTS=(-o ConnectTimeout=10)
 if [[ -t 0 ]]; then
   SSH_OPTS+=(-t)
 fi
-
-echo "→ Destino: ${RASPI_HOST}"
 
 if ! LOCAL_HASH="$(dd_source_hash)"; then
   echo "No se pudo calcular el hash del árbol local en ${REPO_ROOT}." >&2

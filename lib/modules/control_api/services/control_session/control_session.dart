@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dry_devil/core/errors/app_error.dart';
@@ -9,6 +10,8 @@ import 'package:dry_devil/modules/control_api/services/operations/control_argume
 import 'package:dry_devil/modules/control_api/services/operations/i_control_operation.dart';
 import 'package:dry_devil/modules/control_api/services/operations/i_operation_registry.dart';
 import 'package:dry_devil/modules/control_api/services/operations/i_operation_ui_bus.dart';
+import 'package:dry_devil/modules/remote_ui/entities/ui_event.dart';
+import 'package:dry_devil/modules/remote_ui/services/i_remote_ui_service.dart';
 
 /// Transport-agnostic state machine for the v1 NDJSON control protocol.
 ///
@@ -22,16 +25,29 @@ final class ControlSession {
     required IOperationRegistry registry,
     required IOperationUiBus uiBus,
     required IControlLineChannel channel,
+    this.sessionId = 'local',
+    IRemoteUiService? remoteUi,
   }) : _codec = codec,
        _registry = registry,
        _uiBus = uiBus,
-       _channel = channel;
+       _channel = channel,
+       _remoteUi = remoteUi {
+    final remoteUi = _remoteUi;
+    if (remoteUi != null) {
+      _remoteUiSubscription = remoteUi.events
+          .where((outbound) => outbound.sessionId == sessionId)
+          .listen(_handleRemoteUiOutbound);
+    }
+  }
 
   final NdjsonCodec _codec;
   final IOperationRegistry _registry;
   final IOperationUiBus _uiBus;
   final IControlLineChannel _channel;
+  final IRemoteUiService? _remoteUi;
+  final String sessionId;
 
+  StreamSubscription<UiOutbound>? _remoteUiSubscription;
   Future<void> _writeQueue = Future<void>.value();
   bool _closing = false;
   _ActiveOperation? _active;
@@ -56,6 +72,14 @@ final class ControlSession {
         await _handleExecute(message);
       case 'cancel':
         _handleCancel(message);
+      case 'ui.open':
+        await _handleUiOpen(message);
+      case 'ui.navigate':
+        await _handleUiNavigate(message);
+      case 'ui.event':
+        await _handleUiEvent(message);
+      case 'ui.close':
+        _handleUiClose();
       default:
         _sendError(message.id, const InvalidOperation('invalid_message'));
     }
@@ -69,6 +93,10 @@ final class ControlSession {
     final active = _active;
     _active = null;
     active?.operation.cancel();
+
+    await _remoteUiSubscription?.cancel();
+    _remoteUiSubscription = null;
+    _remoteUi?.close(sessionId);
 
     await _ignore(_writeQueue);
     await _ignore(_channel.close());
@@ -185,6 +213,104 @@ final class ControlSession {
     _sendError(message.id, const NotFound('not_found'));
   }
 
+  Future<void> _handleUiOpen(ControlEnvelope message) async {
+    final remoteUi = _remoteUi;
+    if (remoteUi == null) {
+      _sendError(message.id, const NotFound('not_found'));
+      return;
+    }
+    final screen = message.payload['screen'];
+    if (screen is! String || screen.isEmpty) {
+      _sendError(message.id, const InvalidOperation('invalid_message'));
+      return;
+    }
+
+    final outcome = await remoteUi.open(sessionId: sessionId, screen: screen);
+    _sendUiOutcome(message.id, outcome);
+  }
+
+  Future<void> _handleUiNavigate(ControlEnvelope message) async {
+    final remoteUi = _remoteUi;
+    if (remoteUi == null) {
+      _sendError(message.id, const NotFound('not_found'));
+      return;
+    }
+    final target = message.payload['target'];
+    if (target is! String || target.isEmpty) {
+      _sendError(message.id, const InvalidOperation('invalid_message'));
+      return;
+    }
+
+    final outcome = await remoteUi.open(sessionId: sessionId, screen: target);
+    _sendUiOutcome(message.id, outcome);
+  }
+
+  Future<void> _handleUiEvent(ControlEnvelope message) async {
+    final remoteUi = _remoteUi;
+    if (remoteUi == null) {
+      _sendError(message.id, const NotFound('not_found'));
+      return;
+    }
+
+    final screen = message.payload['screen'];
+    final node = message.payload['node'];
+    final event = message.payload['event'];
+    final revision = message.payload['revision'];
+    if (screen is! String ||
+        screen.isEmpty ||
+        event is! String ||
+        event.isEmpty ||
+        (node != null && node is! String) ||
+        (revision != null && revision is! int)) {
+      _sendError(message.id, const InvalidOperation('invalid_message'));
+      return;
+    }
+
+    final outcome = await remoteUi.event(
+      sessionId: sessionId,
+      screen: screen,
+      event: UiEvent(
+        node: node as String?,
+        event: event,
+        value: message.payload['value'],
+      ),
+      revision: revision as int?,
+      requestId: message.id,
+    );
+    _sendUiOutcome(message.id, outcome);
+  }
+
+  void _handleUiClose() {
+    _remoteUi?.close(sessionId);
+  }
+
+  void _sendUiOutcome(String id, UiOutcome outcome) {
+    final error = outcome.error;
+    if (error != null) {
+      _sendError(id, error);
+      return;
+    }
+    for (final reply in outcome.replies) {
+      _send(
+        ControlEnvelope(
+          id: id,
+          type: reply.type,
+          payload: Map<String, dynamic>.from(reply.payload),
+        ),
+      );
+    }
+  }
+
+  void _handleRemoteUiOutbound(UiOutbound outbound) {
+    _send(
+      ControlEnvelope(
+        id: outbound.id,
+        type: outbound.type,
+        payload: Map<String, dynamic>.from(outbound.payload),
+      ),
+    );
+  }
+
   Future<Result<Map<String, dynamic>>> _run(
     IControlOperation operation,
     ControlOperationContext context,
@@ -197,18 +323,18 @@ final class ControlSession {
   }
 
   void _sendHello(ControlEnvelope message) {
-    _send(
-      ControlEnvelope(
-        id: message.id,
-        type: 'hello',
-        payload: {
-          'protocol': 'dry-devil-control',
-          'version': 1,
-          'device': Platform.localHostname,
-          'modules': [for (final module in _registry.catalog()) module.id],
-        },
-      ),
-    );
+    final remoteUi = _remoteUi;
+    final payload = <String, dynamic>{
+      'protocol': 'dry-devil-control',
+      'version': 1,
+      'device': Platform.localHostname,
+      'modules': [for (final module in _registry.catalog()) module.id],
+    };
+    if (remoteUi != null) {
+      payload['capabilities'] = ['ui'];
+      payload['ui'] = {'screens': remoteUi.screenCatalog};
+    }
+    _send(ControlEnvelope(id: message.id, type: 'hello', payload: payload));
   }
 
   void _sendCatalog(ControlEnvelope message) {
@@ -257,7 +383,13 @@ final class ControlSession {
     if (_closing) return;
     final line = _codec.encode(envelope);
     _writeQueue = _writeQueue.then((_) async {
-      await _channel.sendLine(line);
+      try {
+        await _channel.sendLine(line);
+      } catch (_) {
+        // A broken pipe must not poison the queued writes: without this catch
+        // every later reply (hello, ui.screen, ui.patch) would be skipped and
+        // the client would look frozen.
+      }
     });
   }
 
