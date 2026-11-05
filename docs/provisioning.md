@@ -93,7 +93,7 @@ sudo apt-get install -y bettercap                     # opcional
 > `.deb` ya **no** los declara como `Depends`, así que instalarlo en un portátil
 > no arrastra hashcat/PoCL.
 
-Ajuste para el arranque gráfico sin KMS (ver §6.4):
+Ajuste para el arranque gráfico sin KMS (ver §6.5):
 
 ```bash
 sudo sed -i 's/^#DefaultDeviceTimeoutSec=90s/DefaultDeviceTimeoutSec=10s/' \
@@ -134,7 +134,12 @@ otro equipo instala solo la app** (sin tocar systemd, arranque, red ni `/boot`).
 sudo ./scripts/raspberry-pi/setup_dry_devil.sh dist/dry_devil_*_amd64.deb
 ```
 
-Después de la ruta rápida en la Pi: `sudo reboot`.
+En la Raspberry Pi, al final del script se ejecuta
+`/usr/local/sbin/dry-devil-field prepare`: activa el kiosco, Bluetooth, la
+terminal, el control headless y la API por WiFi con token. El primer arranque
+automático (firstboot) hace lo mismo aunque no uses este script; ver
+[§6.2](#62-primer-arranque-automático). Después de la ruta rápida en la Pi:
+`sudo reboot`.
 
 ### 4.2 Manual
 
@@ -160,19 +165,36 @@ El `.deb` instala:
 | `/lib/systemd/system/display-autostart.{service,timer}` | decisión de escritorio |
 | `/usr/local/sbin/display-autostart` | lógica de pantalla + toque |
 | `/etc/default/display-autostart` | `CONFIRM_SECONDS`, `FORCE_DESKTOP`, `LCD_PRESENT_GPIO` |
+| `/lib/systemd/system/dry-devil-control.service` | daemon headless `:8765` + API por WiFi |
+| `/opt/dry_devil/dry_devil_control` | binario del daemon de control |
+| `/opt/dry_devil/dry_devil_provision` | CLI headless para activar API/token |
+| `/lib/systemd/system/dry-devil-btshell.service` | terminal Bluetooth (RFCOMM canal 1) |
+| `/usr/local/sbin/dry-devil-btshell` | daemon `btshell.py` empaquetado |
+| `/lib/systemd/system/bluetooth.service.d/compat.conf` | `bluetoothd --compat` para SPP |
+| `/lib/systemd/system/dry-devil-firstboot.service` | autoprovisión del primer arranque |
+| `/usr/local/sbin/dry-devil-{bluetooth,terminal,control,pairing,btagent,display,poweroff,field,kiosk}` | scripts de campo idempotentes |
+| `/etc/default/dry-devil` | conffile: `DRY_DEVIL_AUTOPROVISION`, `DRY_DEVIL_PAIRING_SECONDS` |
+| `/etc/default/dry-devil-btshell` | conffile: `BTSHELL_USER`, `BTSHELL_CHANNEL` |
 | `/etc/logrotate.d/dry_devil` | rotación de logs |
 | `/usr/share/applications/dry_devil.desktop` | lanzador |
-| `/usr/local/sbin/dry-devil-kiosk` | activa/desactiva el kiosco en el equipo |
 
-**Instalar no activa nada.** No se habilitan unidades ni se toca el arranque:
-las dos unidades llevan `ConditionPathExists=/etc/dry_devil/kiosk`. La
-activación es explícita y por equipo:
+**Instalar no activa el kiosco ni toca el arranque**, pero el `postinst` sí
+habilita tres unidades de campo: `dry-devil-control`, `dry-devil-btshell` y
+`dry-devil-firstboot`. Las dos unidades del kiosco llevan
+`ConditionPathExists=/etc/dry_devil/kiosk`; la activación gráfica sigue siendo
+explícita:
 
 ```bash
 sudo dry-devil-kiosk on        # crea el marcador y habilita las unidades
 sudo dry-devil-kiosk status    # comprobar
 sudo dry-devil-kiosk off       # revertir
 ```
+
+En una **Raspberry Pi**, `dry-devil-firstboot` ejecuta
+`dry-devil-field prepare` en el primer arranque tras instalar el paquete. En un
+portátil/x86 no hace nada porque el script solo actúa si detecta Raspberry Pi.
+Detalle completo en
+[`features/field-ready/remote-bootstrap.md`](features/field-ready/remote-bootstrap.md).
 
 > El hash de versión **no** cubre `packaging/`; si cambiás unidades o scripts,
 > redesplegá con `FORCE=1`.
@@ -225,13 +247,58 @@ nada del sistema.
 > `/usr/local/sbin/dry-devil-kiosk` y verificar marcador/timer. Ver
 > [`features/field-ready/errors-and-fixes.md`](features/field-ready/errors-and-fixes.md).
 
-### 6.2 Decisión al arrancar
+### 6.2 Primer arranque automático
+
+Instalar el `.deb` no activa el kiosco ni cambia el arranque, pero sí habilita
+`dry-devil-firstboot.service` (oneshot, `Before=dry-devil-control.service`). La
+ruta rápida de §4.1 además llama `dry-devil-field prepare` de forma explícita.
+En una Raspberry Pi, si no existe `/etc/dry-devil/field-configured` y
+`DRY_DEVIL_AUTOPROVISION` no es `0`:
+
+1. ejecuta `dry-devil-field prepare` (kiosco + Bluetooth + terminal + control),
+2. activa la API por WiFi y garantiza un token CSPRNG en el Hive de root
+   (`/root/.local/share/com.example.dry_devil`),
+3. abre una ventana de pareo de `DRY_DEVIL_PAIRING_SECONDS` (300 s por defecto),
+4. crea el marcador `/etc/dry-devil/field-configured` con permisos `0600`.
+
+Configuración en `/etc/default/dry-devil`:
+
+```sh
+DRY_DEVIL_AUTOPROVISION=1    # 0 = opt-out: no prepara ni marca
+DRY_DEVIL_PAIRING_SECONDS=300
+```
+
+Para conectarse desde el celular:
+
+- **Bluetooth**: en la ventana de pareo, buscar la Pi y parear; luego abrir la
+  app y elegir el equipo (sin autoconectar). La terminal usa RFCOMM canal 1 y el
+  catálogo el mismo canal con el byte `0x01`.
+- **WiFi**: el QR/URL usa la IP real (prefiere `10.42.0.1`, si no la primera
+  IPv4 no link-local). URI:
+  `drydevil://pair?v=1&host=<ip>&port=8766|8767&tls=0|1&token=<token>`.
+
+```bash
+# Leer el token sin UI (no lo rota si ya existe)
+sudo /opt/dry_devil/dry_devil_provision \
+  --enable-remote \
+  --data-dir /root/.local/share/com.example.dry_devil \
+  --print-token
+
+curl -sS http://10.42.0.1:8766/v1/health
+```
+
+El opt-out se hace con `DRY_DEVIL_AUTOPROVISION=0` **antes** del primer arranque
+(o borrando el marcador y reiniciando). El servicio no elimina ni deshabilita
+`display-autostart.timer`. Guía completa:
+[`features/field-ready/remote-bootstrap.md`](features/field-ready/remote-bootstrap.md).
+
+### 6.3 Decisión al arrancar
 
 `display-autostart.timer` dispara 5 s después del boot:
 
 1. ¿Hay pantalla? Por defecto, existe `/sys/class/graphics/fb*/name` con
    `fb_ili9486` (lo crea `dtoverlay=waveshare35a`). Si `LCD_PRESENT_GPIO>=0`,
-   manda ese GPIO (ver §6.5).
+   manda ese GPIO (ver §6.6).
 2. Con pantalla: `systemctl start graphical.target` → lightdm + kiosco.
 3. Espera `CONFIRM_SECONDS` (60 s) un evento en `/dev/input/event*` del táctil
    ADS7846. **Con toque** conserva el escritorio; **sin toque** vuelve a
@@ -245,7 +312,7 @@ CONFIRM_SECONDS=60    # 0 = no pedir confirmación
 FORCE_DESKTOP=0       # 1 = arrancar aunque no se detecte pantalla
 ```
 
-### 6.3 Kiosco
+### 6.4 Kiosco
 
 `dry_devil.service` corre como root con `DISPLAY=:0` y
 `XAUTHORITY=/var/run/lightdm/root/:0`, espera el socket `/tmp/.X11-unix/X0` y
@@ -260,14 +327,14 @@ solo arranca con `graphical.target` (headless = nunca).
 | Ver la decisión del arranque | `journalctl -u display-autostart -b` |
 | Funciones por botón (Bluetooth, terminal, pareo, pantalla) | ver [`features/field-ready/kiosk-functions.md`](features/field-ready/kiosk-functions.md) |
 
-### 6.4 lightdm tardaba ~90 s (ya corregido en §3)
+### 6.5 lightdm tardaba ~90 s (ya corregido en §3)
 
 Sin KMS no existen `/dev/dri/card0` ni `renderD128`, pero
 `lightdm.service` los declara en `Wants=`/`After=`. systemd agotaba el
 `DefaultDeviceTimeoutSec` (90 s) antes de lanzarlo. Con
 `DefaultDeviceTimeoutSec=10s` el escritorio aparece a los ~35 s.
 
-### 6.5 Detección física del panel (opcional)
+### 6.6 Detección física del panel (opcional)
 
 El panel **no tiene HPD/EDID**: es SPI write-only, no es HAT con EEPROM y la
 Zero 2 W no mide consumo. El táctil tampoco sirve: `GPIO17` (pendown) lee `lo`
@@ -346,7 +413,7 @@ console=serial0,115200 console=tty1 root=PARTUUID=<el-de-tu-imagen> rootfstype=e
 | Fichero | Valor |
 |---|---|
 | `/etc/systemd/system.conf` | `DefaultDeviceTimeoutSec=10s` |
-| `/etc/default/display-autostart` | ver §6.2 |
+| `/etc/default/display-autostart` | ver §6.3 |
 | `lightdm.conf` | `autologin-user=faci`, `autologin-session=rpd-x` |
 | `/etc/X11/xorg.conf.d/99-fbdev.conf` | `Option "fbdev" "/dev/fb1"` |
 | `.deb` de referencia | `0.1.2+20261103T144811Z.g9de3f23118d8` |
@@ -355,7 +422,7 @@ console=serial0,115200 console=tty1 root=PARTUUID=<el-de-tu-imagen> rootfstype=e
 
 - **HDMI no se detecta**: el stack es fbdev legacy (sin `/sys/class/drm`). Para
   detección real hay que pasar a `dtoverlay=vc4-kms-v3d` (más CMA en 512 MB).
-- **El panel SPI no se autodetecta** (§6.5). Sin overlay, la pantalla queda
+- **El panel SPI no se autodetecta** (§6.6). Sin overlay, la pantalla queda
   iluminada en blanco porque no hay driver.
 - Tras volver a headless, el panel queda con retroiluminación encendida: el
   overlay no declara `led-gpios`, no hay control de brillo por software.

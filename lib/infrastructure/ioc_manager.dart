@@ -25,6 +25,8 @@ import 'package:dry_devil/integrations/hashcat/hashcat_resources.dart';
 import 'package:dry_devil/integrations/hashcat/i_hashcat_files.dart';
 import 'package:dry_devil/integrations/hashcat/i_hashcat_resources.dart';
 import 'package:dry_devil/integrations/hcx_output/hcx_capture_files.dart';
+import 'package:dry_devil/integrations/hotspot/hotspot_runtime_file.dart';
+import 'package:dry_devil/integrations/hotspot/i_hotspot_runtime_file.dart';
 import 'package:dry_devil/integrations/hcx_output/i_hcx_capture_files.dart';
 import 'package:dry_devil/integrations/injector/i_injector.dart';
 import 'package:dry_devil/integrations/injector/injector.dart';
@@ -34,6 +36,8 @@ import 'package:dry_devil/integrations/msf_output/i_msf_rc_output.dart';
 import 'package:dry_devil/integrations/msf_output/msf_rc_output.dart';
 import 'package:dry_devil/integrations/msf_search/i_msf_search.dart';
 import 'package:dry_devil/integrations/msf_search/msf_search.dart';
+import 'package:dry_devil/integrations/network/i_local_address_source.dart';
+import 'package:dry_devil/integrations/network/local_address_source.dart';
 import 'package:dry_devil/integrations/nmap_output/i_nmap_xml_output.dart';
 import 'package:dry_devil/integrations/nmap_output/nmap_xml_output.dart';
 import 'package:dry_devil/integrations/nse_scripts/i_nse_script_index.dart';
@@ -50,6 +54,12 @@ import 'package:dry_devil/integrations/openvas/openvas_endpoint_source.dart';
 import 'package:dry_devil/integrations/openvas/openvas_requirements_probe.dart';
 import 'package:dry_devil/integrations/process/i_process_runner.dart';
 import 'package:dry_devil/integrations/process/process_runner.dart';
+import 'package:dry_devil/integrations/security/hotspot_credentials_generator.dart';
+import 'package:dry_devil/integrations/security/i_hotspot_credentials_generator.dart';
+import 'package:dry_devil/integrations/security/i_token_generator.dart';
+import 'package:dry_devil/integrations/security/token_generator.dart';
+import 'package:dry_devil/integrations/tls/i_tls_certificate_provider.dart';
+import 'package:dry_devil/integrations/tls/tls_certificate_provider.dart';
 import 'package:dry_devil/integrations/router_admin/chromedriver_browser_audit.dart';
 import 'package:dry_devil/integrations/router_admin/i_router_admin_probe.dart';
 import 'package:dry_devil/integrations/router_admin/i_router_browser_audit.dart';
@@ -64,17 +74,21 @@ import 'package:dry_devil/integrations/router_admin/router_wordlist_downloader.d
 import 'package:dry_devil/integrations/storage/hive_bettercap_store.dart';
 import 'package:dry_devil/integrations/storage/hive_handshake_history_store.dart';
 import 'package:dry_devil/integrations/storage/hive_hashcat_job_store.dart';
+import 'package:dry_devil/integrations/storage/hive_hotspot_store.dart';
 import 'package:dry_devil/integrations/storage/hive_nmap_history_store.dart';
 import 'package:dry_devil/integrations/storage/hive_settings_store.dart';
 import 'package:dry_devil/integrations/storage/hive_vulnerability_scan_store.dart';
 import 'package:dry_devil/integrations/storage/i_bettercap_store.dart';
 import 'package:dry_devil/integrations/storage/i_handshake_history_store.dart';
 import 'package:dry_devil/integrations/storage/i_hashcat_job_store.dart';
+import 'package:dry_devil/integrations/storage/i_hotspot_store.dart';
 import 'package:dry_devil/integrations/storage/i_nmap_history_store.dart';
 import 'package:dry_devil/integrations/storage/i_settings_store.dart';
 import 'package:dry_devil/integrations/storage/i_vulnerability_scan_store.dart';
 import 'package:dry_devil/integrations/system_info_source/i_system_info_source.dart';
 import 'package:dry_devil/integrations/system_info_source/system_info_source.dart';
+import 'package:dry_devil/integrations/systemd/i_remote_access_daemon.dart';
+import 'package:dry_devil/integrations/systemd/remote_access_daemon.dart';
 import 'package:dry_devil/integrations/vuln_tools/i_vuln_tool_probe.dart';
 import 'package:dry_devil/integrations/vuln_tools/vuln_tool_probe.dart';
 import 'package:dry_devil/modules/bettercap/components/bettercap_panel/cubit/bettercap_cubit.dart';
@@ -95,6 +109,8 @@ import 'package:dry_devil/modules/bettercap/services/bettercap_nmap_assist/i_bet
 import 'package:dry_devil/modules/bettercap/services/bettercap_plan/bettercap_plan_service.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_plan/i_bettercap_plan_service.dart';
 import 'package:dry_devil/modules/control_api/codec/ndjson_codec.dart';
+import 'package:dry_devil/modules/control_api/services/control_http/control_http_server.dart';
+import 'package:dry_devil/modules/control_api/services/control_http/i_control_http_server.dart';
 import 'package:dry_devil/modules/control_api/services/control_server/control_server.dart';
 import 'package:dry_devil/modules/control_api/services/control_server/i_control_server.dart';
 import 'package:dry_devil/modules/control_api/services/control_server/input_output/start_control_server_input.dart';
@@ -108,6 +124,11 @@ import 'package:dry_devil/modules/debug_http/repositories/debug_events/debug_eve
 import 'package:dry_devil/modules/debug_http/repositories/debug_events/i_debug_events_repository.dart';
 import 'package:dry_devil/modules/debug_http/services/debug_http/debug_http_service.dart';
 import 'package:dry_devil/modules/debug_http/services/debug_http/i_debug_http_service.dart';
+import 'package:dry_devil/modules/field_control/components/field_control_section/cubit/field_control_cubit.dart';
+import 'package:dry_devil/modules/field_control/repositories/field_control/field_control_repository.dart';
+import 'package:dry_devil/modules/field_control/repositories/field_control/i_field_control_repository.dart';
+import 'package:dry_devil/modules/field_control/services/field_control/field_control_service.dart';
+import 'package:dry_devil/modules/field_control/services/field_control/i_field_control_service.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_history_panel/cubit/handshake_history_cubit.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_cubit.dart';
 import 'package:dry_devil/modules/handshake/repositories/handshake/handshake_repository.dart';
@@ -159,11 +180,18 @@ import 'package:dry_devil/modules/power/repositories/power/i_power_repository.da
 import 'package:dry_devil/modules/power/repositories/power/power_repository.dart';
 import 'package:dry_devil/modules/power/services/power/i_power_service.dart';
 import 'package:dry_devil/modules/power/services/power/power_service.dart';
+import 'package:dry_devil/modules/remote_control/components/remote_access_section/cubit/remote_access_cubit.dart';
 import 'package:dry_devil/modules/remote_control/components/remote_control_section/cubit/remote_control_cubit.dart';
 import 'package:dry_devil/modules/remote_control/repositories/bt_shell/bt_shell_repository.dart';
 import 'package:dry_devil/modules/remote_control/repositories/bt_shell/i_bt_shell_repository.dart';
+import 'package:dry_devil/modules/remote_control/repositories/remote_access/i_remote_access_repository.dart';
+import 'package:dry_devil/modules/remote_control/repositories/remote_access/remote_access_repository.dart';
 import 'package:dry_devil/modules/remote_control/services/bt_shell/bt_shell_service.dart';
 import 'package:dry_devil/modules/remote_control/services/bt_shell/i_bt_shell_service.dart';
+import 'package:dry_devil/modules/remote_control/services/remote_access/i_remote_access_service.dart';
+import 'package:dry_devil/modules/remote_control/services/remote_access/remote_access_service.dart';
+import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/i_remote_access_runtime.dart';
+import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/remote_access_runtime.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/cubit/settings_cubit.dart';
 import 'package:dry_devil/modules/settings/repositories/i_settings_repository.dart';
 import 'package:dry_devil/modules/settings/repositories/settings_repository.dart';
@@ -196,6 +224,11 @@ import 'package:dry_devil/modules/vulnerabilities/services/vuln_scan/vuln_cli_st
 import 'package:dry_devil/modules/vulnerabilities/services/vuln_scan/vuln_output_parser.dart';
 import 'package:dry_devil/modules/vulnerabilities/services/vuln_scan/vuln_scan_service.dart';
 import 'package:dry_devil/modules/vulnerabilities/services/vuln_scan/vuln_web_probe.dart';
+import 'package:dry_devil/modules/wifi_hotspot/components/hotspot_panel/cubit/hotspot_cubit.dart';
+import 'package:dry_devil/modules/wifi_hotspot/repositories/hotspot/hotspot_repository.dart';
+import 'package:dry_devil/modules/wifi_hotspot/repositories/hotspot/i_hotspot_repository.dart';
+import 'package:dry_devil/modules/wifi_hotspot/services/hotspot/hotspot_service.dart';
+import 'package:dry_devil/modules/wifi_hotspot/services/hotspot/i_hotspot_service.dart';
 
 /// Composition root. Registers every dependency in the service locator.
 abstract final class IoCManager {
@@ -302,6 +335,18 @@ abstract final class IoCManager {
           registry: i.resolve<IOperationRegistry>(),
           uiBus: i.resolve<IOperationUiBus>(),
           input: StartControlServerInput(),
+        ),
+      )
+      ..registerLazySingleton<ITlsCertificateProvider>(
+        () =>
+            TlsCertificateProvider(processRunner: i.resolve<IProcessRunner>()),
+      )
+      ..registerLazySingleton<IControlHttpServer>(
+        () => ControlHttpServer(
+          codec: const NdjsonCodec(),
+          registry: i.resolve<IOperationRegistry>(),
+          uiBus: i.resolve<IOperationUiBus>(),
+          tlsProvider: i.resolve<ITlsCertificateProvider>(),
         ),
       )
       ..registerFactory<NmapCubit>(
@@ -443,14 +488,79 @@ abstract final class IoCManager {
       ..registerFactory<PowerCubit>(
         () => PowerCubit(service: i.resolve<IPowerService>()),
       )
+      ..registerLazySingleton<IFieldControlRepository>(
+        () =>
+            FieldControlRepository(processRunner: i.resolve<IProcessRunner>()),
+      )
+      ..registerLazySingleton<IFieldControlService>(
+        () => FieldControlService(
+          repository: i.resolve<IFieldControlRepository>(),
+        ),
+      )
+      ..registerFactory<FieldControlCubit>(
+        () => FieldControlCubit(service: i.resolve<IFieldControlService>()),
+      )
       ..registerLazySingleton<IBtShellRepository>(
         () => BtShellRepository(processRunner: i.resolve<IProcessRunner>()),
       )
       ..registerLazySingleton<IBtShellService>(
         () => BtShellService(repository: i.resolve<IBtShellRepository>()),
       )
+      ..registerSingleton<ITokenGenerator>(const TokenGenerator())
+      ..registerLazySingleton<IHotspotStore>(() => const HiveHotspotStore())
+      ..registerLazySingleton<IHotspotCredentialsGenerator>(
+        HotspotCredentialsGenerator.new,
+      )
+      ..registerLazySingleton<IHotspotRuntimeFile>(HotspotRuntimeFile.new)
+      ..registerLazySingleton<IHotspotRepository>(
+        () => HotspotRepository(
+          store: i.resolve<IHotspotStore>(),
+          processRunner: i.resolve<IProcessRunner>(),
+          runtimeFile: i.resolve<IHotspotRuntimeFile>(),
+        ),
+      )
+      ..registerLazySingleton<IHotspotService>(
+        () => HotspotService(
+          repository: i.resolve<IHotspotRepository>(),
+          credentialsGenerator: i.resolve<IHotspotCredentialsGenerator>(),
+        ),
+      )
+      ..registerFactory<HotspotCubit>(
+        () => HotspotCubit(service: i.resolve<IHotspotService>()),
+      )
+      ..registerLazySingleton<IRemoteAccessDaemon>(
+        () => RemoteAccessDaemon(processRunner: i.resolve<IProcessRunner>()),
+      )
+      ..registerLazySingleton<ILocalAddressSource>(() => LocalAddressSource())
+      ..registerLazySingleton<IRemoteAccessRepository>(
+        () => RemoteAccessRepository(
+          store: i.resolve<ISettingsStore>(),
+          logger: i.resolve<IAppLogger>(),
+        ),
+      )
+      ..registerLazySingleton<IRemoteAccessService>(
+        () => RemoteAccessService(
+          repository: i.resolve<IRemoteAccessRepository>(),
+          tokenGenerator: i.resolve<ITokenGenerator>(),
+        ),
+      )
       ..registerFactory<RemoteControlCubit>(
         () => RemoteControlCubit(service: i.resolve<IBtShellService>()),
+      )
+      ..registerLazySingleton<IRemoteAccessRuntime>(
+        () => RemoteAccessRuntime(
+          remoteAccess: i.resolve<IRemoteAccessService>(),
+          server: i.resolve<IControlHttpServer>(),
+          tokenGenerator: i.resolve<ITokenGenerator>(),
+          daemon: i.resolve<IRemoteAccessDaemon>(),
+        ),
+      )
+      ..registerFactory<RemoteAccessCubit>(
+        () => RemoteAccessCubit(
+          runtime: i.resolve<IRemoteAccessRuntime>(),
+          service: i.resolve<IRemoteAccessService>(),
+          addressSource: i.resolve<ILocalAddressSource>(),
+        ),
       )
       ..registerLazySingleton<IHandshakeRepository>(
         () => HandshakeRepository(

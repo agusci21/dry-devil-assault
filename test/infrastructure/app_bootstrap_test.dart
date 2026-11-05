@@ -6,20 +6,44 @@ import 'package:dry_devil/core/constants/app_constants.dart';
 import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/core/logging/app_log_level.dart';
 import 'package:dry_devil/core/logging/i_log_feed.dart';
+import 'package:dry_devil/core/result/result.dart';
 import 'package:dry_devil/infrastructure/app_bootstrap.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
 import 'package:dry_devil/integrations/injector/injector.dart';
 import 'package:dry_devil/integrations/logging/in_memory_log_sink.dart';
 import 'package:dry_devil/integrations/storage/i_settings_store.dart';
+import 'package:dry_devil/integrations/systemd/i_remote_access_daemon.dart';
 import 'package:dry_devil/modules/control_api/services/control_server/i_control_server.dart';
 import 'package:dry_devil/modules/control_api/services/control_server/input_output/start_control_server_output.dart';
 import 'package:dry_devil/modules/debug_http/services/debug_http/i_debug_http_service.dart';
 import 'package:dry_devil/modules/debug_http/services/debug_http/input_output/start_debug_http/start_debug_http_input.dart';
 import 'package:dry_devil/modules/debug_http/services/debug_http/input_output/start_debug_http/start_debug_http_output.dart';
+import 'package:dry_devil/modules/remote_control/entities/remote_access_config.dart';
+import 'package:dry_devil/modules/remote_control/entities/remote_api_status.dart';
+import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/i_remote_access_runtime.dart';
+import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/input_output/apply/apply_remote_access_input.dart';
+import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/input_output/status/remote_api_status_input.dart';
+import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/input_output/status/remote_api_status_output.dart';
+import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/input_output/stop/stop_remote_access_input.dart';
 import 'package:dry_devil/modules/settings/entities/app_settings.dart';
 
 import '../core/logging/logging_test_helpers.dart';
 import '../modules/settings/settings_test_helpers.dart';
+
+/// Daemon fake that keeps the boot on the in-process control server.
+final class _InactiveDaemon implements IRemoteAccessDaemon {
+  @override
+  Future<bool> isInstalled() async => false;
+
+  @override
+  Future<bool> isActive() async => false;
+
+  @override
+  Future<Result<void>> restart() async => const Success<void>(null);
+
+  @override
+  Future<bool> isPortListening(int port) async => false;
+}
 
 /// Service fake that records the start calls instead of binding a socket.
 final class _RecordingDebugHttpService implements IDebugHttpService {
@@ -65,6 +89,36 @@ final class _RecordingControlServer implements IControlServer {
   };
 }
 
+/// Remote runtime fake that records the status reads and applies.
+final class _RecordingRemoteRuntime implements IRemoteAccessRuntime {
+  _RecordingRemoteRuntime({
+    this.statusOutput = const RemoteApiStatusSuccess(RemoteApiStatus()),
+  });
+
+  RemoteApiStatusOutput statusOutput;
+  RemoteApiStatusOutput applyOutput = const RemoteApiStatusSuccess(
+    RemoteApiStatus(),
+  );
+  int statusCalls = 0;
+  final List<RemoteAccessConfig> applied = <RemoteAccessConfig>[];
+
+  @override
+  Future<RemoteApiStatusOutput> status(RemoteApiStatusInput input) async {
+    statusCalls++;
+    return statusOutput;
+  }
+
+  @override
+  Future<RemoteApiStatusOutput> apply(ApplyRemoteAccessInput input) async {
+    applied.add(input.config);
+    return applyOutput;
+  }
+
+  @override
+  Future<RemoteApiStatusOutput> stop(StopRemoteAccessInput input) async =>
+      statusOutput;
+}
+
 void main() {
   setUp(IoCManager.reset);
   tearDown(IoCManager.reset);
@@ -79,6 +133,7 @@ void main() {
       launch: () => steps.add('launch'),
       startDebugHttp: () async {},
       startControlServer: () async {},
+      startRemoteApi: () async {},
     );
 
     await bootstrap.run();
@@ -95,6 +150,7 @@ void main() {
       initializeStorage: () async => throw StateError('sin disco'),
       registerDependencies: (_) {},
       launch: () {},
+      startRemoteApi: () async {},
     );
 
     await expectLater(bootstrap.run(), throwsA(isA<StateError>()));
@@ -116,6 +172,7 @@ void main() {
       launch: () => steps.add('launch'),
       startDebugHttp: () async => steps.add('debug'),
       startControlServer: () async {},
+      startRemoteApi: () async {},
     );
 
     await bootstrap.run();
@@ -134,6 +191,7 @@ void main() {
       launch: () {},
       startDebugHttp: () async => throw StateError('sin permisos'),
       startControlServer: () async {},
+      startRemoteApi: () async {},
     );
 
     await bootstrap.run();
@@ -160,6 +218,7 @@ void main() {
         return gate.future;
       },
       startControlServer: () async {},
+      startRemoteApi: () async {},
     );
 
     await bootstrap.run();
@@ -191,6 +250,7 @@ void main() {
         registerDependencies: (_) {},
         launch: () {},
         startControlServer: () async {},
+        startRemoteApi: () async {},
       );
 
       await bootstrap.run();
@@ -217,6 +277,7 @@ void main() {
       registerDependencies: (_) {},
       launch: () {},
       startControlServer: () async {},
+      startRemoteApi: () async {},
     );
 
     await bootstrap.run();
@@ -242,6 +303,7 @@ void main() {
         launch: () {},
         startDebugHttp: () async {},
         startControlServer: () async {},
+        startRemoteApi: () async {},
       );
 
       await bootstrap.run();
@@ -266,6 +328,7 @@ void main() {
       launch: () {},
       startDebugHttp: () async {},
       startControlServer: () async {},
+      startRemoteApi: () async {},
     );
 
     await bootstrap.run();
@@ -291,6 +354,7 @@ void main() {
       launch: () {},
       startDebugHttp: () async {},
       startControlServer: () async {},
+      startRemoteApi: () async {},
     );
 
     await bootstrap.run();
@@ -312,6 +376,7 @@ void main() {
       launch: () => steps.add('launch'),
       startDebugHttp: () async {},
       startControlServer: () async => steps.add('control'),
+      startRemoteApi: () async {},
     );
 
     await bootstrap.run();
@@ -330,6 +395,7 @@ void main() {
       launch: () {},
       startDebugHttp: () async {},
       startControlServer: () async => throw StateError('sin puerto'),
+      startRemoteApi: () async {},
     );
 
     await bootstrap.run();
@@ -356,6 +422,7 @@ void main() {
         called = true;
         return gate.future;
       },
+      startRemoteApi: () async {},
     );
 
     await bootstrap.run();
@@ -374,12 +441,14 @@ void main() {
     final server = _RecordingControlServer();
     IoCManager.registerDependencies(injector: injector, logger: logger);
     injector.registerSingleton<IControlServer>(server);
+    injector.registerSingleton<IRemoteAccessDaemon>(_InactiveDaemon());
     final bootstrap = AppBootstrap(
       logger: logger,
       initializeStorage: () async {},
       registerDependencies: (_) {},
       launch: () {},
       startDebugHttp: () async {},
+      startRemoteApi: () async {},
     );
 
     await bootstrap.run();
@@ -400,12 +469,14 @@ void main() {
     );
     IoCManager.registerDependencies(injector: injector, logger: logger);
     injector.registerSingleton<IControlServer>(server);
+    injector.registerSingleton<IRemoteAccessDaemon>(_InactiveDaemon());
     final bootstrap = AppBootstrap(
       logger: logger,
       initializeStorage: () async {},
       registerDependencies: (_) {},
       launch: () {},
       startDebugHttp: () async {},
+      startRemoteApi: () async {},
     );
 
     await bootstrap.run();
@@ -417,5 +488,185 @@ void main() {
     expect(failure.level.name, 'error');
     expect(failure.data['error'], 'control_bind_failed');
     expect(logger.events('control_api.bootstrap_failed'), isEmpty);
+  });
+
+  test('starts the remote API once, after the control server', () async {
+    final logger = RecordingLogger();
+    final steps = <String>[];
+    final bootstrap = AppBootstrap(
+      logger: logger,
+      initializeStorage: () async => steps.add('storage'),
+      registerDependencies: (_) => steps.add('di'),
+      launch: () => steps.add('launch'),
+      startDebugHttp: () async => steps.add('debug'),
+      startControlServer: () async => steps.add('control'),
+      startRemoteApi: () async => steps.add('remote'),
+    );
+
+    await bootstrap.run();
+    await pumpEventQueue();
+
+    expect(steps, ['storage', 'di', 'launch', 'debug', 'control', 'remote']);
+    expect(logger.events('app.ready'), hasLength(1));
+  });
+
+  test('swallows remote API failures and logs them', () async {
+    final logger = RecordingLogger();
+    final bootstrap = AppBootstrap(
+      logger: logger,
+      initializeStorage: () async {},
+      registerDependencies: (_) {},
+      launch: () {},
+      startDebugHttp: () async {},
+      startControlServer: () async {},
+      startRemoteApi: () async => throw StateError('sin red'),
+    );
+
+    await bootstrap.run();
+    await pumpEventQueue();
+
+    final failure = logger.events('control_api.remote_start_failed').single;
+    expect(failure.level.name, 'error');
+    expect(failure.data['error'], contains('sin red'));
+    expect(logger.events('app.ready'), hasLength(1));
+    expect(logger.events('app.start_failed'), isEmpty);
+  });
+
+  test('default remote start applies an enabled configuration', () async {
+    final logger = RecordingLogger();
+    final injector = Injector();
+    const config = RemoteAccessConfig(enabled: true, token: 'token');
+    final runtime = _RecordingRemoteRuntime(
+      statusOutput: const RemoteApiStatusSuccess(
+        RemoteApiStatus(config: config),
+      ),
+    );
+    IoCManager.registerDependencies(injector: injector, logger: logger);
+    injector.registerSingleton<IRemoteAccessRuntime>(runtime);
+    final bootstrap = AppBootstrap(
+      logger: logger,
+      initializeStorage: () async {},
+      registerDependencies: (_) {},
+      launch: () {},
+      startDebugHttp: () async {},
+      startControlServer: () async {},
+    );
+
+    await bootstrap.run();
+    await pumpEventQueue();
+
+    expect(runtime.statusCalls, 1);
+    expect(runtime.applied.single, config);
+    expect(logger.events('control_api.remote_start_failed'), isEmpty);
+  });
+
+  test('default remote start skips an already running listener', () async {
+    final logger = RecordingLogger();
+    final injector = Injector();
+    const config = RemoteAccessConfig(enabled: true, token: 'token');
+    final runtime = _RecordingRemoteRuntime(
+      statusOutput: const RemoteApiStatusSuccess(
+        RemoteApiStatus(running: true, config: config),
+      ),
+    );
+    IoCManager.registerDependencies(injector: injector, logger: logger);
+    injector.registerSingleton<IRemoteAccessRuntime>(runtime);
+    final bootstrap = AppBootstrap(
+      logger: logger,
+      initializeStorage: () async {},
+      registerDependencies: (_) {},
+      launch: () {},
+      startDebugHttp: () async {},
+      startControlServer: () async {},
+    );
+
+    await bootstrap.run();
+    await pumpEventQueue();
+
+    expect(runtime.statusCalls, 1);
+    expect(runtime.applied, isEmpty);
+    expect(logger.events('control_api.remote_start_failed'), isEmpty);
+  });
+
+  test('default remote start ignores a disabled configuration', () async {
+    final logger = RecordingLogger();
+    final injector = Injector();
+    final runtime = _RecordingRemoteRuntime();
+    IoCManager.registerDependencies(injector: injector, logger: logger);
+    injector.registerSingleton<IRemoteAccessRuntime>(runtime);
+    final bootstrap = AppBootstrap(
+      logger: logger,
+      initializeStorage: () async {},
+      registerDependencies: (_) {},
+      launch: () {},
+      startDebugHttp: () async {},
+      startControlServer: () async {},
+    );
+
+    await bootstrap.run();
+    await pumpEventQueue();
+
+    expect(runtime.statusCalls, 1);
+    expect(runtime.applied, isEmpty);
+    expect(logger.events('control_api.remote_start_failed'), isEmpty);
+  });
+
+  test('default remote start logs a failed status read', () async {
+    final logger = RecordingLogger();
+    final injector = Injector();
+    final runtime = _RecordingRemoteRuntime(
+      statusOutput: const RemoteApiStatusFailed(
+        CouldNotExecute('remote_access_read_failed'),
+      ),
+    );
+    IoCManager.registerDependencies(injector: injector, logger: logger);
+    injector.registerSingleton<IRemoteAccessRuntime>(runtime);
+    final bootstrap = AppBootstrap(
+      logger: logger,
+      initializeStorage: () async {},
+      registerDependencies: (_) {},
+      launch: () {},
+      startDebugHttp: () async {},
+      startControlServer: () async {},
+    );
+
+    await bootstrap.run();
+    await pumpEventQueue();
+
+    final failure = logger.events('control_api.remote_start_failed').single;
+    expect(failure.data['error'], 'remote_access_read_failed');
+    expect(runtime.applied, isEmpty);
+  });
+
+  test('default remote start logs a failed apply', () async {
+    final logger = RecordingLogger();
+    final injector = Injector();
+    const config = RemoteAccessConfig(enabled: true, token: 'token');
+    final runtime =
+        _RecordingRemoteRuntime(
+            statusOutput: const RemoteApiStatusSuccess(
+              RemoteApiStatus(config: config),
+            ),
+          )
+          ..applyOutput = const RemoteApiStatusFailed(
+            CouldNotExecute('control_http_start_failed'),
+          );
+    IoCManager.registerDependencies(injector: injector, logger: logger);
+    injector.registerSingleton<IRemoteAccessRuntime>(runtime);
+    final bootstrap = AppBootstrap(
+      logger: logger,
+      initializeStorage: () async {},
+      registerDependencies: (_) {},
+      launch: () {},
+      startDebugHttp: () async {},
+      startControlServer: () async {},
+    );
+
+    await bootstrap.run();
+    await pumpEventQueue();
+
+    final failure = logger.events('control_api.remote_start_failed').single;
+    expect(failure.data['error'], 'control_http_start_failed');
+    expect(runtime.applied.single, config);
   });
 }

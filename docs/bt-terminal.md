@@ -186,6 +186,16 @@ versión del protocolo (hoy `1`). Mensajes (`hello`, `catalog`, `execute`,
 
 ## Instalación y operación
 
+En una **Pi de campo** la terminal ya viene en el `.deb`:
+`/usr/local/sbin/dry-devil-btshell`, `/lib/systemd/system/dry-devil-btshell.service`,
+el drop-in `bluetooth.service.d/compat.conf` y el conffile
+`/etc/default/dry-devil-btshell` (`BTSHELL_USER`, `BTSHELL_CHANNEL`). El
+`postinst` habilita la unit; se enciende con `sudo dry-devil-terminal on` o
+**Ajustes → Control remoto → Terminal**.
+
+`scripts/bt/install.sh` queda **solo para desarrollo** (compilar/probar el
+daemon sin reinstalar el paquete):
+
 ```bash
 sudo ./scripts/bt/install.sh                 # usuario = SUDO_USER
 sudo BTSHELL_USER=faci ./scripts/bt/install.sh
@@ -196,11 +206,8 @@ sudo ./scripts/bt/install.sh --uninstall
 Deja `/usr/local/sbin/dry-devil-btshell` y
 `/etc/systemd/system/dry-devil-btshell.service`, más el drop-in
 `bluetooth.service.d/compat.conf` (necesario para `sdptool add SP` en BlueZ
-≥ 5.66).
-
-> Esto es la vía de **desarrollo**. Para una Pi de campo, el `.deb` debe incluir
-> estas piezas y habilitarlas en `postinst`; ver
-> [`features/field-ready/kiosk-functions.md#empaquetado`](features/field-ready/kiosk-functions.md#empaquetado).
+≥ 5.66). No es necesario en una Pi de campo; ver
+[`features/field-ready/remote-bootstrap.md`](features/field-ready/remote-bootstrap.md).
 
 ```bash
 systemctl status dry-devil-btshell
@@ -227,13 +234,14 @@ Bluetooth** que gestiona `dry-devil-btshell.service` sin teclado:
 - Desactivar: `systemctl disable --now dry-devil-btshell.service`.
 - Estado real: `systemctl show -p LoadState -p ActiveState -p UnitFileState`.
   `LoadState=not-found` significa que la unit no está instalada (no es un
-  error) y el switch queda deshabilitado. En una Pi de campo el `.deb` debe
-  instalar la unit; si falta, ver
-  [`features/field-ready/kiosk-functions.md#empaquetado`](features/field-ready/kiosk-functions.md#empaquetado).
+  error) y el switch queda deshabilitado. En una Pi de campo el `.deb` instala
+  la unit y el binario; ver
+  [`features/field-ready/remote-bootstrap.md`](features/field-ready/remote-bootstrap.md).
 
 El daemon sigue siendo el mismo proceso **Python** (`scripts/bt/btshell.py`)
-instalado por `scripts/bt/install.sh`; la app **solo lo habilita o
-deshabilita**, no implementa la terminal. Apagar el switch corta la terminal
+empaquetado en `/usr/local/sbin/dry-devil-btshell`; `scripts/bt/install.sh` es
+solo la vía de desarrollo. La app **solo lo habilita o deshabilita**, no
+implementa la terminal. Apagar el switch corta la terminal
 por Bluetooth y deja sin acceso remoto al operador conectado; no hay un canal
 alternativo desde la app. Detalle de capas y estados en
 [`docs/features/remote-control/flow.md`](features/remote-control/flow.md).

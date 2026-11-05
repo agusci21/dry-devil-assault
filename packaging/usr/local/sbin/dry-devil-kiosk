@@ -5,41 +5,115 @@
 # ejecutan si existe /etc/dry_devil/kiosk (ConditionPathExists). Este comando
 # crea o borra ese marcador y habilita/deshabilita las unidades.
 #
-# uso: dry-devil-kiosk {on|off|status}
+# uso: dry-devil-kiosk {on|off|status} [--json]
+#
+# `status --json` devuelve {"installed":bool,"enabled":bool,"active":bool,
+# "detail":"..."} sin cambiar el formato humano de `status`.
+# Este script es el ÚNICO opt-out explícito de display-autostart.timer.
 
 set -eu
 
-MARKER=/etc/dry_devil/kiosk
+MARKER="${DRY_DEVIL_KIOSK_MARKER:-/etc/dry_devil/kiosk}"
 UNITS="dry_devil.service display-autostart.timer"
 
 usage() {
-  echo "uso: $0 {on|off|status}" >&2
+  echo "uso: $0 {on|off|status} [--json]" >&2
   exit 2
 }
 
-case "${1:-}" in
+ACTION="${1:-}"
+[ -n "$ACTION" ] || usage
+shift || true
+JSON=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --json) JSON=1 ;;
+    -h|--help) usage ;;
+    *) echo "opción desconocida: $1" >&2; usage ;;
+  esac
+  shift
+done
+
+case "$ACTION" in
   on)
-    install -d -m 0755 /etc/dry_devil
+    install -d -m 0755 "$(dirname "$MARKER")"
     : >"$MARKER"
     systemctl daemon-reload
     systemctl enable $UNITS
-    echo "kiosco activado: la app arrancará con el escritorio."
-    echo "el timer comprobará la pantalla 5 s después del boot."
-    echo "sugerencia: sudo systemctl set-default multi-user.target"
+    # Arrancar el timer ahora para que la pantalla aparezca en este mismo
+    # arranque (por ejemplo durante el firstboot), sin exigir un segundo
+    # reboot. El timer sigue siendo el único que decide graphical/headless.
+    systemctl start display-autostart.timer 2>/dev/null || true
+    if [ "$JSON" -eq 1 ]; then
+      printf '{"ok":true,"action":"on","marker":"%s"}\n' "$MARKER"
+    else
+      echo "kiosco activado: la app arrancará con el escritorio."
+      echo "el timer comprueba la pantalla ahora y en cada boot."
+      echo "sugerencia: sudo systemctl set-default multi-user.target"
+    fi
     ;;
   off)
     systemctl disable --now $UNITS 2>/dev/null || true
     rm -f "$MARKER"
-    echo "kiosco desactivado: no se arrancará escritorio ni app automáticamente."
+    if [ "$JSON" -eq 1 ]; then
+      printf '{"ok":true,"action":"off"}\n'
+    else
+      echo "kiosco desactivado: no se arrancará escritorio ni app automáticamente."
+    fi
     ;;
   status)
-    if [ -e "$MARKER" ]; then
-      echo "kiosco: activado ($MARKER)"
-    else
-      echo "kiosco: desactivado (sin $MARKER)"
+    marker="ausente"
+    if [ -e "$MARKER" ]; then marker="presente"; fi
+    installed=true
+    enabled=false
+    active=false
+    timer_enabled="unknown"
+    timer_active="unknown"
+    app_active="unknown"
+
+    if command -v systemctl >/dev/null 2>&1; then
+      if systemctl is-enabled dry_devil.service >/dev/null 2>&1; then
+        app_enabled=true
+      else
+        app_enabled=false
+      fi
+      if systemctl is-enabled display-autostart.timer >/dev/null 2>&1; then
+        timer_enabled=enabled
+      else
+        timer_enabled=disabled
+      fi
+      if systemctl is-active dry_devil.service >/dev/null 2>&1; then
+        app_active=active
+      else
+        app_active=inactive
+      fi
+      if systemctl is-active display-autostart.timer >/dev/null 2>&1; then
+        timer_active=active
+      else
+        timer_active=inactive
+      fi
+      if [ -e "$MARKER" ] && [ "$app_enabled" = true ] && [ "$timer_enabled" = enabled ]; then
+        enabled=true
+      fi
+      if [ "$app_active" = active ]; then
+        active=true
+      fi
     fi
-    systemctl is-enabled $UNITS 2>/dev/null || true
-    systemctl is-active $UNITS 2>/dev/null || true
+
+    detail="marker=$marker app=$app_active timer_enabled=$timer_enabled timer_active=$timer_active"
+
+    if [ "$JSON" -eq 1 ]; then
+      printf '{"installed":%s,"enabled":%s,"active":%s,"detail":"%s"}\n' \
+        "$installed" "$enabled" "$active" "$detail"
+    else
+      if [ -e "$MARKER" ]; then
+        echo "kiosco: activado ($MARKER)"
+      else
+        echo "kiosco: desactivado (sin $MARKER)"
+      fi
+      systemctl is-enabled $UNITS 2>/dev/null || true
+      systemctl is-active $UNITS 2>/dev/null || true
+    fi
     ;;
   *)
     usage

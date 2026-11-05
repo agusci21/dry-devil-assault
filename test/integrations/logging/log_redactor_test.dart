@@ -42,7 +42,10 @@ void main() {
   test('redactValue handles every inline pattern independently', () {
     expect(LogRedactor.redactValue('--api-key=123'), '--api-key=***');
     expect(LogRedactor.redactValue('pass=123'), 'pass=***');
-    expect(LogRedactor.redactValue('postgres://u:p@db/x'), 'postgres://***@db/x');
+    expect(
+      LogRedactor.redactValue('postgres://u:p@db/x'),
+      'postgres://***@db/x',
+    );
     expect(LogRedactor.redactValue('plain'), 'plain');
   });
 }

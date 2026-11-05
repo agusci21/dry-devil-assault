@@ -217,10 +217,33 @@ fi
 
 run systemctl set-default multi-user.target
 
-if command -v dry-devil-kiosk >/dev/null 2>&1; then
-  run dry-devil-kiosk on
+KIOSK=/usr/local/sbin/dry-devil-kiosk
+if [ -x "$KIOSK" ]; then
+  run "$KIOSK" on
+  if [ "$DRY_RUN" -eq 0 ]; then
+    if [ ! -e /etc/dry_devil/kiosk ] || ! systemctl is-enabled display-autostart.timer >/dev/null 2>&1; then
+      log "error: el kiosco no quedó configurado (/etc/dry_devil/kiosk o display-autostart.timer)"
+      exit 1
+    fi
+  else
+    printf '[dry-run] verificar /etc/dry_devil/kiosk y display-autostart.timer\n'
+  fi
 else
   log "aviso: dry-devil-kiosk no está; el .deb debería instalarlo"
+fi
+
+FIELD=/usr/local/sbin/dry-devil-field
+if [ -x "$FIELD" ]; then
+  run "$FIELD" prepare
+  if [ "$DRY_RUN" -eq 0 ]; then
+    API_TOKEN="$("$FIELD" token 2>/dev/null || true)"
+    if [ -n "$API_TOKEN" ]; then
+      log "token de la API por WiFi (SECRETO, guardalo): $API_TOKEN"
+      log "URL: http://<ip-de-la-pi>:8766  (o https://<ip>:8767 si activás TLS)"
+    fi
+  fi
+else
+  log "aviso: dry-devil-field no está; se omite la preparación de campo"
 fi
 
 cat <<'EOF'
@@ -232,8 +255,12 @@ Listo. Reiniciá para aplicar los cambios de arranque:
 Después:
   journalctl -u display-autostart -b -f   # decisión de pantalla
   dry-devil-kiosk status                  # estado del kiosco
+  dry-devil-field status                  # Bluetooth, terminal, control, pareo
   systemctl status dry_devil              # app (solo con escritorio)
 
-Sin pantalla la Pi arranca headless. Con la LCD puesta y el overlay activo,
-tocá la pantalla durante CONFIRM_SECONDS para conservar el escritorio.
+La API por WiFi queda activa y el token se imprime arriba. El primer arranque
+abre una ventana de pareo Bluetooth de 300 s (DRY_DEVIL_PAIRING_SECONDS).
+Sin pantalla la Pi arranca headless y la API sigue disponible por el daemon.
+Con la LCD puesta y el overlay activo, tocá la pantalla durante
+CONFIRM_SECONDS para conservar el escritorio.
 EOF

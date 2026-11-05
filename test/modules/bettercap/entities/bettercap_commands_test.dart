@@ -34,17 +34,16 @@ void main() {
         'net.recon on',
         'net.probe on',
         'set arp.spoof.targets 192.168.1.20,192.168.1.30',
-        'set arp.spoof.internal false',
+        'set arp.spoof.internal true',
         'set arp.spoof.fullduplex true',
         'set arp.spoof.forwarding true',
         'set arp.spoof.skip_restore false',
+        'set arp.spoof.whitelist 192.168.1.10',
         'set arp.spoof.interval 1000',
         'arp.spoof on',
         'set net.sniff.verbose false',
         'set net.sniff.local false',
         'set net.sniff.filter not arp',
-        'set net.sniff.output '
-            '/var/log/dry_devil/bettercap/capture-20261030-120000-abcd.pcap',
         'net.sniff on',
         'set dns.spoof.domains lab.test,drydevil.lab',
         'set dns.spoof.address 192.168.1.10',
@@ -106,6 +105,7 @@ void main() {
         'set arp.spoof.fullduplex false',
         'set arp.spoof.forwarding false',
         'set arp.spoof.skip_restore false',
+        'set arp.spoof.whitelist 192.168.1.10',
         'set arp.spoof.interval 2000',
         'arp.ban on',
       ]);
@@ -184,7 +184,7 @@ void main() {
       }
     });
 
-    test('omite intervalo ARP nulo y filtro de sniff vacío', () {
+    test('omite intervalo ARP nulo y usa el filtro ligero por defecto', () {
       final bare = testPlan(
         techniques: const {
           BettercapTechnique.arpSpoof,
@@ -202,7 +202,7 @@ void main() {
       );
       expect(
         commands.where((command) => command.startsWith('set net.sniff.filter')),
-        isEmpty,
+        ['set net.sniff.filter not arp'],
       );
       expect(
         commands.where((command) => command.startsWith('set net.sniff.output')),

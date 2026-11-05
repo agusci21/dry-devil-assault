@@ -4,7 +4,23 @@ set -e
 chmod +x /opt/dry_devil/dry_devil || true
 chmod +x /opt/dry_devil/dry_devil_control || true
 chmod +x /usr/local/sbin/display-autostart || true
-chmod +x /usr/local/sbin/dry-devil-kiosk || true
+for script in /usr/local/sbin/dry-devil-*; do
+  [ -e "$script" ] && chmod +x "$script" || true
+done
+
+# La terminal Bluetooth abre una shell como BTSHELL_USER. El valor por defecto
+# del conffile es `faci`; si esa cuenta no existe pero sí el uid 1000, se ajusta
+# solo cuando el conffile conserva el valor de fábrica (no se pisa una edición
+# local del operador).
+if ! id -u faci >/dev/null 2>&1; then
+  default_user="$(id -nu 1000 2>/dev/null || true)"
+  if [ -n "$default_user" ] && [ -f /etc/default/dry-devil-btshell ]; then
+    if grep -qx 'BTSHELL_USER=faci' /etc/default/dry-devil-btshell; then
+      sed -i "s/^BTSHELL_USER=faci$/BTSHELL_USER=${default_user}/" \
+        /etc/default/dry-devil-btshell
+    fi
+  fi
+fi
 
 # Directorio de auditoría legible por el operador que entra por SSH. La app
 # también lo crea si falta, pero hacerlo aquí garantiza los permisos correctos
@@ -15,6 +31,11 @@ if command -v systemctl >/dev/null 2>&1; then
   systemctl daemon-reload || true
   # API de control headless (127.0.0.1:8765). No depende del kiosco ni de X.
   systemctl enable --now dry-devil-control || true
+  # Terminal Bluetooth y autoprovisión de campo: se habilitan sin arrancar
+  # ahora. La terminal arranca cuando el adaptador hci0 existe; firstboot solo
+  # corre en Raspberry Pi y una vez (ConditionPathExists).
+  systemctl enable dry-devil-btshell || true
+  systemctl enable dry-devil-firstboot || true
 fi
 
 # Instalar NO activa el kiosco ni toca el arranque del sistema. Las unidades
@@ -22,7 +43,9 @@ fi
 #   sudo dry-devil-kiosk on
 cat <<'EOF'
 dry-devil: instalado. El kiosco queda desactivado.
-dry-devil: para activarlo en este equipo (Raspberry Pi con pantalla):
+dry-devil: para preparar este equipo para campo (Bluetooth + terminal + control):
+dry-devil:   sudo dry-devil-field prepare
+dry-devil: para activar el kiosco en este equipo (Raspberry Pi con pantalla):
 dry-devil:   sudo dry-devil-kiosk on
 dry-devil:   sudo systemctl set-default multi-user.target
 EOF

@@ -44,15 +44,18 @@ void main() {
     await files.deleteFile(paths.pcapngPath);
   });
 
-  test('falls back to the system temp directory without path_provider', () async {
-    final files = HcxCaptureFiles();
-    final paths = await files.prepare('fallback');
-    addTearDown(() async {
-      final root = Directory(paths.hashPath).parent;
-      if (await root.exists()) await root.delete(recursive: true);
-    });
-    expect(paths.pcapngPath, contains('dry_devil/handshakes'));
-    await File(paths.hashPath).writeAsString('x');
-    expect(await files.readLines(paths.hashPath), ['x']);
-  });
+  test(
+    'falls back to the system temp directory without path_provider',
+    () async {
+      final files = HcxCaptureFiles();
+      final paths = await files.prepare('fallback');
+      addTearDown(() async {
+        final root = Directory(paths.hashPath).parent;
+        if (await root.exists()) await root.delete(recursive: true);
+      });
+      expect(paths.pcapngPath, contains('dry_devil/handshakes'));
+      await File(paths.hashPath).writeAsString('x');
+      expect(await files.readLines(paths.hashPath), ['x']);
+    },
+  );
 }

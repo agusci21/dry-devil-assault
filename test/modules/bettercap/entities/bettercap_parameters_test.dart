@@ -100,9 +100,9 @@ void main() {
     test('defaults del spec', () {
       const options = ArpSpoofOptions();
       expect(options.fullDuplex, isTrue);
-      expect(options.internal, isFalse);
+      expect(options.internal, isTrue);
       expect(options.intervalMs, 1000);
-      expect(ArpSpoofOptions.intervalPresets, [500, 1000, 2000]);
+      expect(ArpSpoofOptions.intervalPresets, [250, 500, 1000, 2000, 3000]);
     });
 
     test('copyWith permite quitar el intervalo', () {

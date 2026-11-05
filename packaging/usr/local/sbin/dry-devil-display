@@ -1,0 +1,90 @@
+#!/bin/sh
+# Activa, desactiva o informa el escritorio de Dry Devil sin tocar el timer.
+#
+# Uso: dry-devil-display {on|off|status} [--json]
+#
+# `on` arranca graphical.target; `off` vuelve a multi-user.target (headless).
+# NUNCA deshabilita display-autostart.timer: el único opt-out es
+# `dry-devil-kiosk off`.
+
+set -eu
+
+TIMER=display-autostart.timer
+
+usage() {
+  echo "uso: $0 {on|off|status} [--json]" >&2
+  exit 2
+}
+
+ACTION="${1:-}"
+[ -n "$ACTION" ] || usage
+shift || true
+JSON=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --json) JSON=1 ;;
+    -h|--help) usage ;;
+    *) echo "opción desconocida: $1" >&2; usage ;;
+  esac
+  shift
+done
+
+installed=false
+if command -v systemctl >/dev/null 2>&1; then
+  installed=true
+fi
+
+case "$ACTION" in
+  on)
+    if [ "$installed" != true ]; then
+      echo "display: systemctl no disponible" >&2
+      exit 3
+    fi
+    systemctl start graphical.target
+    if [ "$JSON" -eq 1 ]; then
+      printf '{"ok":true,"action":"on","target":"graphical"}\n'
+    else
+      echo "display: graphical.target iniciado"
+    fi
+    ;;
+  off)
+    if [ "$installed" = true ]; then
+      systemctl isolate multi-user.target
+    fi
+    if [ "$JSON" -eq 1 ]; then
+      printf '{"ok":true,"action":"off","target":"multi-user"}\n'
+    else
+      echo "display: vuelto a multi-user.target (headless)"
+    fi
+    ;;
+  status)
+    target_state=""
+    timer_enabled_raw=""
+    timer_active_raw=""
+    if [ "$installed" = true ]; then
+      target_state="$(systemctl is-active graphical.target 2>/dev/null || true)"
+      timer_enabled_raw="$(systemctl is-enabled "$TIMER" 2>/dev/null || true)"
+      timer_active_raw="$(systemctl is-active "$TIMER" 2>/dev/null || true)"
+    fi
+
+    enabled=false
+    case "$timer_enabled_raw" in
+      enabled|enabled-runtime|static|indirect|generated) enabled=true ;;
+    esac
+    active=false
+    [ "$target_state" = active ] && active=true
+    detail="graphical=${target_state:-unknown} timer_enabled=${timer_enabled_raw:-unknown} timer_active=${timer_active_raw:-unknown}"
+
+    if [ "$JSON" -eq 1 ]; then
+      printf '{"installed":%s,"enabled":%s,"active":%s,"target":"%s","timer_enabled":%s,"timer_active":%s,"detail":"%s"}\n' \
+        "$installed" "$enabled" "$active" "${target_state:-unknown}" "$enabled" \
+        "$([ "$timer_active_raw" = active ] && printf true || printf false)" "$detail"
+    else
+      echo "display: target graphical=${target_state:-unknown} timer_enabled=${timer_enabled_raw:-unknown} timer_active=${timer_active_raw:-unknown}"
+    fi
+    [ "$installed" = true ] || exit 3
+    ;;
+  *)
+    usage
+    ;;
+esac

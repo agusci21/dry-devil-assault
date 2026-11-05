@@ -1,0 +1,64 @@
+#!/bin/sh
+# Apaga o reinicia el equipo de forma segura (sync previo).
+#
+# Uso: dry-devil-poweroff {poweroff|reboot|status} [--json]
+#
+# La confirmación es responsabilidad de la UI del kiosco. Este script solo
+# sincroniza y delega en systemd, que registra la operación en el journal.
+
+set -eu
+
+usage() {
+  echo "uso: $0 {poweroff|reboot|status} [--json]" >&2
+  exit 2
+}
+
+ACTION="${1:-}"
+[ -n "$ACTION" ] || usage
+shift || true
+JSON=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --json) JSON=1 ;;
+    -h|--help) usage ;;
+    *) echo "opción desconocida: $1" >&2; usage ;;
+  esac
+  shift
+done
+
+installed=false
+if command -v systemctl >/dev/null 2>&1; then
+  installed=true
+fi
+
+case "$ACTION" in
+  poweroff|reboot)
+    if [ "$installed" != true ]; then
+      echo "poweroff: systemctl no disponible" >&2
+      exit 3
+    fi
+    sync || true
+    systemctl "$ACTION"
+    if [ "$JSON" -eq 1 ]; then
+      printf '{"ok":true,"action":"%s"}\n' "$ACTION"
+    else
+      echo "poweroff: $ACTION solicitado"
+    fi
+    ;;
+  status)
+    if [ "$JSON" -eq 1 ]; then
+      printf '{"installed":%s,"enabled":%s,"active":false,"detail":"systemctl %s"}\n' \
+        "$installed" "$installed" "$([ "$installed" = true ] && printf disponible || printf ausente)"
+    else
+      if [ "$installed" = true ]; then
+        echo "poweroff: disponible (systemctl)"
+      else
+        echo "poweroff: systemctl no disponible"
+      fi
+    fi
+    [ "$installed" = true ] || exit 3
+    ;;
+  *)
+    usage
+    ;;
+esac

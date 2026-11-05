@@ -9,10 +9,18 @@ void main() {
     test('exposes the documented fallback values', () {
       expect(AppSettings.schemaVersion, 1);
       expect(AppSettings.defaultDebugHttpPort, 80);
+      expect(AppSettings.defaultRemoteHttpPort, 8766);
+      expect(AppSettings.defaultRemoteHttpsPort, 8767);
       expect(AppSettings.defaults.logDirectory, isNull);
       expect(AppSettings.defaults.logLevel, AppLogLevel.info);
       expect(AppSettings.defaults.debugHttpEnabled, isFalse);
       expect(AppSettings.defaults.debugHttpPort, 80);
+      expect(AppSettings.defaults.remoteApiEnabled, isFalse);
+      expect(AppSettings.defaults.remoteHttpsEnabled, isFalse);
+      expect(AppSettings.defaults.remoteAuthEnabled, isTrue);
+      expect(AppSettings.defaults.remoteApiToken, '');
+      expect(AppSettings.defaults.remoteHttpPort, 8766);
+      expect(AppSettings.defaults.remoteHttpsPort, 8767);
       expect(
         AppSettings.defaults.bettercapNmapAssistLevel,
         NmapAssistLevel.pingSweep,
@@ -28,6 +36,12 @@ void main() {
         'logLevel': 'info',
         'debugHttpEnabled': false,
         'debugHttpPort': 80,
+        'remoteApiEnabled': false,
+        'remoteHttpsEnabled': false,
+        'remoteAuthEnabled': true,
+        'remoteApiToken': '',
+        'remoteHttpPort': 8766,
+        'remoteHttpsPort': 8767,
         'bettercapNmapAssistLevel': 1,
       });
     });
@@ -38,6 +52,12 @@ void main() {
         logLevel: AppLogLevel.debug,
         debugHttpEnabled: true,
         debugHttpPort: 8080,
+        remoteApiEnabled: true,
+        remoteHttpsEnabled: true,
+        remoteAuthEnabled: false,
+        remoteApiToken: 'abc123',
+        remoteHttpPort: 9000,
+        remoteHttpsPort: 9001,
         bettercapNmapAssistLevel: NmapAssistLevel.deepNames,
       );
 
@@ -47,6 +67,12 @@ void main() {
         'logLevel': 'debug',
         'debugHttpEnabled': true,
         'debugHttpPort': 8080,
+        'remoteApiEnabled': true,
+        'remoteHttpsEnabled': true,
+        'remoteAuthEnabled': false,
+        'remoteApiToken': 'abc123',
+        'remoteHttpPort': 9000,
+        'remoteHttpsPort': 9001,
         'bettercapNmapAssistLevel': 2,
       });
     });
@@ -157,6 +183,84 @@ void main() {
       expect(AppSettings.fromMap(const {}).debugHttpPort, 80);
     });
 
+    test('parses every remote access field', () {
+      final settings = AppSettings.fromMap({
+        'remoteApiEnabled': true,
+        'remoteHttpsEnabled': true,
+        'remoteAuthEnabled': false,
+        'remoteApiToken': 'token-value',
+        'remoteHttpPort': 9000,
+        'remoteHttpsPort': 9001,
+      });
+
+      expect(settings.remoteApiEnabled, isTrue);
+      expect(settings.remoteHttpsEnabled, isTrue);
+      expect(settings.remoteAuthEnabled, isFalse);
+      expect(settings.remoteApiToken, 'token-value');
+      expect(settings.remoteHttpPort, 9000);
+      expect(settings.remoteHttpsPort, 9001);
+    });
+
+    test('round-trips the remote access fields', () {
+      const settings = AppSettings(
+        remoteApiEnabled: true,
+        remoteHttpsEnabled: true,
+        remoteAuthEnabled: false,
+        remoteApiToken: 'roundtrip-token',
+        remoteHttpPort: 9000,
+        remoteHttpsPort: 9001,
+      );
+
+      expect(AppSettings.fromMap(settings.toMap()), settings);
+    });
+
+    test('tolerates wrong remote field types', () {
+      final settings = AppSettings.fromMap({
+        'remoteApiEnabled': 'true',
+        'remoteHttpsEnabled': 1,
+        'remoteAuthEnabled': 'false',
+        'remoteApiToken': 42,
+        'remoteHttpPort': '8766',
+        'remoteHttpsPort': 8766.0,
+      });
+
+      expect(settings.remoteApiEnabled, isFalse);
+      expect(settings.remoteHttpsEnabled, isFalse);
+      expect(settings.remoteAuthEnabled, isTrue);
+      expect(settings.remoteApiToken, '');
+      expect(settings.remoteHttpPort, 8766);
+      expect(settings.remoteHttpsPort, 8767);
+    });
+
+    test('accepts only integer remote ports in the valid range', () {
+      for (final port in <Object?>[0, 65536, -1, 1.5, '8080', null]) {
+        final settings = AppSettings.fromMap({'remoteHttpPort': port});
+
+        expect(settings.remoteHttpPort, AppSettings.defaultRemoteHttpPort);
+      }
+      expect(AppSettings.fromMap({'remoteHttpPort': 1}).remoteHttpPort, 1);
+      expect(
+        AppSettings.fromMap({'remoteHttpPort': 65535}).remoteHttpPort,
+        65535,
+      );
+      expect(AppSettings.fromMap({'remoteHttpsPort': 1}).remoteHttpsPort, 1);
+      expect(
+        AppSettings.fromMap({'remoteHttpsPort': 65535}).remoteHttpsPort,
+        65535,
+      );
+    });
+
+    test('keeps the defaults when remote keys are absent', () {
+      final settings = AppSettings.fromMap(const <String, Object?>{});
+
+      expect(settings.remoteApiEnabled, isFalse);
+      expect(settings.remoteHttpsEnabled, isFalse);
+      expect(settings.remoteAuthEnabled, isTrue);
+      expect(settings.remoteApiToken, '');
+      expect(settings.remoteHttpPort, 8766);
+      expect(settings.remoteHttpsPort, 8767);
+    });
+
     test('parses every Bettercap Nmap assist level from an int', () {
       expect(
         AppSettings.fromMap({'bettercapNmapAssistLevel': 0})
@@ -199,6 +303,10 @@ void main() {
       expect(settings.debugHttpEnabled, isTrue);
       expect(settings.debugHttpPort, 8080);
       expect(settings.bettercapNmapAssistLevel, NmapAssistLevel.pingSweep);
+      expect(settings.remoteApiEnabled, isFalse);
+      expect(settings.remoteAuthEnabled, isTrue);
+      expect(settings.remoteHttpPort, 8766);
+      expect(settings.remoteHttpsPort, 8767);
     });
   });
 
@@ -234,6 +342,25 @@ void main() {
       expect(updated.logLevel, AppLogLevel.warning);
       expect(updated.debugHttpEnabled, isTrue);
       expect(updated.debugHttpPort, 8080);
+    });
+
+    test('updates the remote access fields', () {
+      final updated = original.copyWith(
+        remoteApiEnabled: true,
+        remoteHttpsEnabled: true,
+        remoteAuthEnabled: false,
+        remoteApiToken: 'new-token',
+        remoteHttpPort: 9000,
+        remoteHttpsPort: 9001,
+      );
+
+      expect(updated.remoteApiEnabled, isTrue);
+      expect(updated.remoteHttpsEnabled, isTrue);
+      expect(updated.remoteAuthEnabled, isFalse);
+      expect(updated.remoteApiToken, 'new-token');
+      expect(updated.remoteHttpPort, 9000);
+      expect(updated.remoteHttpsPort, 9001);
+      expect(updated.logDirectory, '/old');
     });
 
     test('keeps the current values when no argument is provided', () {
@@ -283,7 +410,14 @@ void main() {
         AppLogLevel.error,
         true,
         9090,
+        false,
+        false,
+        true,
+        '',
+        8766,
+        8767,
         NmapAssistLevel.pingSweep,
+        null,
       ]);
       expect(
         settings,

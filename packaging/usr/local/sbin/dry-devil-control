@@ -1,0 +1,93 @@
+#!/bin/sh
+# Habilita, deshabilita o informa el servidor de control de Dry Devil.
+#
+# Uso: dry-devil-control {on|off|status} [--json]
+#
+# Gestiona dry-devil-control.service (NDJSON headless en 127.0.0.1:8765).
+# Idempotente; no toca display-autostart.timer.
+
+set -eu
+
+UNIT=dry-devil-control.service
+
+usage() {
+  echo "uso: $0 {on|off|status} [--json]" >&2
+  exit 2
+}
+
+ACTION="${1:-}"
+[ -n "$ACTION" ] || usage
+shift || true
+JSON=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --json) JSON=1 ;;
+    -h|--help) usage ;;
+    *) echo "opción desconocida: $1" >&2; usage ;;
+  esac
+  shift
+done
+
+installed=false
+if command -v systemctl >/dev/null 2>&1; then
+  installed=true
+fi
+
+case "$ACTION" in
+  on)
+    if [ "$installed" != true ]; then
+      echo "control: systemctl no disponible" >&2
+      exit 3
+    fi
+    systemctl enable --now "$UNIT"
+    if [ "$JSON" -eq 1 ]; then
+      printf '{"ok":true,"action":"on","unit":"%s"}\n' "$UNIT"
+    else
+      echo "control: habilitado ($UNIT)"
+    fi
+    ;;
+  off)
+    if [ "$installed" = true ]; then
+      systemctl disable --now "$UNIT" >/dev/null 2>&1 || true
+    fi
+    if [ "$JSON" -eq 1 ]; then
+      printf '{"ok":true,"action":"off","unit":"%s"}\n' "$UNIT"
+    else
+      echo "control: deshabilitado ($UNIT)"
+    fi
+    ;;
+  status)
+    load=""
+    active_state=""
+    unit_file_state=""
+    if [ "$installed" = true ]; then
+      raw="$(systemctl show -p LoadState -p ActiveState -p UnitFileState "$UNIT" 2>/dev/null || true)"
+      load="$(printf '%s\n' "$raw" | sed -n 's/^LoadState=//p')"
+      active_state="$(printf '%s\n' "$raw" | sed -n 's/^ActiveState=//p')"
+      unit_file_state="$(printf '%s\n' "$raw" | sed -n 's/^UnitFileState=//p')"
+    fi
+
+    enabled=false
+    case "$unit_file_state" in
+      enabled|enabled-runtime|static|indirect|generated) enabled=true ;;
+    esac
+    active=false
+    [ "$active_state" = active ] && active=true
+    unit_installed=false
+    if [ "$installed" = true ] && [ "$load" != not-found ]; then
+      unit_installed=true
+    fi
+    detail="load=${load:-unknown} active=${active_state:-unknown} unitfile=${unit_file_state:-unknown}"
+
+    if [ "$JSON" -eq 1 ]; then
+      printf '{"installed":%s,"enabled":%s,"active":%s,"unit":"%s","detail":"%s"}\n' \
+        "$unit_installed" "$enabled" "$active" "$UNIT" "$detail"
+    else
+      echo "control: load=${load:-unknown} active=${active_state:-unknown} unitfile=${unit_file_state:-unknown}"
+    fi
+    [ "$unit_installed" = true ] || exit 3
+    ;;
+  *)
+    usage
+    ;;
+esac

@@ -94,8 +94,8 @@ void main() {
       expect(state.visibleEvents, isEmpty);
       expect(state.olderEventsCount, 0);
       expect(state.isEngineReady, isFalse);
-      expect(state.planTotalSeconds, 300);
-      expect(state.remainingSeconds, 300);
+      expect(state.planTotalSeconds, 0);
+      expect(state.remainingSeconds, 0);
     });
   });
 

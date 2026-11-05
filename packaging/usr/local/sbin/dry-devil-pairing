@@ -1,0 +1,201 @@
+#!/bin/sh
+# Ventana de pareo Bluetooth bajo demanda de Dry Devil.
+#
+# Uso: dry-devil-pairing {on|off|status} [--seconds=N] [--json]
+#
+# `on` enciende power/pairable/discoverable, arranca el agente root
+# (NoInputNoOutput) y programa el apagado automático. `off` detiene el agente y
+# apaga discoverable/pairable. No deja un agente permanente ni toca
+# display-autostart.timer.
+
+set -eu
+
+SBIN="${DRY_DEVIL_SBIN:-/usr/local/sbin}"
+RUN_DIR="${DRY_DEVIL_RUN_DIR:-/run/dry-devil}"
+PID_FILE="$RUN_DIR/btdiscover.pid"
+DEADLINE_FILE="$RUN_DIR/pairing.deadline"
+AGENT="${DRY_DEVIL_BTAGENT:-$SBIN/dry-devil-btagent}"
+
+usage() {
+  echo "uso: $0 {on|off|status} [--seconds=N] [--json]" >&2
+  exit 2
+}
+
+ACTION="${1:-}"
+[ -n "$ACTION" ] || usage
+shift || true
+DURATION=120
+JSON=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --seconds=*) DURATION="${1#*=}" ;;
+    --json) JSON=1 ;;
+    -h|--help) usage ;;
+    *) echo "opción desconocida: $1" >&2; usage ;;
+  esac
+  shift
+done
+
+case "$DURATION" in
+  ''|*[!0-9]*) echo "pairing: --seconds debe ser un entero positivo" >&2; usage ;;
+esac
+[ "$DURATION" -ge 1 ] || { echo "pairing: --seconds debe ser >= 1" >&2; usage; }
+
+installed=false
+if command -v bluetoothctl >/dev/null 2>&1 && [ -x "$AGENT" ]; then
+  installed=true
+fi
+
+agent_running() {
+  pid="$(cat "$PID_FILE" 2>/dev/null || true)"
+  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+    return 0
+  fi
+  return 1
+}
+
+read_show_field() {
+  show_text="$1"
+  match="$2"
+  printf '%s\n' "$show_text" | sed -n "s/.*$match:[[:space:]]*\\([a-zA-Z]*\\).*/\\1/p" | head -n1
+}
+
+bool_for_show() {
+  show_text="$1"
+  field="$2"
+  value="$(read_show_field "$show_text" "$field")"
+  [ "$value" = yes ]
+}
+
+print_action() {
+  action="$1"
+  if [ "$JSON" -eq 1 ]; then
+    printf '{"ok":true,"action":"%s","seconds":%s}\n' "$action" "$DURATION"
+  else
+    case "$action" in
+      on) echo "pairing: ventana de ${DURATION}s activa (discoverable + agente)" ;;
+      off) echo "pairing: ventana cerrada (discoverable y agente apagados)" ;;
+    esac
+  fi
+}
+
+start_pairing() {
+  if [ "$installed" != true ]; then
+    echo "pairing: faltan bluetoothctl o $AGENT (instalá bluez/python3-dbus)" >&2
+    exit 3
+  fi
+
+  install -d -m 0700 "$RUN_DIR"
+
+  bluetoothctl power on >/dev/null 2>&1 || true
+  bluetoothctl pairable on >/dev/null 2>&1 || true
+  bluetoothctl discoverable on >/dev/null 2>&1 || true
+
+  if ! agent_running; then
+    "$AGENT" --seconds="$DURATION" >/dev/null 2>&1 &
+    agent_pid=$!
+    printf '%s\n' "$agent_pid" >"$PID_FILE"
+    # El agente puede morir al instante si falta python3-dbus o la política
+    # D-Bus. En ese caso no dejamos el adaptador discoverable.
+    sleep 0.3
+    if ! kill -0 "$agent_pid" 2>/dev/null; then
+      bluetoothctl discoverable off >/dev/null 2>&1 || true
+      bluetoothctl pairable off >/dev/null 2>&1 || true
+      rm -f "$PID_FILE" "$DEADLINE_FILE"
+      echo "pairing: el agente no arrancó (revisá python3-dbus y el journal)" >&2
+      exit 3
+    fi
+  fi
+
+  now="$(date +%s)"
+  deadline=$((now + DURATION))
+  printf '%s\n' "$deadline" >"$DEADLINE_FILE"
+
+  # Cierre automático por systemd si está disponible; si no, un sleep en
+  # segundo plano. El fallback es deliberadamente best-effort: el `off`
+  # explícito siempre funciona.
+  if command -v systemd-run >/dev/null 2>&1; then
+    if ! systemd-run --on-active="$DURATION" --unit=dry-devil-pairing-off \
+      "$0" off >/dev/null 2>&1; then
+      (sleep "$DURATION"; "$0" off >/dev/null 2>&1) &
+    fi
+  else
+    (sleep "$DURATION"; "$0" off >/dev/null 2>&1) &
+  fi
+
+  print_action on
+}
+
+stop_pairing() {
+  if [ -r "$PID_FILE" ]; then
+    agent_pid="$(cat "$PID_FILE" 2>/dev/null || true)"
+    if [ -n "$agent_pid" ] && kill -0 "$agent_pid" 2>/dev/null; then
+      kill "$agent_pid" 2>/dev/null || true
+      attempts=0
+      while kill -0 "$agent_pid" 2>/dev/null && [ "$attempts" -lt 20 ]; do
+        sleep 0.1
+        attempts=$((attempts + 1))
+      done
+      if kill -0 "$agent_pid" 2>/dev/null; then
+        kill -9 "$agent_pid" 2>/dev/null || true
+      fi
+    fi
+  fi
+  rm -f "$PID_FILE" "$DEADLINE_FILE"
+
+  if command -v bluetoothctl >/dev/null 2>&1; then
+    bluetoothctl discoverable off >/dev/null 2>&1 || true
+    bluetoothctl pairable off >/dev/null 2>&1 || true
+  fi
+
+  print_action off
+}
+
+show_status() {
+  remaining=0
+  if [ -r "$DEADLINE_FILE" ]; then
+    deadline="$(cat "$DEADLINE_FILE" 2>/dev/null || true)"
+    case "$deadline" in
+      ''|*[!0-9]*) deadline=0 ;;
+    esac
+    now="$(date +%s)"
+    if [ "$deadline" -gt "$now" ]; then
+      remaining=$((deadline - now))
+    fi
+  fi
+
+  discoverable=false
+  pairable=false
+  if command -v bluetoothctl >/dev/null 2>&1; then
+    show_text="$(bluetoothctl show 2>/dev/null || true)"
+    discoverable=false
+    pairable=false
+    if bool_for_show "$show_text" Discoverable; then discoverable=true; fi
+    if bool_for_show "$show_text" Pairable; then pairable=true; fi
+  fi
+
+  agent=false
+  if agent_running; then agent=true; fi
+
+  enabled=false
+  if [ "$discoverable" = true ] && [ "$agent" = true ]; then
+    enabled=true
+  fi
+  active="$enabled"
+  detail="remaining=${remaining}s discoverable=$discoverable pairable=$pairable agent=$agent"
+
+  if [ "$JSON" -eq 1 ]; then
+    printf '{"installed":%s,"enabled":%s,"active":%s,"remaining":%s,"discoverable":%s,"pairable":%s,"agent":%s,"detail":"%s"}\n' \
+      "$installed" "$enabled" "$active" "$remaining" "$discoverable" "$pairable" "$agent" "$detail"
+  else
+    echo "pairing: restante=${remaining}s discoverable=$discoverable pairable=$pairable agente=$agent"
+  fi
+  [ "$installed" = true ] || exit 3
+}
+
+case "$ACTION" in
+  on) start_pairing ;;
+  off) stop_pairing ;;
+  status) show_status ;;
+  *) usage ;;
+esac

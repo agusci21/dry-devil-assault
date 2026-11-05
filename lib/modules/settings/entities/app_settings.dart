@@ -14,6 +14,12 @@ final class AppSettings extends Equatable {
     this.logLevel = AppLogLevel.info,
     this.debugHttpEnabled = false,
     this.debugHttpPort = defaultDebugHttpPort,
+    this.remoteApiEnabled = false,
+    this.remoteHttpsEnabled = false,
+    this.remoteAuthEnabled = true,
+    this.remoteApiToken = '',
+    this.remoteHttpPort = defaultRemoteHttpPort,
+    this.remoteHttpsPort = defaultRemoteHttpsPort,
     this.bettercapNmapAssistLevel = NmapAssistLevel.defaultLevel,
     this.openvasEndpoint,
   });
@@ -23,6 +29,12 @@ final class AppSettings extends Equatable {
 
   /// Port used when the stored value is missing or invalid.
   static const int defaultDebugHttpPort = 80;
+
+  /// Port used by the remote control API over plain HTTP.
+  static const int defaultRemoteHttpPort = 8766;
+
+  /// Port used by the remote control API over HTTPS.
+  static const int defaultRemoteHttpsPort = 8767;
 
   /// Settings used when nothing has been persisted yet.
   static const AppSettings defaults = AppSettings();
@@ -43,6 +55,33 @@ final class AppSettings extends Equatable {
   /// strict. Invalid values fall back to [defaultDebugHttpPort].
   final int debugHttpPort;
 
+  /// Whether the remote control API listener is enabled.
+  final bool remoteApiEnabled;
+
+  /// Whether the remote control API is served over HTTPS.
+  final bool remoteHttpsEnabled;
+
+  /// Whether the remote control API requires the bearer token.
+  final bool remoteAuthEnabled;
+
+  /// Bearer token for the remote control API.
+  ///
+  /// An empty value means "generate one on startup"; the generation itself is
+  /// a service concern, never a parsing side effect.
+  final String remoteApiToken;
+
+  /// Plain HTTP port for the remote control API.
+  ///
+  /// Accepted only as an actual [int] in `1..65535`; anything else falls back
+  /// to [defaultRemoteHttpPort].
+  final int remoteHttpPort;
+
+  /// HTTPS port for the remote control API.
+  ///
+  /// Accepted only as an actual [int] in `1..65535`; anything else falls back
+  /// to [defaultRemoteHttpsPort].
+  final int remoteHttpsPort;
+
   /// How much Nmap assistance the Bettercap module may use.
   ///
   /// Persisted values are accepted only as an actual [int] mapping to a
@@ -62,6 +101,12 @@ final class AppSettings extends Equatable {
     AppLogLevel? logLevel,
     bool? debugHttpEnabled,
     int? debugHttpPort,
+    bool? remoteApiEnabled,
+    bool? remoteHttpsEnabled,
+    bool? remoteAuthEnabled,
+    String? remoteApiToken,
+    int? remoteHttpPort,
+    int? remoteHttpsPort,
     NmapAssistLevel? bettercapNmapAssistLevel,
     OpenVasEndpoint? openvasEndpoint,
     bool clearOpenvasEndpoint = false,
@@ -73,6 +118,12 @@ final class AppSettings extends Equatable {
       logLevel: logLevel ?? this.logLevel,
       debugHttpEnabled: debugHttpEnabled ?? this.debugHttpEnabled,
       debugHttpPort: debugHttpPort ?? this.debugHttpPort,
+      remoteApiEnabled: remoteApiEnabled ?? this.remoteApiEnabled,
+      remoteHttpsEnabled: remoteHttpsEnabled ?? this.remoteHttpsEnabled,
+      remoteAuthEnabled: remoteAuthEnabled ?? this.remoteAuthEnabled,
+      remoteApiToken: remoteApiToken ?? this.remoteApiToken,
+      remoteHttpPort: remoteHttpPort ?? this.remoteHttpPort,
+      remoteHttpsPort: remoteHttpsPort ?? this.remoteHttpsPort,
       bettercapNmapAssistLevel:
           bettercapNmapAssistLevel ?? this.bettercapNmapAssistLevel,
       openvasEndpoint: clearOpenvasEndpoint
@@ -88,6 +139,12 @@ final class AppSettings extends Equatable {
       'logLevel': logLevel.name,
       'debugHttpEnabled': debugHttpEnabled,
       'debugHttpPort': debugHttpPort,
+      'remoteApiEnabled': remoteApiEnabled,
+      'remoteHttpsEnabled': remoteHttpsEnabled,
+      'remoteAuthEnabled': remoteAuthEnabled,
+      'remoteApiToken': remoteApiToken,
+      'remoteHttpPort': remoteHttpPort,
+      'remoteHttpsPort': remoteHttpsPort,
       'bettercapNmapAssistLevel': bettercapNmapAssistLevel.value,
       if (openvasEndpoint != null) 'openvasEndpoint': openvasEndpoint!.toMap(),
     };
@@ -127,6 +184,31 @@ final class AppSettings extends Equatable {
         ? rawDebugHttpPort
         : defaultDebugHttpPort;
 
+    final rawRemoteApiEnabled = map['remoteApiEnabled'];
+    final remoteApiEnabled = rawRemoteApiEnabled is bool && rawRemoteApiEnabled;
+
+    final rawRemoteHttpsEnabled = map['remoteHttpsEnabled'];
+    final remoteHttpsEnabled =
+        rawRemoteHttpsEnabled is bool && rawRemoteHttpsEnabled;
+
+    // Absent or invalid keeps authentication enabled: the safe default.
+    final rawRemoteAuthEnabled = map['remoteAuthEnabled'];
+    final remoteAuthEnabled = rawRemoteAuthEnabled is bool
+        ? rawRemoteAuthEnabled
+        : true;
+
+    final rawRemoteApiToken = map['remoteApiToken'];
+    final remoteApiToken = rawRemoteApiToken is String ? rawRemoteApiToken : '';
+
+    final remoteHttpPort = _parsePort(
+      map['remoteHttpPort'],
+      defaultRemoteHttpPort,
+    );
+    final remoteHttpsPort = _parsePort(
+      map['remoteHttpsPort'],
+      defaultRemoteHttpsPort,
+    );
+
     final rawNmapAssistLevel = map['bettercapNmapAssistLevel'];
     final bettercapNmapAssistLevel = NmapAssistLevel.fromValue(
       rawNmapAssistLevel is int ? rawNmapAssistLevel : null,
@@ -141,9 +223,20 @@ final class AppSettings extends Equatable {
       logLevel: logLevel,
       debugHttpEnabled: debugHttpEnabled,
       debugHttpPort: debugHttpPort,
+      remoteApiEnabled: remoteApiEnabled,
+      remoteHttpsEnabled: remoteHttpsEnabled,
+      remoteAuthEnabled: remoteAuthEnabled,
+      remoteApiToken: remoteApiToken,
+      remoteHttpPort: remoteHttpPort,
+      remoteHttpsPort: remoteHttpsPort,
       bettercapNmapAssistLevel: bettercapNmapAssistLevel,
       openvasEndpoint: openvasEndpoint,
     );
+  }
+
+  /// Parses a port strictly: only an actual [int] in `1..65535` is accepted.
+  static int _parsePort(Object? raw, int fallback) {
+    return raw is int && raw >= 1 && raw <= 65535 ? raw : fallback;
   }
 
   @override
@@ -152,6 +245,12 @@ final class AppSettings extends Equatable {
     logLevel,
     debugHttpEnabled,
     debugHttpPort,
+    remoteApiEnabled,
+    remoteHttpsEnabled,
+    remoteAuthEnabled,
+    remoteApiToken,
+    remoteHttpPort,
+    remoteHttpsPort,
     bettercapNmapAssistLevel,
     openvasEndpoint,
   ];

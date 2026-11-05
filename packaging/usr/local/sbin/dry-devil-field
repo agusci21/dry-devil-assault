@@ -1,0 +1,215 @@
+#!/bin/sh
+# Prepara, autoprovisiona o informa el estado de campo de Dry Devil.
+#
+# Uso: dry-devil-field {prepare|firstboot|status|token} [--json]
+#
+# prepare:   kiosco + bluetooth + terminal + control + provisión opcional.
+# firstboot: si es Raspberry Pi y DRY_DEVIL_AUTOPROVISION != 0, ejecuta
+#            prepare y abre una ventana de pareo; deja el marcador
+#            /etc/dry-devil/field-configured para no repetirse.
+# status:    resumen JSON de todos los scripts de campo.
+# token:     imprime el token de la API por WiFi (secreto) para parear el
+#            celular cuando no hay pantalla. Detiene el daemon mientras lee la
+#            caja Hive y lo vuelve a arrancar.
+#
+# No toca display-autostart.timer. Es idempotente. Para tests, DRY_DEVIL_FORCE_PI
+# fuerza la detección de Pi (0/1) y DRY_DEVIL_DEFAULTS permite usar otro archivo
+# de defaults.
+
+set -eu
+
+SBIN="${DRY_DEVIL_SBIN:-/usr/local/sbin}"
+DEFAULTS="${DRY_DEVIL_DEFAULTS:-/etc/default/dry-devil}"
+FIELD_STATE="${DRY_DEVIL_FIELD_STATE:-/etc/dry-devil/field-configured}"
+PROVISION="${DRY_DEVIL_PROVISION:-/opt/dry_devil/dry_devil_provision}"
+DATA_DIR="${DRY_DEVIL_DATA_DIR:-/root/.local/share/com.example.dry_devil}"
+
+usage() {
+  echo "uso: $0 {prepare|firstboot|status|token} [--json]" >&2
+  exit 2
+}
+
+is_pi() {
+  case "${DRY_DEVIL_FORCE_PI:-}" in
+    0) return 1 ;;
+    1) return 0 ;;
+  esac
+  [ -r /proc/device-tree/model ] &&
+    tr -d '\0' </proc/device-tree/model | grep -qi 'raspberry pi'
+}
+
+run_action() {
+  script="$1"
+  action="$2"
+  shift 2
+  if [ ! -x "$SBIN/dry-devil-$script" ]; then
+    return 1
+  fi
+  "$SBIN/dry-devil-$script" "$action" "$@" >/dev/null 2>&1
+}
+
+do_prepare() {
+  quiet="${1:-}"
+
+  r_kiosk=failed
+  r_bluetooth=failed
+  r_terminal=failed
+  r_control=failed
+  r_provision=skipped
+
+  if run_action kiosk on; then r_kiosk=ok; fi
+  if run_action bluetooth on; then r_bluetooth=ok; fi
+  if run_action terminal on; then r_terminal=ok; fi
+  if run_action control on; then r_control=ok; fi
+
+  if [ -x "$PROVISION" ]; then
+    # El daemon comparte la caja Hive con el kiosco; Hive permite un solo
+    # proceso por caja. Se detiene mientras se escribe la configuración y se
+    # vuelve a arrancar para que lea el token/puertos nuevos.
+    if command -v systemctl >/dev/null 2>&1; then
+      systemctl stop dry-devil-control.service >/dev/null 2>&1 || true
+    fi
+    if "$PROVISION" --enable-remote --data-dir "$DATA_DIR" >/dev/null 2>&1; then
+      r_provision=ok
+    else
+      sleep 1
+      if "$PROVISION" --enable-remote --data-dir "$DATA_DIR" >/dev/null 2>&1; then
+        r_provision=ok
+      else
+        r_provision=failed
+      fi
+    fi
+    if command -v systemctl >/dev/null 2>&1; then
+      systemctl start dry-devil-control.service >/dev/null 2>&1 || true
+    fi
+  fi
+
+  ok=true
+  for result in "$r_kiosk" "$r_bluetooth" "$r_terminal" "$r_control" "$r_provision"; do
+    case "$result" in
+      failed) ok=false ;;
+    esac
+  done
+
+  if [ "$quiet" != quiet ]; then
+    if [ "$JSON" -eq 1 ]; then
+      printf '{"action":"prepare","ok":%s,"steps":{"kiosk":"%s","bluetooth":"%s","terminal":"%s","control":"%s","provision":"%s"}}\n' \
+        "$ok" "$r_kiosk" "$r_bluetooth" "$r_terminal" "$r_control" "$r_provision"
+    else
+      echo "field: kiosk=$r_kiosk bluetooth=$r_bluetooth terminal=$r_terminal control=$r_control provision=$r_provision"
+    fi
+  fi
+
+  [ "$ok" = true ]
+}
+
+firstboot() {
+  is_pi || return 0
+
+  if [ -r "$DEFAULTS" ] && [ -z "${DRY_DEVIL_AUTOPROVISION+x}" ]; then
+    # shellcheck source=/dev/null
+    . "$DEFAULTS"
+  fi
+  : "${DRY_DEVIL_AUTOPROVISION:=1}"
+  : "${DRY_DEVIL_PAIRING_SECONDS:=300}"
+
+  if [ "$DRY_DEVIL_AUTOPROVISION" = "0" ]; then
+    return 0
+  fi
+
+  if ! do_prepare quiet; then
+    echo "field: firstboot no pudo preparar el equipo; no se crea $FIELD_STATE" >&2
+    return 1
+  fi
+
+  if ! run_action pairing on "--seconds=$DRY_DEVIL_PAIRING_SECONDS"; then
+    # La API y el kiosco ya quedaron preparados; el pareo se puede abrir
+    # después desde Ajustes → Control remoto o con dry-devil-pairing on.
+    echo "field: aviso: no se pudo abrir la ventana de pareo; se puede abrir después" >&2
+  fi
+
+  install -d -m 0755 "$(dirname "$FIELD_STATE")" || true
+  umask 077
+  : >"$FIELD_STATE"
+  chmod 0600 "$FIELD_STATE"
+
+  if [ "$JSON" -eq 1 ]; then
+    printf '{"action":"firstboot","ok":true,"marker":"%s","pairing_seconds":%s}\n' \
+      "$FIELD_STATE" "$DRY_DEVIL_PAIRING_SECONDS"
+  else
+    echo "field: primer arranque configurado; pareo abierto ${DRY_DEVIL_PAIRING_SECONDS}s"
+  fi
+}
+
+status_script_json() {
+  name="$1"
+  if [ -x "$SBIN/dry-devil-$name" ]; then
+    out="$("$SBIN/dry-devil-$name" status --json 2>/dev/null || true)"
+    case "$out" in
+      \{*) printf '%s' "$out" ;;
+      *) printf 'null' ;;
+    esac
+  else
+    printf 'null'
+  fi
+}
+
+field_token() {
+  if [ ! -x "$PROVISION" ]; then
+    echo "field: falta $PROVISION (actualizá el paquete .deb)" >&2
+    exit 3
+  fi
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl stop dry-devil-control.service >/dev/null 2>&1 || true
+  fi
+  token="$("$PROVISION" --print-token --data-dir "$DATA_DIR" 2>/dev/null || true)"
+  token_status=$?
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl start dry-devil-control.service >/dev/null 2>&1 || true
+  fi
+  if [ "$token_status" -ne 0 ] || [ -z "$token" ]; then
+    echo "field: no hay token de API configurado; ejecutá 'dry-devil-field prepare'" >&2
+    exit 1
+  fi
+  printf '%s\n' "$token"
+}
+
+show_status() {
+  if [ "$JSON" -eq 1 ]; then
+    printf '{"installed":true'
+    for name in kiosk bluetooth terminal control pairing display; do
+      printf ',"%s":' "$name"
+      status_script_json "$name"
+    done
+    printf '}\n'
+  else
+    for name in kiosk bluetooth terminal control pairing display; do
+      if [ -x "$SBIN/dry-devil-$name" ]; then
+        "$SBIN/dry-devil-$name" status 2>/dev/null || true
+      else
+        echo "$name: no instalado"
+      fi
+    done
+  fi
+}
+
+ACTION="${1:-}"
+[ -n "$ACTION" ] || usage
+shift || true
+JSON=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --json) JSON=1 ;;
+    -h|--help) usage ;;
+    *) echo "opción desconocida: $1" >&2; usage ;;
+  esac
+  shift
+done
+
+case "$ACTION" in
+  prepare) do_prepare ;;
+  firstboot) firstboot ;;
+  status) show_status ;;
+  token) field_token ;;
+  *) usage ;;
+esac

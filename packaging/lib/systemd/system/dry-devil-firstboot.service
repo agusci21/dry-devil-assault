@@ -1,0 +1,18 @@
+[Unit]
+Description=Dry Devil — autoprovisión de campo en el primer arranque
+Documentation=file:/opt/dry_devil/docs/features/field-ready/overview.md
+ConditionPathExists=/proc/device-tree/model
+ConditionPathExists=!/etc/dry-devil/field-configured
+After=local-fs.target bluetooth.service
+# La provisión escribe la caja Hive que también usan el daemon y el kiosco:
+# debe terminar antes de que cualquiera de los dos la abra.
+Before=dry-devil-control.service display-autostart.timer
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/default/dry-devil
+ExecStart=/usr/local/sbin/dry-devil-field firstboot
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target

@@ -3,10 +3,18 @@ set -e
 
 if command -v systemctl >/dev/null 2>&1; then
   systemctl disable --now dry_devil.service display-autostart.timer || true
+  systemctl disable --now dry-devil-control.service dry-devil-btshell.service \
+    dry-devil-firstboot.service dry-devil-hotspot.service || true
   systemctl daemon-reload || true
 fi
 
 # El marcador de kiosco lo crea dry-devil-kiosk on; no debe sobrevivir a un purge.
 rm -f /etc/dry_devil/kiosk
+
+# En un purge se borra el estado de campo (marcador de firstboot, hotspot.env y
+# certificados TLS) para que una reinstalación vuelva a autoprovisionar.
+if [ "${1:-}" = "purge" ]; then
+  rm -rf /etc/dry-devil
+fi
 
 exit 0

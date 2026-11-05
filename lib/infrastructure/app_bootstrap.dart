@@ -9,10 +9,15 @@ import 'package:dry_devil/core/logging/i_log_feed.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
 import 'package:dry_devil/integrations/storage/hive_bootstrap.dart';
 import 'package:dry_devil/integrations/storage/i_settings_store.dart';
+import 'package:dry_devil/integrations/systemd/i_remote_access_daemon.dart';
 import 'package:dry_devil/modules/control_api/services/control_server/i_control_server.dart';
 import 'package:dry_devil/modules/control_api/services/control_server/input_output/start_control_server_output.dart';
 import 'package:dry_devil/modules/debug_http/services/debug_http/i_debug_http_service.dart';
 import 'package:dry_devil/modules/debug_http/services/debug_http/input_output/start_debug_http/start_debug_http_input.dart';
+import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/i_remote_access_runtime.dart';
+import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/input_output/apply/apply_remote_access_input.dart';
+import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/input_output/status/remote_api_status_input.dart';
+import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/input_output/status/remote_api_status_output.dart';
 import 'package:dry_devil/modules/settings/entities/app_settings.dart';
 
 /// Boot sequence shared by the real entry point and tests.
@@ -30,6 +35,7 @@ final class AppBootstrap {
     void Function()? launch,
     Future<void> Function()? startDebugHttp,
     Future<void> Function()? startControlServer,
+    Future<void> Function()? startRemoteApi,
   }) : _logger = logger,
        _logFeed = logFeed,
        _settings = settings,
@@ -45,6 +51,7 @@ final class AppBootstrap {
         ));
     _startDebugHttp = startDebugHttp ?? _defaultStartDebugHttp;
     _startControlServer = startControlServer ?? _defaultStartControlServer;
+    _startRemoteApi = startRemoteApi ?? _defaultStartRemoteApi;
   }
 
   final IAppLogger _logger;
@@ -56,6 +63,7 @@ final class AppBootstrap {
   final void Function() _launch;
   late final Future<void> Function() _startDebugHttp;
   late final Future<void> Function() _startControlServer;
+  late final Future<void> Function() _startRemoteApi;
 
   Future<void> run() async {
     _logger.info(
@@ -82,6 +90,8 @@ final class AppBootstrap {
       unawaited(_startDebugHttpSafely());
       // The control API is auxiliary too: a bind failure keeps the kiosk up.
       unawaited(_startControlServerSafely());
+      // The WiFi API is opt-in from Settings; failures never abort the boot.
+      unawaited(_startRemoteApiSafely());
       _logger.info('app.ready', 'Interfaz iniciada.');
     } catch (error, stackTrace) {
       _logger.fatal(
@@ -125,6 +135,10 @@ final class AppBootstrap {
   }
 
   Future<void> _defaultStartControlServer() async {
+    // En la Pi el daemon headless ya expone 127.0.0.1:8765. Evitar un segundo
+    // bind mantiene el journal limpio y deja el puerto en manos del servicio.
+    final daemon = IoCManager.get<IRemoteAccessDaemon>();
+    if (await daemon.isActive()) return;
     final server = IoCManager.get<IControlServer>();
     final output = await server.start();
     if (output is StartControlServerFailed) {
@@ -134,6 +148,51 @@ final class AppBootstrap {
         data: <String, Object?>{'error': output.error.code},
       );
     }
+  }
+
+  /// Starts the WiFi API without propagating failures.
+  Future<void> _startRemoteApiSafely() async {
+    try {
+      await _startRemoteApi();
+    } catch (error) {
+      _logger.error(
+        'control_api.remote_start_failed',
+        'No se pudo arrancar la API por WiFi; la app continúa.',
+        data: <String, Object?>{'error': '$error'},
+      );
+    }
+  }
+
+  /// Applies the persisted remote configuration when it is enabled.
+  ///
+  /// Disabled installations only read the settings, so the boot does not bind
+  /// another socket unless the operator turned the API on in Settings.
+  Future<void> _defaultStartRemoteApi() async {
+    final runtime = IoCManager.get<IRemoteAccessRuntime>();
+    final read = await runtime.status(const RemoteApiStatusInput());
+    switch (read) {
+      case RemoteApiStatusSuccess(:final status):
+        if (!status.config.enabled) return;
+        // El daemon de campo (o un listener ya activo) sirve la API: no hay
+        // que reiniciarlo en cada arranque del kiosco.
+        if (status.running) return;
+        final applied = await runtime.apply(
+          ApplyRemoteAccessInput(status.config),
+        );
+        if (applied case RemoteApiStatusFailed(:final error)) {
+          _logRemoteStartFailure(error.code);
+        }
+      case RemoteApiStatusFailed(:final error):
+        _logRemoteStartFailure(error.code);
+    }
+  }
+
+  void _logRemoteStartFailure(String code) {
+    _logger.error(
+      'control_api.remote_start_failed',
+      'No se pudo arrancar la API por WiFi; la app continúa.',
+      data: <String, Object?>{'error': code},
+    );
   }
 
   Future<void> _defaultStartDebugHttp() async {

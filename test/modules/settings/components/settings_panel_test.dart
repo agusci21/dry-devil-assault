@@ -11,8 +11,17 @@ import 'package:dry_devil/core/widgets/dd_expansion_panel.dart';
 import 'package:dry_devil/core/widgets/dd_progress.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
 import 'package:dry_devil/integrations/injector/injector.dart';
+import 'package:dry_devil/modules/field_control/components/field_control_section/field_control_section.dart';
+import 'package:dry_devil/modules/field_control/services/field_control/i_field_control_service.dart';
+import 'package:dry_devil/modules/remote_control/components/remote_access_section/remote_access_section.dart';
 import 'package:dry_devil/modules/remote_control/components/remote_control_section/cubit/remote_control_cubit.dart';
 import 'package:dry_devil/modules/remote_control/components/remote_control_section/remote_control_section.dart';
+import 'package:dry_devil/modules/remote_control/entities/remote_api_status.dart';
+import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/i_remote_access_runtime.dart';
+import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/input_output/apply/apply_remote_access_input.dart';
+import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/input_output/status/remote_api_status_input.dart';
+import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/input_output/status/remote_api_status_output.dart';
+import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/input_output/stop/stop_remote_access_input.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/cubit/settings_cubit.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/cubit/settings_state.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/settings_panel.dart';
@@ -30,6 +39,7 @@ import 'package:dry_devil/modules/settings/services/settings/input_output/load_s
 import 'package:dry_devil/modules/settings/services/settings/input_output/save_settings/save_settings_input.dart';
 import 'package:dry_devil/modules/settings/services/settings/input_output/save_settings/save_settings_output.dart';
 
+import '../../field_control/field_control_test_helpers.dart';
 import '../../../test_helpers.dart';
 
 final class _FakeSettingsService implements ISettingsService {
@@ -85,6 +95,20 @@ final class _FakeSettingsService implements ISettingsService {
     lastParentPath = path;
     return parentResult;
   }
+}
+
+final class _FakeRemoteRuntime implements IRemoteAccessRuntime {
+  @override
+  Future<RemoteApiStatusOutput> status(RemoteApiStatusInput input) async =>
+      const RemoteApiStatusSuccess(RemoteApiStatus());
+
+  @override
+  Future<RemoteApiStatusOutput> apply(ApplyRemoteAccessInput input) async =>
+      const RemoteApiStatusSuccess(RemoteApiStatus());
+
+  @override
+  Future<RemoteApiStatusOutput> stop(StopRemoteAccessInput input) async =>
+      const RemoteApiStatusSuccess(RemoteApiStatus());
 }
 
 const AppSettings _configuredSettings = AppSettings(
@@ -243,14 +267,20 @@ void main() {
     injector.registerFactory<RemoteControlCubit>(
       () => RemoteControlCubit(service: FakeBtShellService()),
     );
+    injector.registerSingleton<IRemoteAccessRuntime>(_FakeRemoteRuntime());
+    injector.registerSingleton<IFieldControlService>(FakeFieldControlService());
     final cubit = _buildCubit(_FakeSettingsService());
 
     await _pump(tester, cubit);
     cubit.selectSection(SettingsSection.remoteControl);
     await tester.pumpAndSettle();
 
+    expect(find.byType(FieldControlSection), findsOneWidget);
     expect(find.byType(RemoteControlSection), findsOneWidget);
-    expect(find.text('Terminal por Bluetooth'), findsOneWidget);
+    expect(find.byType(RemoteAccessSection), findsOneWidget);
+    expect(find.text('Funciones de campo'), findsOneWidget);
+    expect(find.text('Terminal por Bluetooth'), findsNWidgets(2));
+    expect(find.text('API por WiFi'), findsOneWidget);
     expect(find.text('Inactiva'), findsOneWidget);
     expect(find.text('Nivel de log'), findsNothing);
   });

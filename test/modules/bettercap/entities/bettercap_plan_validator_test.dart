@@ -143,10 +143,7 @@ void main() {
 
       final empty = validate(input(hosts: [], implicitTargets: true));
       expect(empty.codes, contains(BettercapValidationCodes.targetsEmpty));
-      expect(
-        empty.codes,
-        isNot(contains(BettercapValidationCodes.targetsMax)),
-      );
+      expect(empty.codes, isNot(contains(BettercapValidationCodes.targetsMax)));
     });
 
     test('objetivos inválidos o duplicados', () {
@@ -184,16 +181,16 @@ void main() {
 
     test('duración y técnicas', () {
       expect(
-        validate(input(draft: testDraft(durationMinutes: 0))).codes,
-        contains(BettercapValidationCodes.durationInvalid),
-      );
-      expect(
-        validate(input(draft: testDraft(durationMinutes: 31))).codes,
-        contains(BettercapValidationCodes.durationInvalid),
-      );
-      expect(
-        validate(input(draft: testDraft(durationMinutes: 30))).isValid,
+        validate(input(draft: testDraft(durationMinutes: 0))).isValid,
         isTrue,
+      );
+      expect(
+        validate(input(draft: testDraft(durationMinutes: 31))).isValid,
+        isTrue,
+      );
+      expect(
+        validate(input(draft: testDraft(durationMinutes: -1))).codes,
+        contains(BettercapValidationCodes.durationInvalid),
       );
       expect(
         validate(input(draft: testDraft(techniques: const {}))).codes,

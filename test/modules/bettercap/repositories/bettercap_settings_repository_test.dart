@@ -38,7 +38,7 @@ void main() {
       expect(store.writeSettingsCalls, 1);
       final document = store.settings;
       expect(document, isNotNull);
-      expect(document?['schema_version'], 1);
+      expect(document?['schema_version'], 3);
       expect(document?['interface_name'], 'eth0');
 
       final keys = _keysOf(document);

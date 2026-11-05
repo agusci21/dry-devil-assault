@@ -2,6 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:dry_devil/application/theme/app_theme.dart';
+import 'package:dry_devil/modules/openvas/services/runtime/i_openvas_runtime_service.dart';
+import 'package:dry_devil/modules/openvas/entities/openvas_runtime_snapshot.dart';
+import 'package:dry_devil/modules/openvas/entities/openvas_requirements.dart';
+import 'package:dry_devil/modules/openvas/entities/openvas_endpoint.dart';
+import 'package:dry_devil/modules/openvas/entities/gvm_server.dart';
+import 'package:dry_devil/modules/openvas/entities/docker_compose_status.dart';
+import 'package:dry_devil/core/widgets/dd_button.dart';
+import 'package:dry_devil/core/result/result.dart';
 import 'package:dry_devil/core/widgets/dd_icon_button.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
 import 'package:dry_devil/integrations/injector/injector.dart';
@@ -10,7 +18,6 @@ import 'package:dry_devil/modules/home/components/system_info_panel/system_info_
 import 'package:dry_devil/modules/home/services/system_info/input_output/get_system_info/get_system_info_output.dart';
 import 'package:dry_devil/modules/shell/components/app_shell/app_shell.dart';
 import 'package:dry_devil/modules/shell/components/app_shell/cubit/app_shell_cubit.dart';
-import 'package:dry_devil/modules/shell/components/coming_soon/coming_soon.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_cubit.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_state.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/nmap_panel.dart';
@@ -34,6 +41,26 @@ import 'package:dry_devil/modules/settings/components/settings_panel/cubit/setti
 import 'package:dry_devil/modules/settings/components/settings_panel/settings_panel.dart';
 import 'package:dry_devil/modules/shell/entities/feature_option.dart';
 import 'package:dry_devil/modules/software/components/software_requirements_panel/cubit/software_requirements_cubit.dart';
+import 'package:dry_devil/modules/vulnerabilities/components/vulnerabilities_panel/vulnerabilities_panel.dart';
+import 'package:dry_devil/modules/remote_control/entities/remote_access_config.dart';
+import 'package:dry_devil/modules/remote_control/entities/remote_api_status.dart';
+import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/i_remote_access_runtime.dart';
+import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/input_output/apply/apply_remote_access_input.dart';
+import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/input_output/status/remote_api_status_input.dart';
+import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/input_output/status/remote_api_status_output.dart';
+import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/input_output/stop/stop_remote_access_input.dart';
+import 'package:dry_devil/modules/wifi_hotspot/components/hotspot_panel/hotspot_panel.dart';
+import 'package:dry_devil/modules/wifi_hotspot/entities/hotspot_config.dart';
+import 'package:dry_devil/modules/wifi_hotspot/entities/hotspot_status.dart';
+import 'package:dry_devil/modules/wifi_hotspot/services/hotspot/i_hotspot_service.dart';
+import 'package:dry_devil/modules/wifi_hotspot/services/hotspot/input_output/read_status/read_hotspot_status_input.dart';
+import 'package:dry_devil/modules/wifi_hotspot/services/hotspot/input_output/read_status/read_hotspot_status_output.dart';
+import 'package:dry_devil/modules/wifi_hotspot/services/hotspot/input_output/regenerate_credentials/regenerate_credentials_input.dart';
+import 'package:dry_devil/modules/wifi_hotspot/services/hotspot/input_output/regenerate_credentials/regenerate_credentials_output.dart';
+import 'package:dry_devil/modules/wifi_hotspot/services/hotspot/input_output/set_enabled/set_hotspot_enabled_input.dart';
+import 'package:dry_devil/modules/wifi_hotspot/services/hotspot/input_output/set_enabled/set_hotspot_enabled_output.dart';
+import 'package:dry_devil/modules/wifi_hotspot/services/hotspot/input_output/set_hidden/set_hotspot_hidden_input.dart';
+import 'package:dry_devil/modules/wifi_hotspot/services/hotspot/input_output/set_hidden/set_hotspot_hidden_output.dart';
 
 import '../nmap/nmap_fixtures.dart';
 import '../nmap/nmap_test_helpers.dart';
@@ -41,6 +68,60 @@ import '../settings/settings_test_helpers.dart';
 import '../software/software_test_helpers.dart';
 
 import '../../test_helpers.dart';
+
+final class _FakeOpenVasRuntimeService implements IOpenVasRuntimeService {
+  static const _snapshot = OpenVasRuntimeSnapshot(
+    compose: DockerComposeStatus(
+      dockerInstalled: true,
+      composeInstalled: true,
+      projectPresent: false,
+      running: false,
+      serviceCount: 0,
+      runningCount: 0,
+    ),
+    requirements: OpenVasRequirements(items: []),
+  );
+
+  @override
+  Future<OpenVasRuntimeSnapshot> snapshot() async => _snapshot;
+
+  @override
+  Future<Result<void>> install({void Function(String line)? onLog}) async =>
+      const Success<void>(null);
+
+  @override
+  Future<Result<void>> start({void Function(String line)? onLog}) async =>
+      const Success<void>(null);
+
+  @override
+  Future<Result<void>> stop() async => const Success<void>(null);
+
+  @override
+  Future<Result<List<GvmServer>>> discover() async =>
+      const Success<List<GvmServer>>([]);
+
+  @override
+  Future<Result<void>> selectEndpoint(OpenVasEndpoint? endpoint) async =>
+      const Success<void>(null);
+}
+
+final class _FakeRemoteAccessRuntime implements IRemoteAccessRuntime {
+  static const _status = RemoteApiStatus(
+    config: RemoteAccessConfig(enabled: false),
+  );
+
+  @override
+  Future<RemoteApiStatusOutput> status(RemoteApiStatusInput input) async =>
+      const RemoteApiStatusSuccess(_status);
+
+  @override
+  Future<RemoteApiStatusOutput> apply(ApplyRemoteAccessInput input) async =>
+      const RemoteApiStatusSuccess(_status);
+
+  @override
+  Future<RemoteApiStatusOutput> stop(StopRemoteAccessInput input) async =>
+      const RemoteApiStatusSuccess(_status);
+}
 
 final class _FakePowerService implements IPowerService {
   final List<PowerAction> actions = [];
@@ -50,6 +131,38 @@ final class _FakePowerService implements IPowerService {
     actions.add(input.action);
     return const RunPowerActionSuccess();
   }
+}
+
+const HotspotConfig _hotspotConfig = HotspotConfig(
+  ssid: 'dry-devil',
+  password: 'password123',
+  hidden: false,
+  enabled: true,
+);
+const HotspotStatus _hotspotStatus = HotspotStatus(
+  running: true,
+  config: _hotspotConfig,
+);
+
+final class _FakeHotspotService implements IHotspotService {
+  @override
+  Future<ReadHotspotStatusOutput> readStatus(
+    ReadHotspotStatusInput input,
+  ) async => const ReadHotspotStatusSuccess(_hotspotStatus);
+
+  @override
+  Future<SetHotspotEnabledOutput> setEnabled(
+    SetHotspotEnabledInput input,
+  ) async => const SetHotspotEnabledSuccess(_hotspotStatus);
+
+  @override
+  Future<SetHotspotHiddenOutput> setHidden(SetHotspotHiddenInput input) async =>
+      const SetHotspotHiddenSuccess(_hotspotConfig);
+
+  @override
+  Future<RegenerateCredentialsOutput> regenerateCredentials(
+    RegenerateCredentialsInput input,
+  ) async => const RegenerateCredentialsSuccess(_hotspotConfig);
 }
 
 void _registerFakeIoc({
@@ -98,6 +211,11 @@ void _registerFakeIoc({
   );
   injector.registerFactory<RemoteControlCubit>(
     () => RemoteControlCubit(service: FakeBtShellService()),
+  );
+  injector.registerSingleton<IHotspotService>(_FakeHotspotService());
+  injector.registerSingleton<IRemoteAccessRuntime>(_FakeRemoteAccessRuntime());
+  injector.registerSingleton<IOpenVasRuntimeService>(
+    _FakeOpenVasRuntimeService(),
   );
 }
 
@@ -175,6 +293,10 @@ void main() {
     expect(find.text('Captura de handshakes'), findsOneWidget);
     // El panel puede renderizar la lista compacta y la expandida a la vez.
     expect(find.text('Bettercap'), findsWidgets);
+    await tester.tap(
+      find.byKey(const ValueKey<String>('feature-panel-page-down')),
+    );
+    await tester.pumpAndSettle();
     expect(find.text('Ajustes'), findsOneWidget);
     expect(find.byType(SystemInfoPanel), findsOneWidget);
   });
@@ -232,14 +354,13 @@ void main() {
     await tester.pumpWidget(_shell());
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Vulnerabilidades'));
+    await tester.tap(find.widgetWithText(DdButton, 'Vulnerabilidades'));
     await tester.pumpAndSettle();
 
-    expect(find.byType(ComingSoon), findsOneWidget);
+    expect(find.byType(VulnerabilitiesPanel), findsOneWidget);
     expect(find.byType(SystemInfoPanel), findsNothing);
     // Selecting a feature closes the overlay panel.
     expect(find.byIcon(Icons.menu), findsOneWidget);
-    expect(find.byIcon(Icons.chevron_left), findsNothing);
   });
 
   testWidgets('selecting settings shows the settings panel and appbar', (
@@ -250,11 +371,15 @@ void main() {
     await tester.pumpWidget(_shell());
     await tester.pumpAndSettle();
 
+    await tester.tap(
+      find.byKey(const ValueKey<String>('feature-panel-page-down')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Ajustes'));
     await tester.pumpAndSettle();
 
     expect(find.byType(SettingsPanel), findsOneWidget);
-    expect(find.byType(ComingSoon), findsNothing);
+    expect(find.byType(VulnerabilitiesPanel), findsNothing);
     expect(find.byType(SystemInfoPanel), findsNothing);
     expect(find.text('General'), findsOneWidget);
     expect(find.text('Ajustes'), findsOneWidget);
@@ -343,7 +468,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Control remoto'), findsOneWidget);
-    expect(find.text('Terminal por Bluetooth'), findsOneWidget);
+    expect(find.text('Terminal por Bluetooth'), findsWidgets);
     expect(
       tester
           .widget<Icon>(
@@ -369,7 +494,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Control remoto'), findsOneWidget);
-    expect(find.text('Terminal por Bluetooth'), findsOneWidget);
+    expect(find.text('Terminal por Bluetooth'), findsWidgets);
     expect(tester.takeException(), isNull);
 
     await tester.tap(
@@ -611,7 +736,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(NmapPanel), findsNothing);
-    expect(find.byType(ComingSoon), findsOneWidget);
+    expect(find.byType(VulnerabilitiesPanel), findsOneWidget);
     expect(find.byIcon(Icons.menu), findsOneWidget);
   });
 
@@ -884,7 +1009,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('1/3'), findsOneWidget);
+    expect(find.text('1/4'), findsOneWidget);
     expect(find.text('Inicio'), findsOneWidget);
     expect(find.text('Captura de handshakes'), findsNothing);
 
@@ -892,7 +1017,7 @@ void main() {
       find.byKey(const ValueKey<String>('feature-panel-page-down')),
     );
     await tester.pumpAndSettle();
-    expect(find.text('2/3'), findsOneWidget);
+    expect(find.text('2/4'), findsOneWidget);
     expect(find.text('Captura de handshakes'), findsOneWidget);
     expect(find.text('Ajustes'), findsWidgets);
 
@@ -900,6 +1025,19 @@ void main() {
       find.byKey(const ValueKey<String>('feature-panel-page-up')),
     );
     await tester.pumpAndSettle();
-    expect(find.text('1/3'), findsOneWidget);
+    expect(find.text('1/4'), findsOneWidget);
+  });
+
+  testWidgets('routes to the own WiFi hotspot feature', (tester) async {
+    setViewport(tester, const Size(1024, 768));
+    _registerFakeIoc();
+    final cubit = AppShellCubit(appLifecycle: FakeAppLifecycle())
+      ..select(FeatureOption.wifiHotspot);
+    await tester.pumpWidget(_shell(cubit: cubit));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(HotspotPanel), findsOneWidget);
+    expect(find.text('Activa'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('hotspot-qr')), findsOneWidget);
   });
 }

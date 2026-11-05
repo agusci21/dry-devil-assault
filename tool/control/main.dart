@@ -17,8 +17,12 @@ import 'dart:io';
 import 'package:hive/hive.dart';
 
 import 'package:dry_devil/integrations/process/process_runner.dart';
+import 'package:dry_devil/integrations/security/token_generator.dart';
 import 'package:dry_devil/integrations/storage/hive_nmap_history_store.dart';
+import 'package:dry_devil/integrations/storage/hive_settings_store.dart';
+import 'package:dry_devil/integrations/tls/tls_certificate_provider.dart';
 import 'package:dry_devil/modules/control_api/codec/ndjson_codec.dart';
+import 'package:dry_devil/modules/control_api/services/control_http/control_http_server.dart';
 import 'package:dry_devil/modules/control_api/services/control_server/control_server.dart';
 import 'package:dry_devil/modules/control_api/services/control_server/input_output/start_control_server_input.dart';
 import 'package:dry_devil/modules/control_api/services/control_server/input_output/start_control_server_output.dart';
@@ -33,6 +37,12 @@ import 'package:dry_devil/modules/nmap/services/nmap/nmap_service.dart';
 import 'package:dry_devil/modules/nmap/services/nmap_history/nmap_history_service.dart';
 import 'package:dry_devil/modules/nmap/services/nmap_run/nmap_run_service.dart';
 import 'package:dry_devil/modules/nmap/services/report_parser/nmap_report_parser.dart';
+import 'package:dry_devil/modules/remote_control/repositories/remote_access/remote_access_repository.dart';
+import 'package:dry_devil/modules/remote_control/services/remote_access/remote_access_service.dart';
+import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/input_output/apply/apply_remote_access_input.dart';
+import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/input_output/status/remote_api_status_input.dart';
+import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/input_output/status/remote_api_status_output.dart';
+import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/remote_access_runtime.dart';
 
 Future<void> main(List<String> arguments) async {
   final options = _Options.parse(arguments);
@@ -59,35 +69,76 @@ Future<void> main(List<String> arguments) async {
     SystemPingOperation(processRunner),
   ]);
 
+  final uiBus = OperationUiBus();
   final server = ControlServer(
     codec: const NdjsonCodec(),
     registry: registry,
-    uiBus: OperationUiBus(),
+    uiBus: uiBus,
     input: StartControlServerInput(port: options.port),
+  );
+  final httpServer = ControlHttpServer(
+    codec: const NdjsonCodec(),
+    registry: registry,
+    uiBus: uiBus,
+    tlsProvider: TlsCertificateProvider(processRunner: processRunner),
   );
 
   final started = await server.start();
   if (started is StartControlServerFailed) {
+    // El puerto TCP puede estar ocupado por la app del kiosco. La API por
+    // WiFi debe arrancar igual: el canal 8765 no es imprescindible para HTTP.
     stderr.writeln(
       'dry_devil_control: no se pudo escuchar en '
-      '127.0.0.1:${options.port}: ${started.error.message}',
+      '127.0.0.1:${options.port}: ${started.error.message}; '
+      'continúo con la API por WiFi',
     );
-    exit(1);
+  } else {
+    final port = started is StartControlServerSuccess
+        ? started.port
+        : options.port;
+    stdout.writeln(
+      'dry_devil_control: escuchando en 127.0.0.1:$port '
+      '(datos: $dataDir)',
+    );
   }
 
-  final port = started is StartControlServerSuccess
-      ? started.port
-      : options.port;
-  stdout.writeln(
-    'dry_devil_control: escuchando en 127.0.0.1:$port '
-    '(datos: $dataDir)',
+  final remoteRuntime = RemoteAccessRuntime(
+    remoteAccess: RemoteAccessService(
+      repository: RemoteAccessRepository(store: const HiveSettingsStore()),
+      tokenGenerator: const TokenGenerator(),
+    ),
+    server: httpServer,
+    tokenGenerator: const TokenGenerator(),
+    // The daemon owns the HTTP listener here; it must bind it directly.
+    daemon: null,
   );
+  final remoteRead = await remoteRuntime.status(const RemoteApiStatusInput());
+  switch (remoteRead) {
+    case RemoteApiStatusSuccess(:final status):
+      if (status.config.enabled) {
+        final applied = await remoteRuntime.apply(
+          ApplyRemoteAccessInput(status.config),
+        );
+        if (applied case RemoteApiStatusFailed(:final error)) {
+          stderr.writeln(
+            'dry_devil_control: no se pudo arrancar la API por WiFi: '
+            '${error.message}',
+          );
+        }
+      }
+    case RemoteApiStatusFailed(:final error):
+      stderr.writeln(
+        'dry_devil_control: no se pudo leer la configuración de la API por '
+        'WiFi: ${error.message}',
+      );
+  }
 
   var closing = false;
   Future<void> shutdown() async {
     if (closing) return;
     closing = true;
     await server.stop();
+    await httpServer.stop();
     await Hive.close();
     exit(0);
   }

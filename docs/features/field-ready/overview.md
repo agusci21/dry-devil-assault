@@ -110,13 +110,33 @@ Diagramas detallados en [`flow.md`](flow.md).
 
 ## Estado actual (lo que ya funciona)
 
-- La Pi arranca headless y `dry-devil-control` + `dry-devil-btshell` arrancan
-  solos **en la Pi de referencia** (instalados con `scripts/bt/install.sh`).
-- El celular ya está pareado; el catálogo y `system.ping`/`nmap.scan` funcionan
-  por Bluetooth (canal 1, byte `0x01`).
-- El daemon espera 6 s el byte de modo (`MODE_TIMEOUT`) y el cliente 15 s el
-  catálogo.
+- El `.deb` empaqueta `dry-devil-btshell` (desde `scripts/bt/btshell.py`), su
+  unit, `bluetooth.service.d/compat.conf`, `dry-devil-firstboot.service`, los
+  conffiles `/etc/default/dry-devil{,-btshell}`, `dry_devil_provision` y los
+  scripts `/usr/local/sbin/dry-devil-{bluetooth,terminal,control,pairing,btagent,display,poweroff,field,kiosk}`.
+- `postinst` habilita `dry-devil-control`, `dry-devil-btshell` y
+  `dry-devil-firstboot` sin activar el kiosco. `setup_dry_devil.sh` usa
+  `/usr/local/sbin/dry-devil-kiosk` absoluto, verifica marcador + timer y llama
+  `/usr/local/sbin/dry-devil-field prepare`.
+- En Raspberry Pi, `dry-devil-firstboot` ejecuta `prepare` + pareo de 300 s y
+  escribe `/etc/dry-devil/field-configured` (`0600`); respeta
+  `DRY_DEVIL_AUTOPROVISION=0`.
+- La API por WiFi la sirve `dry-devil-control` (root, mismo Hive que el kiosco)
+  en `8766`/`8767`; la app delega con `systemctl restart` + probe TCP y ya no
+  falla por `EADDRINUSE` en la Pi. El token se genera con CSPRNG sin UI.
+- El QR/URI usa la IP real (`ILocalAddressSource`): prefiere `10.42.0.1`, si no
+  la primera IPv4 no link-local.
+- El panel **Ajustes → Control remoto → Funciones de campo**
+  (`FieldControlSection`) permite preparar para campo, alternar
+  Bluetooth/Terminal/Control/Iniciar con el sistema/Pantalla, abrir modo pareo
+  120 s y apagar/reiniciar con confirmación.
+- La Pi arranca headless; el catálogo y `system.ping`/`nmap.scan` funcionan por
+  Bluetooth (canal 1, byte `0x01`). El daemon espera 6 s el byte de modo
+  (`MODE_TIMEOUT`) y el cliente 15 s el catálogo.
 - El APK con los fixes está compilado e instalado en el celular de referencia.
+
+> El gate global de analyze/tests/cobertura tiene **deuda previa**. El estado de
+> esta feature no implica cobertura 100 % global.
 
 ## Datos y persistencia
 
@@ -129,15 +149,19 @@ Diagramas detallados en [`flow.md`](flow.md).
 
 ## Pendientes (roadmap)
 
+P0 resueltos (ver [`remote-bootstrap.md`](remote-bootstrap.md)):
+
+- `btshell.py` + unit + `bluetooth.service.d/compat.conf` empaquetados y
+  habilitados en `postinst`; `Depends: python3, python3-dbus, python3-gi, bluez`.
+- Scripts de campo `dry-devil-*` + panel **Funciones de campo** en Ajustes.
+- `setup_dry_devil.sh` con ruta absoluta, verificación de marcador/timer y
+  llamada a `dry-devil-field prepare`.
+- Autoprovisión WiFi con token y `dry_devil_provision`, más firstboot en Pi.
+
 | Prioridad | Pendiente | Por qué |
 |---|---|---|
-| P0 | Empaquetar `btshell.py`, su unit y `bluetooth.service.d/compat.conf` en el `.deb`; habilitarlo en `postinst`; agregar `Depends: python3, bluez`. | Hoy una Pi limpia no queda plug-and-play: `btshell` se instala aparte con `scripts/bt/install.sh`. |
-| P0 | Panel “Funciones” en el kiosco + scripts `dry-devil-*` (Bluetooth, terminal, control, pareo, pantalla, apagado). | Una Pi nueva debe habilitar todo con botones, sin SSH. |
-| P0 | Corregir `scripts/raspberry-pi/setup_dry_devil.sh`: usar `/usr/local/sbin/dry-devil-kiosk` (ruta absoluta) y verificar marcador/timer; nunca borrar el timer. | El chequeo `command -v` falla si `/usr/local/sbin` no está en `PATH` y deja el kiosco/timer apagados. |
-| P1 | Servicio/CLI de pareo bajo demanda (ventana de 120 s) empaquetado; ya no depender de `/tmp/bt_agent.py`. | El agente actual se pierde al reiniciar; un celular nuevo no puede parear. |
-| P1 | Apagado seguro desde el kiosco/celular + overlay read-only o botón GPIO. | Sacar la batería sin apagar puede corromper la SD. |
 | P1 | Catálogo total: exponer todas las funciones de la app por control remoto. | Requisito explícito de alcance total. |
-| P1 | Quickstart “solo celular” en docs. | Los docs actuales describen laptop/SSH. |
+| P1 | Quickstart “solo celular” en docs. | [`remote-bootstrap.md`](remote-bootstrap.md) cubre el arranque; falta el flujo completo de operación diaria. |
 | P2 | Unificar historial del daemon headless (root) con el kiosco (`faci`). | Coherencia si se usan ambas interfaces. |
 | P2 | Reloj/RTC y hora tras apagón. | Timestamps de historial/journal. |
 | P2 | Bettercap/Wi-Fi en el catálogo (si “auditar redes” lo incluye). | Hoy solo Nmap/ping. |

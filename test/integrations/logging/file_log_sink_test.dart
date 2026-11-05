@@ -90,11 +90,7 @@ void main() {
 
   test('rotates by size, keeping the configured number of backups', () async {
     final path = '${directory.path}/dry_devil.log';
-    final sink = await FileLogSink.open(
-      path: path,
-      maxBytes: 200,
-      maxFiles: 2,
-    );
+    final sink = await FileLogSink.open(path: path, maxBytes: 200, maxFiles: 2);
 
     for (var index = 0; index < 4; index++) {
       await sink.write(_entry('x' * 60));
@@ -120,7 +116,8 @@ void main() {
 
   test('reports I/O errors without throwing', () async {
     final errors = <Object>[];
-    final fake = _FakeRandomAccessFile()..lengthError = const FileSystemException('read-only');
+    final fake = _FakeRandomAccessFile()
+      ..lengthError = const FileSystemException('read-only');
     final sink = await FileLogSink.open(
       path: '${directory.path}/fake.log',
       onError: errors.add,

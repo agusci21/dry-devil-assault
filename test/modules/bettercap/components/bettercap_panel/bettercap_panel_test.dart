@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:dry_devil/application/theme/app_theme.dart';
 import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/core/widgets/dd_icon_button.dart';
+import 'package:dry_devil/core/widgets/dd_text.dart';
 import 'package:dry_devil/modules/bettercap/components/bettercap_panel/bettercap_panel.dart';
 import 'package:dry_devil/modules/bettercap/components/bettercap_panel/cubit/bettercap_cubit.dart';
 import 'package:dry_devil/modules/bettercap/entities/bettercap_constants.dart';
@@ -207,7 +208,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.byKey(const ValueKey<String>('bettercap-power-off')),
+        find.byKey(const ValueKey<String>('bettercap-navigation-dial')),
         findsOneWidget,
       );
       final attackButton = tester.widget<DdIconButton>(
@@ -234,8 +235,11 @@ void main() {
       expect(menus, 1);
 
       await tester.tap(
-        find.byKey(const ValueKey<String>('bettercap-power-off')),
+        find.byKey(const ValueKey<String>('bettercap-navigation-dial')),
       );
+      await tester.pumpAndSettle();
+      expect(find.text('Apagar'), findsOneWidget);
+      await tester.tap(find.text('Apagar'));
       await tester.pump();
       expect(powers, 1);
       expect(tester.takeException(), isNull);
@@ -263,7 +267,9 @@ void main() {
         const ValueKey<String>('bettercap-clear-targets'),
       );
       final engine = find.byKey(_engineToggleKey);
-      final power = find.byKey(const ValueKey<String>('bettercap-power-off'));
+      final dial = find.byKey(
+        const ValueKey<String>('bettercap-navigation-dial'),
+      );
 
       for (final finder in [
         menu,
@@ -273,7 +279,7 @@ void main() {
         selectAll,
         clear,
         engine,
-        power,
+        dial,
       ]) {
         expect(finder, findsOneWidget);
       }
@@ -285,7 +291,7 @@ void main() {
         tester.getCenter(selectAll).dx,
         tester.getCenter(clear).dx,
         tester.getCenter(engine).dx,
-        tester.getCenter(power).dx,
+        tester.getCenter(dial).dx,
       ];
       for (var index = 1; index < positions.length; index++) {
         expect(positions[index - 1], lessThan(positions[index]));
@@ -548,10 +554,29 @@ void main() {
 
       await tester.tap(next);
       await tester.pump();
+      expect(
+        find.byKey(const ValueKey<String>('bettercap-view-options')),
+        findsOneWidget,
+      );
+      expect(tester.widget<DdIconButton>(next).onPressed, isNotNull);
+
+      await tester.tap(next);
+      await tester.pump();
       await tester.pump();
 
       expect(harness.plan.startCalls, 1);
-      expect(find.text('Ataques · En ejecución'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('bettercap-view-running')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<DdText>(
+              find.byKey(const ValueKey<String>('bettercap-header-status')),
+            )
+            .text,
+        startsWith('En ejecución'),
+      );
       expect(tester.widget<DdIconButton>(next).onPressed, isNull);
       expect(
         find.byKey(const ValueKey<String>('bettercap-start-attack')),
@@ -561,7 +586,7 @@ void main() {
         find.byKey(const ValueKey<String>('bettercap-attack-status')),
         findsNothing,
       );
-      final stop = find.byKey(const ValueKey<String>('bettercap-stop-attack'));
+      final stop = find.byKey(const ValueKey<String>('bettercap-running-stop'));
       expect(stop, findsOneWidget);
       expect(tester.widget<DdIconButton>(stop).onPressed, isNotNull);
 
@@ -570,7 +595,14 @@ void main() {
       await tester.pump();
 
       expect(harness.plan.stopCalls, 1);
-      expect(find.text('Ataques · Finalizado'), findsOneWidget);
+      expect(
+        tester
+            .widget<DdText>(
+              find.byKey(const ValueKey<String>('bettercap-header-status')),
+            )
+            .text,
+        startsWith('Finalizado'),
+      );
       expect(stop, findsNothing);
       expect(tester.takeException(), isNull);
     });

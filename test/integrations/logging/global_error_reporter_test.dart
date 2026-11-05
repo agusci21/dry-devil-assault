@@ -31,10 +31,7 @@ void main() {
 
   test('handles Flutter errors without optional library or stack', () {
     final logger = RecordingLogger();
-    final reporter = GlobalErrorReporter(
-      logger: logger,
-      presentError: (_) {},
-    );
+    final reporter = GlobalErrorReporter(logger: logger, presentError: (_) {});
 
     reporter.handleFlutterError(
       FlutterErrorDetails(
@@ -51,10 +48,7 @@ void main() {
 
   test('handles uncaught platform errors and returns true', () {
     final logger = RecordingLogger();
-    final reporter = GlobalErrorReporter(
-      logger: logger,
-      presentError: (_) {},
-    );
+    final reporter = GlobalErrorReporter(logger: logger, presentError: (_) {});
 
     final handled = reporter.handlePlatformError(
       StateError('async boom'),
@@ -70,10 +64,7 @@ void main() {
 
   test('install wires both global handlers', () {
     final logger = RecordingLogger();
-    final reporter = GlobalErrorReporter(
-      logger: logger,
-      presentError: (_) {},
-    );
+    final reporter = GlobalErrorReporter(logger: logger, presentError: (_) {});
     final previousFlutter = FlutterError.onError;
     final previousPlatform = PlatformDispatcher.instance.onError;
     FlutterError.onError = (_) {};
@@ -102,10 +93,7 @@ void main() {
 
   test('install preserves a test/binding error handler unless forced', () {
     final logger = RecordingLogger();
-    final reporter = GlobalErrorReporter(
-      logger: logger,
-      presentError: (_) {},
-    );
+    final reporter = GlobalErrorReporter(logger: logger, presentError: (_) {});
     final previousFlutter = FlutterError.onError;
     final previousPlatform = PlatformDispatcher.instance.onError;
     FlutterError.onError = (_) {};
@@ -121,10 +109,7 @@ void main() {
 
   test('chains a previous platform handler after logging', () {
     final logger = RecordingLogger();
-    final reporter = GlobalErrorReporter(
-      logger: logger,
-      presentError: (_) {},
-    );
+    final reporter = GlobalErrorReporter(logger: logger, presentError: (_) {});
     final previousFlutter = FlutterError.onError;
     final previousPlatform = PlatformDispatcher.instance.onError;
     var previousCalls = 0;

@@ -42,6 +42,21 @@ final class SettingsService implements ISettingsService {
     if (settings.debugHttpPort < 1 || settings.debugHttpPort > 65535) {
       return const SaveSettingsFailed(InvalidOperation('invalid_debug_port'));
     }
+    if (settings.remoteHttpPort < 1 || settings.remoteHttpPort > 65535) {
+      return const SaveSettingsFailed(
+        InvalidOperation('invalid_remote_http_port'),
+      );
+    }
+    if (settings.remoteHttpsPort < 1 || settings.remoteHttpsPort > 65535) {
+      return const SaveSettingsFailed(
+        InvalidOperation('invalid_remote_https_port'),
+      );
+    }
+    if (settings.remoteHttpPort == settings.remoteHttpsPort) {
+      return const SaveSettingsFailed(
+        InvalidOperation('remote_ports_must_differ'),
+      );
+    }
 
     var finalSettings = settings;
     final logDirectory = settings.logDirectory;

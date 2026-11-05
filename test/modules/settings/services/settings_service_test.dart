@@ -187,6 +187,69 @@ void main() {
       }
     });
 
+    test('rejects invalid remote ports before touching dependencies', () async {
+      final invalid = <AppSettings>[
+        const AppSettings(remoteHttpPort: 0),
+        const AppSettings(remoteHttpPort: 65536),
+        const AppSettings(remoteHttpPort: -1),
+        const AppSettings(remoteHttpsPort: 0),
+        const AppSettings(remoteHttpsPort: 65536),
+        const AppSettings(remoteHttpsPort: -1),
+      ];
+
+      for (final settings in invalid) {
+        final repository = _FakeSettingsRepository();
+        final browser = _FakeDirectoryBrowser();
+        final service = _service(repository: repository, browser: browser);
+
+        final output = await service.save(SaveSettingsInput(settings));
+
+        expect(output, isA<SaveSettingsFailed>());
+        final error = (output as SaveSettingsFailed).error;
+        expect(error, isA<InvalidOperation>());
+        expect(
+          error.code,
+          settings.remoteHttpPort < 1 || settings.remoteHttpPort > 65535
+              ? 'invalid_remote_http_port'
+              : 'invalid_remote_https_port',
+        );
+        expect(repository.saveCalls, 0);
+        expect(browser.listCalls, 0);
+        expect(browser.writableCalls, 0);
+      }
+    });
+
+    test('rejects equal remote HTTP and HTTPS ports', () async {
+      final repository = _FakeSettingsRepository();
+      final browser = _FakeDirectoryBrowser();
+      final service = _service(repository: repository, browser: browser);
+
+      final output = await service.save(
+        const SaveSettingsInput(
+          AppSettings(remoteHttpPort: 9000, remoteHttpsPort: 9000),
+        ),
+      );
+
+      expect(output, isA<SaveSettingsFailed>());
+      final error = (output as SaveSettingsFailed).error;
+      expect(error, isA<InvalidOperation>());
+      expect(error.code, 'remote_ports_must_differ');
+      expect(repository.saveCalls, 0);
+      expect(browser.listCalls, 0);
+    });
+
+    test('persists distinct valid remote ports', () async {
+      const settings = AppSettings(remoteHttpPort: 9000, remoteHttpsPort: 9001);
+      final repository = _FakeSettingsRepository();
+      final service = _service(repository: repository);
+
+      final output = await service.save(const SaveSettingsInput(settings));
+
+      expect(output, isA<SaveSettingsSuccess>());
+      expect((output as SaveSettingsSuccess).settings, settings);
+      expect(repository.saveCalls, 1);
+    });
+
     test('propagates a directory listing failure', () async {
       const error = NotFound('directory_not_found');
       const settings = AppSettings(

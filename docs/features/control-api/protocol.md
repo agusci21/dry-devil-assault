@@ -1,7 +1,8 @@
 # Control API de Dry Devil (v1)
 
 Interfaz única para ejecutar operaciones de Dry Devil desde otro dispositivo.
-El mismo protocolo viaja por Bluetooth o por TCP; solo cambia el transporte.
+El mismo protocolo NDJSON viaja por Bluetooth, por TCP local y por HTTP/WebSocket;
+solo cambia el transporte.
 
 > Uso autorizado únicamente: equipos propios o con permiso explícito.
 
@@ -11,7 +12,19 @@ El mismo protocolo viaja por Bluetooth o por TCP; solo cambia el transporte.
 |---|---|---|
 | Bluetooth (SPP, canal 1) | el cliente manda el byte de modo `0x01` y luego NDJSON | v1 |
 | TCP local | `127.0.0.1:8765`, NDJSON directo (`dry-devil-control.service`) | v1 |
-| Wi-Fi / Ethernet | el mismo servidor en `0.0.0.0` con token | v2 |
+| HTTP/WS (WiFi) | `0.0.0.0:8766` (HTTP) o `0.0.0.0:8767` (HTTPS), token obligatorio por defecto | v1, opt-in |
+
+El servidor HTTP/WS se activa desde **Ajustes → API por WiFi**; está apagado por
+defecto. Levanta **un solo listener**: si **HTTPS** está activo usa `8767`, si no
+usa `8766`. No escucha ambos puertos a la vez.
+
+En la **Raspberry Pi** el dueño del listener es `dry-devil-control.service`
+(root, mismo Hive que el kiosco). La app **no bindea**: al guardar Ajustes hace
+`systemctl restart dry-devil-control` y sondea el puerto para confirmar que el
+daemon tomó la configuración; así se evita `EADDRINUSE`. Si la unit no existe,
+el restart falla o el puerto no responde, la app cae a bindear in-process (caso
+normal en desktop/x86). El servicio headless de `127.0.0.1:8765` y el listener
+HTTP/WS viven en el mismo daemon en la Pi y pueden convivir.
 
 ### Byte de modo (Bluetooth)
 
@@ -29,6 +42,143 @@ siguen funcionando igual.
 El daemon espera hasta **6 s** (`MODE_TIMEOUT`) el primer byte: en un enlace
 RFCOMM recién pareado el `0x01` puede tardar y un timeout corto abriría la shell
 TTY. El cliente de control debe esperar el catálogo al menos **15 s**.
+
+## Endpoints HTTP
+
+| Método | Ruta | Auth | Respuesta |
+|---|---|---|---|
+| `GET` | `/v1/health` | no | JSON de estado (no abre sesión de control) |
+| `GET` | `/v1/control/ws` | sí | upgrade a WebSocket; un frame de texto = una línea NDJSON |
+| `POST` | `/v1/control` | sí | `application/x-ndjson` en streaming; el body es NDJSON |
+
+Cualquier otra ruta o método responde `404` con
+`{"v":1,"type":"error","code":"not_found","message":"not_found"}`.
+
+### `GET /v1/health`
+
+No requiere token y no consume al cliente de control:
+
+```json
+{"status":"ok","service":"dry-devil-control","version":1,"tls":false}
+```
+
+`tls` refleja si el listener actual usa HTTPS.
+
+### `GET /v1/control/ws`
+
+Tras el upgrade, **cada frame de texto es una línea NDJSON** exactamente igual a
+la que viaja por TCP. El servidor responde con frames de texto (sin salto de
+línea final obligatorio; el emisor añade uno). Los frames binarios se ignoran.
+
+```bash
+websocat -H 'Authorization: Bearer <token>' \
+  'ws://10.42.0.1:8766/v1/control/ws?token=<token>'
+```
+
+```text
+{"v":1,"id":"1","type":"hello","client":"dry-devil-mobile/1.0"}
+{"v":1,"id":"2","type":"catalog"}
+{"v":1,"id":"3","type":"ping"}
+```
+
+El WebSocket es el transporte recomendado para operaciones largas: la respuesta
+llega en vivo y se puede cerrar el socket para cancelar la operación activa.
+
+### `POST /v1/control`
+
+El body es NDJSON (una o más líneas). La respuesta se devuelve con
+`Content-Type: application/x-ndjson` y `bufferOutput=false`, así que cada línea
+de respuesta se envía en cuanto se produce.
+
+El servidor consume **todo** el body antes de esperar a las operaciones, porque
+la capa HTTP no entrega la respuesta mientras quede body pendiente. Para
+progreso interactivo o cancelaciones oportunas, usá el WebSocket.
+
+```bash
+curl -N -sS http://10.42.0.1:8766/v1/control \
+  -H 'Authorization: Bearer <token>' \
+  -H 'Content-Type: application/x-ndjson' \
+  --data-binary $'{"v":1,"id":"1","type":"hello"}\n{"v":1,"id":"2","type":"catalog"}\n'
+```
+
+Con TLS y certificado autofirmado, añadí `--cacert` o `-k` solo en una red de
+confianza:
+
+```bash
+curl -N -sS --cacert /etc/dry-devil/tls/cert.pem https://10.42.0.1:8767/v1/control \
+  -H 'Authorization: Bearer <token>' \
+  -H 'Content-Type: application/x-ndjson' \
+  --data-binary $'{"v":1,"id":"1","type":"ping"}\n'
+```
+
+## Autenticación
+
+- Cabecera preferida: `Authorization: Bearer <token>`.
+- Alternativa para navegador/WebSocket: `?token=<token>` en la query.
+- Solo `GET /v1/health` queda fuera de autenticación.
+- Token ausente o incorrecto: `401` con
+  `{"v":1,"type":"error","code":"unauthorized","message":"unauthorized"}`.
+- El token lo genera la app con CSPRNG (32 bytes → 43 caracteres base64url) y se
+  puede **regenerar** desde Ajustes. El QR de pareo lo incluye.
+- **Exigir token** se puede desactivar en Ajustes. Si se desactiva, el listener
+  acepta cualquier petición de la red; hacelo solo en una LAN de laboratorio
+  controlada.
+- El token en query puede quedar en logs, historial o proxies. Preferí la
+  cabecera cuando el cliente lo permita.
+
+## TLS
+
+- HTTPS se sirve con un certificado **autofirmado** en
+  `/etc/dry-devil/tls/cert.pem` y `/etc/dry-devil/tls/key.pem`.
+- Si faltan, se generan la primera vez con `openssl` (RSA 2048, 825 días,
+  `CN=dry-devil`, SAN `DNS:dry-devil`, `IP:10.42.0.1`, `IP:127.0.0.1`).
+- El cliente debe aceptar explícitamente el certificado o fijar su huella. La
+  Pi no publica una CA: no lo uses en redes no confiables ni contra hosts que no
+  sean la Pi.
+
+## Un cliente de control a la vez (HTTP/WS)
+
+El servidor HTTP/WS admite **un solo cliente de control simultáneo**, contando
+POST y WebSocket. Si ya hay una sesión activa, la segunda petición recibe
+`409 Conflict` con una línea NDJSON:
+
+```json
+{"v":1,"type":"error","code":"busy","message":"busy"}
+```
+
+Los mensajes y códigos de error son los mismos que por Bluetooth o TCP. El
+cierre de la sesión (socket o respuesta POST) cancela la operación activa.
+
+## Pareo por QR
+
+La app muestra un QR con esta URI:
+
+```text
+drydevil://pair?v=1&host=<ip>&port=<puerto>&tls=<0|1>&token=<token>
+```
+
+Ejemplo HTTP:
+
+```text
+drydevil://pair?v=1&host=10.42.0.1&port=8766&tls=0&token=AbC123...
+```
+
+Ejemplo HTTPS:
+
+```text
+drydevil://pair?v=1&host=10.42.0.1&port=8767&tls=1&token=AbC123...
+```
+
+- `host` es la **IP real** del equipo, resuelta con `ILocalAddressSource`:
+  prefiere `10.42.0.1` (hotspot/USB) y, si no existe, la primera IPv4 no
+  link-local. No se usa `127.0.0.1` en el QR.
+- `port` es el puerto real del listener (`8766` o `8767`).
+- `tls=1` obliga a `https`/`wss`; el cliente debe aceptar el certificado
+  autofirmado.
+- `token` se omite si la autenticación está desactivada.
+
+El cliente móvil también acepta `http(s)://host:port?token=…` y
+`ws(s)://host:port/v1/control/ws?token=…`.
 
 ## Framing
 
@@ -113,8 +263,8 @@ o
  "message":"target inválido"}
 ```
 
-Códigos de error: `invalid_operation`, `invalid_argument`, `not_found`,
-`busy`, `could_not_execute`, `unexpected`.
+Códigos de error: `invalid_message`, `invalid_operation`, `invalid_argument`,
+`not_found`, `busy`, `could_not_execute`, `unauthorized`, `unexpected`.
 
 ### `cancel`
 
@@ -133,36 +283,76 @@ Códigos de error: `invalid_operation`, `invalid_argument`, `not_found`,
 {"v":1,"id":"5","type":"pong"}
 ```
 
+## Flujo WebSocket completo
+
+```mermaid
+sequenceDiagram
+  participant C as Cliente
+  participant H as ControlHttpServer
+  participant S as ControlSession
+  participant R as OperationRegistry
+  C->>H: GET /v1/control/ws?token=…<br/>Authorization: Bearer …
+  alt token inválido
+    H-->>C: 401 unauthorized
+  else cliente ya activo
+    H-->>C: 409 busy
+  else autorizado y libre
+    H->>H: upgrade a WebSocket
+    C->>S: {"type":"hello"}
+    S-->>C: hello (protocol, version, modules)
+    C->>S: {"type":"catalog"}
+    S-->>C: catalog
+    C->>S: {"type":"execute",…}
+    S->>R: find(module, action)
+    S-->>C: accepted
+    R-->>S: output / progress (varias líneas)
+    S-->>C: result o error
+    C->>S: cerrar socket
+    S->>S: cancelar operación activa
+  end
+```
+
 ## `impactUi`
 
 - `false` (default): la operación corre **headless**. Se ejecuta, se guarda en
   la base de datos/historial, y la UI del kiosk no cambia.
 - `true`: además de ejecutarse, publica los eventos en un bus que la UI puede
-  consumir. En v1 el bus existe y registra la operación; la adopción visual
-  completa en la pantalla correspondiente (navegar y mostrar el progreso) es
-  v2.
+  consumir. Hoy el bus existe y registra la operación; la adopción visual
+  completa en la pantalla correspondiente (navegar y mostrar el progreso) sigue
+  pendiente.
 
 En ambos casos el historial registra `origin: "remote"` y el resultado.
 
 ## Concurrencia
 
-- Una operación por conexión a la vez. Si llega otra con un `id` distinto,
+- Una operación por sesión a la vez. Si llega otra con un `id` distinto,
   responde `{"type":"error","code":"busy"}`.
 - Un escaneo Nmap a la vez en toda la app (el servicio de run rechaza con
   `busy` si ya hay uno en curso).
 - Un cliente Bluetooth a la vez: `btshell` atiende una sesión RFCOMM por vez (la
   segunda espera en backlog) y el adaptador de la Pi sostiene un enlace ACL.
   Celular y portátil no pueden estar conectados simultáneamente.
+- **Un cliente HTTP/WS a la vez** (POST o WebSocket); el segundo recibe
+  `409 busy`. El cierre de la sesión cancela la operación activa.
 
 ## Seguridad
 
-- v1 escucha solo en `127.0.0.1`; el único acceso remoto es por Bluetooth, que
-  requiere emparejamiento.
+- El servicio headless escucha solo en `127.0.0.1:8765`; el acceso remoto por
+  Bluetooth requiere emparejamiento.
+- El listener HTTP/WS es **opt-in**, se bindea en `0.0.0.0` y exige token por
+  defecto. En la Pi lo sirve `dry-devil-control.service`; la app solo lo
+  configura/reinicia. Sin token, cualquier equipo de la red puede ejecutar el
+  catálogo.
+- El token se genera con CSPRNG, se puede regenerar y se puede desactivar. No se
+  escribe en logs.
+- HTTPS usa certificado autofirmado: aporta cifrado, no autenticación de la Pi
+  ante un atacante con MITM. En campo, usá el hotspot propio o una red
+  autorizada.
 - El pareo es **bajo demanda** (`dry-devil-pairing`): `discoverable` + agente
   root solo durante la ventana; no hay agente permanente auto-aceptando.
-- v2 (Wi-Fi/Ethernet): token por archivo (`/etc/dry-devil/control.token`) y
-  bind explícito en `0.0.0.0`; sin token no se atiende.
 - El servidor no expone shell: solo operaciones del catálogo.
+- El hotspot y la red de control se describen en
+  [`../wifi-hotspot/overview.md`](../wifi-hotspot/overview.md).
 
 ## Catálogo v1
 

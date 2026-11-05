@@ -52,7 +52,7 @@ void main() {
       expect(keys, isNot(contains('lab_mode')));
       expect(keys, isNot(contains('targets')));
       expect(keys, isNot(contains('credentials')));
-      expect(encoded['schema_version'], 1);
+      expect(encoded['schema_version'], BettercapDraftCodec.schemaVersion);
       expect(BettercapDraftCodec.settingsKey, 'config');
       expect(BettercapDraftCodec.boxName, 'bettercap_settings');
     });
@@ -61,7 +61,7 @@ void main() {
       expect(BettercapDraftCodec.decode(null), isNull);
       expect(BettercapDraftCodec.decode('no-json'), isNull);
       expect(BettercapDraftCodec.decode('[]'), isNull);
-      expect(BettercapDraftCodec.decode({'schema_version': 2}), isNull);
+      expect(BettercapDraftCodec.decode({'schema_version': 4}), isNull);
     });
 
     test('tolera campos corruptos y vuelve a defaults válidos', () {
@@ -84,10 +84,10 @@ void main() {
 
       expect(decoded, isNotNull);
       expect(decoded!.interfaceName, isNull);
-      expect(decoded.durationMinutes, 5);
+      expect(decoded.durationMinutes, 0);
       expect(decoded.techniques, {BettercapTechnique.arpSpoof});
       expect(decoded.arp.fullDuplex, isTrue);
-      expect(decoded.arp.internal, isFalse);
+      expect(decoded.arp.internal, isTrue);
       expect(decoded.arp.intervalMs, 1000);
       expect(decoded.sniff.filter, '');
       expect(decoded.sniff.savePcap, isTrue);
@@ -109,7 +109,7 @@ void main() {
         'sniff': {'filter': 'not arp'},
       });
       expect(decoded, isNotNull);
-      expect(decoded!.durationMinutes, 1);
+      expect(decoded!.durationMinutes, 0);
       expect(decoded.arp.intervalMs, isNull);
       expect(decoded.dns.domains, ['lab.test']);
       expect(decoded.sniff.filter, 'not arp');

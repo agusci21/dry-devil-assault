@@ -145,7 +145,7 @@ void main() {
     test('defaults de sesión', () {
       const draft = BettercapPlanDraft();
       expect(draft.interfaceName, isNull);
-      expect(draft.durationMinutes, 5);
+      expect(draft.durationMinutes, 0);
       expect(draft.techniques, isEmpty);
       expect(draft.exportEvents, isFalse);
       expect(draft.http.port, 8080);

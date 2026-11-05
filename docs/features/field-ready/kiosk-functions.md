@@ -6,9 +6,11 @@ Una Pi nueva debe poder habilitar sus funciones desde la pantalla táctil, con
 botones grandes, sin SSH ni comandos. Cada botón llama a un script idempotente
 `on|off|status`; la UI no ejecuta `systemctl` ni `bluetoothctl` directamente.
 
-## Panel “Funciones”
+## Panel “Funciones de campo”
 
-Sección de Ajustes del kiosco (widgets `Dd*`, objetivo táctil mínimo 48 lpx):
+Está implementado en **Ajustes → Control remoto** como `FieldControlSection`
+(widgets `Dd*`, objetivo táctil mínimo 48 lpx). Muestra el estado real de cada
+script y deshabilita las acciones mientras hay una operación en curso:
 
 | Sección | Botón | Estado visible | Acción |
 |---|---|---|---|
@@ -19,9 +21,10 @@ Sección de Ajustes del kiosco (widgets `Dd*`, objetivo táctil mínimo 48 lpx):
 | Pantalla | Usar pantalla / Volver a headless | target activo, timer habilitado, último resultado | `dry-devil-display` |
 | Sistema | Apagar / Reiniciar | confirmación | `dry-devil-poweroff` |
 
-Agregado recomendado: **“Preparar para campo”**, que ejecuta en orden
-`dry-devil-bluetooth on`, `dry-devil-terminal on`, `dry-devil-control on` y deja
-el pareo apagado. Es el botón de primera vez para una Pi nueva.
+El panel incluye además **“Preparar para campo”** (`dry-devil-field prepare`),
+que ejecuta en orden kiosco, Bluetooth, terminal y control, y activa la API por
+WiFi con token. Es el botón de primera vez para una Pi nueva. El arranque
+automático de Pi usa el mismo `prepare` desde `dry-devil-firstboot`.
 
 La UI debe:
 
@@ -44,7 +47,8 @@ dry-devil-<función> {on|off|status} [--json] [--seconds=N]
   `{"enabled":bool,"active":bool,"detail":...}`.
 - Códigos: `0` ok, `2` uso inválido, `3` no disponible (falta binario/unidad),
   `4` permiso.
-- Log a journal con tag `dry-devil-field`; sin secretos.
+- Mensajes con prefijo `dry-devil-field` (journal de la unit cuando los invoca
+  systemd); sin secretos.
 - Nunca borran el timer ni lo deshabilitan como efecto colateral; el único
   opt-out explícito es `dry-devil-kiosk off` (y `on` lo restaura).
 
@@ -153,20 +157,24 @@ solo lo deshabilita como opt-in del kiosco.
 
 ## Empaquetado
 
-Para que una instalación limpia sea plug-and-play, el `.deb` debe incluir:
+El `.deb` ya incluye todo lo necesario para una instalación limpia:
 
 - `usr/local/sbin/dry-devil-btshell` (desde `scripts/bt/btshell.py`).
 - `lib/systemd/system/dry-devil-btshell.service`.
-- `usr/lib/systemd/system/bluetooth.service.d/compat.conf` (o el drop-in
-  equivalente para `sdptool add SP` en BlueZ ≥ 5.66).
-- `usr/local/sbin/dry-devil-pairing` + agente + unit/servicio.
-- `usr/local/sbin/dry-devil-{bluetooth,terminal,control,display,poweroff}`.
-- Un `postinst` que habilite `dry-devil-control` y `dry-devil-btshell` (sin
-  tocar el timer de pantalla).
-- `Depends: python3, bluez` (y `nmap` si el catálogo lo requiere).
+- `lib/systemd/system/bluetooth.service.d/compat.conf` (`bluetoothd --compat`
+  para `sdptool add SP` en BlueZ ≥ 5.66).
+- `usr/local/sbin/dry-devil-pairing` + `dry-devil-btagent` (agente D-Bus root).
+- `usr/local/sbin/dry-devil-{bluetooth,terminal,control,display,poweroff,field,kiosk}`.
+- `lib/systemd/system/dry-devil-firstboot.service`.
+- Conffiles `/etc/default/dry-devil` y `/etc/default/dry-devil-btshell`.
+- `postinst` que habilita `dry-devil-control`, `dry-devil-btshell` y
+  `dry-devil-firstboot` (sin tocar el timer de pantalla).
+- `Depends: python3, python3-dbus, python3-gi, bluez`; `nmap` queda en
+  `Suggests`/instalación por la ruta rápida.
 
-`scripts/bt/install.sh` puede seguir existiendo para desarrollo, pero no debe ser
-necesario en una Pi de campo.
+`scripts/bt/install.sh` queda **solo para desarrollo**; no es necesario en una
+Pi de campo. Detalle del bootstrap en
+[`remote-bootstrap.md`](remote-bootstrap.md).
 
 ## Criterios de aceptación
 

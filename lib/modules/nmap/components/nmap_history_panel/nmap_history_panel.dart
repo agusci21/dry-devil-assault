@@ -63,7 +63,7 @@ class _NmapHistoryPanelState extends State<NmapHistoryPanel> {
   Widget build(BuildContext context) {
     return BlocBuilder<NmapHistoryCubit, NmapHistoryState>(
       bloc: _cubit,
-      builder: (context, state) {
+      builder: (BuildContext context, NmapHistoryState state) {
         if (_selected != null) {
           return _buildDetail(_selected!);
         }

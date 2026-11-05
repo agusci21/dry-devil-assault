@@ -1,0 +1,21 @@
+[Unit]
+Description=Dry Devil — terminal por Bluetooth (RFCOMM + pty)
+Documentation=file:/opt/dry_devil/docs/bt-terminal.md
+After=bluetooth.target
+Requires=bluetooth.service
+ConditionPathExists=/sys/class/bluetooth/hci0
+
+[Service]
+Type=simple
+# Fallback por si el operador borra el conffile; EnvironmentFile lo sobrescribe.
+Environment=BTSHELL_USER=faci
+Environment=BTSHELL_CHANNEL=1
+EnvironmentFile=-/etc/default/dry-devil-btshell
+ExecStartPre=-/usr/bin/bluetoothctl power on
+ExecStartPre=-/usr/bin/sdptool add SP
+ExecStart=/usr/local/sbin/dry-devil-btshell --user=${BTSHELL_USER} --channel=${BTSHELL_CHANNEL}
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

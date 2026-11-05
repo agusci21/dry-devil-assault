@@ -3,10 +3,13 @@
 ## Objetivo
 
 Exponer las operaciones de Dry Devil a otro dispositivo mediante un protocolo
-NDJSON único, con dos transportes: Bluetooth SPP (byte de modo `0x01`) y TCP
-local en `127.0.0.1:8765`. El servidor corre en un binario Dart **headless**
-(`dry-devil-control.service`, `tool/control/main.dart`) y solo atiende
-operaciones del catálogo; no expone shell ni depende de X/Flutter.
+NDJSON único, con tres transportes: Bluetooth SPP (byte de modo `0x01`), TCP
+local en `127.0.0.1:8765` y HTTP/WebSocket opt-in en `0.0.0.0:8766` (HTTP) o
+`0.0.0.0:8767` (HTTPS). El servidor TCP corre en un binario Dart **headless**
+(`dry-devil-control.service`, `tool/control/main.dart`); el listener HTTP/WS
+vive en la app y se controla desde Ajustes. En todos los casos solo se atienden
+operaciones del catálogo: no hay shell ni dependencia de X/Flutter en el
+servicio headless.
 
 El contrato de mensajes, framing y códigos de error está en
 [`protocol.md`](protocol.md).
@@ -22,8 +25,9 @@ boot y funciona en una Pi headless.
 La app Flutter conserva un `IControlServer` registrado en el composition root y
 lo intenta arrancar después de `runApp` (patrón debug_http): si el servicio
 headless ya ocupa el puerto, el bind falla, se loguea `control_api.start_failed`
-y el kiosk sigue. En v2 el servidor embebido se retira y la app consume el bus
-del servicio headless para `impactUi`.
+y el kiosk sigue. El listener HTTP/WS es otro adaptador embebido y opt-in; no
+sustituye al servicio headless. La adopción visual del bus para `impactUi`
+sigue pendiente.
 
 ```mermaid
 sequenceDiagram
@@ -49,24 +53,85 @@ sequenceDiagram
   end
 ```
 
+## Arranque del listener HTTP/WS
+
+El listener HTTP/WS **no arranca solo**: depende de **Ajustes → API por WiFi**
+(que persiste `remoteApiEnabled`, `remoteHttpsEnabled`, `remoteAuthEnabled`,
+`remoteApiToken`, `remoteHttpPort`, `remoteHttpsPort`). Al guardar, el cubit
+llama a `IRemoteAccessRuntime.apply`; en boot, `AppBootstrap` aplica la
+configuración solo si está habilitada.
+
+```mermaid
+sequenceDiagram
+  participant O as Operador
+  participant S as Ajustes
+  participant C as RemoteAccessCubit
+  participant R as RemoteAccessRuntime
+  participant G as IRemoteAccessService
+  participant H as ControlHttpServer
+
+  alt Arranque de la app
+    G-->>R: read() (configuración persistida)
+    alt remoteApiEnabled = false
+      R-->>R: no abre ningún socket
+    else remoteApiEnabled = true
+      R->>H: start(port, useTls, requireAuth, token)
+    end
+  else Operador cambia un switch
+    O->>S: API por WiFi / HTTPS / Exigir token
+    S->>C: toggle…
+    C->>R: apply(config)
+    R->>G: set(config)
+    opt auth activa y token vacío
+      R->>R: TokenGenerator.generate() (CSPRNG)
+    end
+    R->>H: stop() si estaba corriendo
+    R->>H: start(httpsPort si HTTPS, si no httpPort)
+    alt bind OK
+      H-->>R: StartControlHttpSuccess(port, scheme)
+      R-->>C: RemoteApiStatusSuccess
+    else bind/certificado falla
+      H-->>R: StartControlHttpFailed(CouldNotExecute)
+      R-->>C: RemoteApiStatusFailed
+      C-->>S: DdAlert + reintentar
+    end
+  end
+```
+
+- El **único** listener HTTP/WS se elige con el switch HTTPS: `8767` con TLS o
+  `8766` sin TLS. Nunca ambos.
+- Si el bind falla en boot, se registra `control_api.remote_start_failed` y la
+  app sigue. En Ajustes el error se muestra como `AppError` normalizado.
+- El certificado se carga desde `/etc/dry-devil/tls/`; si falta,
+  `TlsCertificateProvider` lo genera con `openssl` antes de `bindSecure`.
+- El token solo se genera si la autenticación está activa y no hay uno guardado.
+  Regenerarlo o desactivar la autenticación pasa por el mismo `apply`.
+
 ## Cadena de capas
 
 ```mermaid
 flowchart LR
   CL["Cliente<br/>Android / script"] -->|"BT: modo 0x01"| BT["scripts/bt/btshell.py<br/>puente TCP"]
   CL -->|"TCP NDJSON"| SRV
+  CL -->|"HTTP/WS + token"| HTTP["ControlHttpServer<br/>IControlHttpServer"]
   BT -->|"127.0.0.1:8765"| SRV
-  SRV["ControlServer<br/>IControlServer"] -->|"catalog() / find()"| REG["OperationRegistry<br/>IOperationRegistry"]
+  HTTP -->|"frames NDJSON"| SES["ControlSession"]
+  SRV["ControlServer<br/>IControlServer"] --> SES
+  SES -->|"catalog() / find()"| REG["OperationRegistry<br/>IOperationRegistry"]
   REG --> OPS["NmapScanOperation<br/>SystemPingOperation<br/>IControlOperation"]
   OPS -->|"RunNmapScanInput"| RUN["NmapRunService<br/>INmapRunService"]
   RUN --> NM["INmapService"]
   RUN --> PARSE["INmapReportParser"]
   RUN --> HIST["INmapHistoryService"]
-  SRV -->|"impactUi: true"| BUS["OperationUiBus<br/>IOperationUiBus"]
-  BUS -.->|"v2: adopción visual"| UI["Kiosk UI"]
+  SES -->|"impactUi: true"| BUS["OperationUiBus<br/>IOperationUiBus"]
+  BUS -.->|"pendiente: adopción visual"| UI["Kiosk UI"]
 ```
 
 - El codec (`NdjsonCodec`) valida el sobre y devuelve `Result`; nunca lanza.
+- `ControlHttpServer` valida `Authorization: Bearer`/`?token=` y delega cada
+  línea en el mismo `ControlSession` que TCP. Conserva un solo cliente activo
+  (POST o WebSocket): el segundo recibe `409 busy`. `GET /v1/health` queda fuera
+  de auth y de la sesión.
 - `OperationRegistry` agrupa y ordena el catálogo, y resuelve
   `module`/`action` a una `IControlOperation`.
 - Una conexión procesa **una operación a la vez**; otra `execute` con `id`
@@ -76,9 +141,9 @@ flowchart LR
   parsea el XML, guarda el historial con `origin: "remote"` y devuelve el
   resumen. No toca la UI.
 - `impactUi: false` (default) no publica nada en el bus. `impactUi: true`
-  publica `started`, `output` y `finished` en `IOperationUiBus`. En **v1 el
-  bus existe y registra la operación; la adopción visual completa (navegar y
-  mostrar el progreso en la pantalla correspondiente) es v2**.
+  publica `started`, `output` y `finished` en `IOperationUiBus`. Hoy el bus
+  existe y registra la operación; la adopción visual completa (navegar y
+  mostrar el progreso en la pantalla correspondiente) sigue pendiente.
 
 ## Mensajes
 
@@ -133,6 +198,8 @@ El catálogo v1 se publica automáticamente desde el registro: agregar una nueva
 
 ## Estados
 
+Servidor TCP headless:
+
 ```mermaid
 stateDiagram-v2
   [*] --> Stopped
@@ -143,7 +210,23 @@ stateDiagram-v2
   Running --> Stopped: stop()
 ```
 
-Por conexión:
+Listener HTTP/WS (opt-in):
+
+```mermaid
+stateDiagram-v2
+  [*] --> Disabled: default
+  Disabled --> Starting: Ajustes → aplicar (enabled)
+  Starting --> Running: bind HTTP/HTTPS OK
+  Starting --> Failed: bind o certificado falla
+  Failed --> Starting: reintentar desde Ajustes
+  Running --> Stopped: switch API por WiFi off
+  Running --> Running: un cliente POST o WebSocket
+  Running --> Starting: cambiar HTTPS / token
+  Stopped --> Starting: volver a activar
+  Disabled --> [*]
+```
+
+Por sesión (TCP, HTTP POST o WebSocket):
 
 ```mermaid
 stateDiagram-v2
@@ -162,24 +245,32 @@ stateDiagram-v2
 | Línea vacía / JSON roto / sobre inválido | `InvalidOperation` | `error` con `invalid_message` o similar |
 | `v` distinto de 1 | `InvalidOperation('unsupported_protocol')` | `error` |
 | Acción inexistente | `NotFound('not_found')` | `error: not_found` |
-| Operación activa en la conexión | `CouldNotExecute('busy')` | `error: busy` |
+| Operación activa en la sesión | `CouldNotExecute('busy')` | `error: busy` |
 | Argumento inválido | `InvalidOperation('invalid_argument:…')` | `error` |
 | Fallo de proceso o de parseo | `CouldNotExecute` / `UnexpectedError` | `error: could_not_execute` / `unexpected` |
-| Bind del puerto | `StartControlServerFailed` | Log `control_api.start_failed`; la app sigue |
-| Excepción inesperada al arrancar | — | Log `control_api.bootstrap_failed`; se traga |
+| Bind del puerto TCP | `StartControlServerFailed` | Log `control_api.start_failed`; la app sigue |
+| Excepción inesperada al arrancar TCP | — | Log `control_api.bootstrap_failed`; se traga |
+| Token ausente/incorrecto (HTTP/WS) | `401` + `unauthorized` | `{"type":"error","code":"unauthorized"}` |
+| Segundo cliente HTTP/WS | `409` + `busy` | línea NDJSON `{"type":"error","code":"busy"}` |
+| Ruta o método desconocido | `404` + `not_found` | JSON/NDJSON `not_found` |
+| Bind o certificado HTTP/WS | `StartControlHttpFailed(CouldNotExecute('control_http_start_failed' / 'tls_certificate_failed'))` | `RemoteApiStatusFailed` → `DdAlert` en Ajustes; log `control_api.remote_start_failed` |
 
-## v1 vs v2
+## Alcance actual y pendientes
 
-- **v1**: loopback + Bluetooth con emparejamiento; `impactUi` publica en el
-  bus pero la UI todavía no adopta visualmente la operación; sin token.
-- **v2**: Wi-Fi/Ethernet con token (`/etc/dry-devil/control.token`) y bind
-  explícito en `0.0.0.0`, y adopción visual completa del bus en el kiosk.
+- **Base v1**: loopback + Bluetooth con emparejamiento; `impactUi` publica en el
+  bus pero la UI todavía no adopta visualmente la operación.
+- **WiFi/HTTP/WS (implementado)**: listener opt-in en `0.0.0.0:8766`/`8767`,
+  token CSPRNG, HTTPS autofirmado y QR de pareo.
+- **Pendiente**: adopción visual completa del bus en el kiosk y catálogo total
+  de funciones.
 - **Campo**: pareo **bajo demanda** (`dry-devil-pairing`), sin agente permanente;
   la app Android **no autoconecta**. Ver
-  [`../field-ready/overview.md`](../field-ready/overview.md).
+  [`../field-ready/overview.md`](../field-ready/overview.md) y
+  [`../wifi-hotspot/overview.md`](../wifi-hotspot/overview.md).
 
 ## Persistencia
 
-No hay caja Hive propia. El historial de Nmap ya existente registra el escaneo
-remoto con `origin: "remote"`; la control API no crea un modelo de datos
-nuevo.
+No hay caja Hive propia de la control API. El historial de Nmap ya existente
+registra el escaneo remoto con `origin: "remote"`. La configuración del listener
+HTTP/WS (habilitado, HTTPS, auth, token y puertos) se guarda en la caja de
+Ajustes; ver [`../settings/data-model.md`](../settings/data-model.md).

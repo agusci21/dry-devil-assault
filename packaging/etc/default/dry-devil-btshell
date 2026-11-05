@@ -1,0 +1,8 @@
+# Configuración de la terminal por Bluetooth de Dry Devil.
+# Este archivo se instala como conffile: dpkg respeta tus cambios locales.
+#
+# Usuario cuya shell se abre por RFCOMM. Debe existir en el sistema.
+BTSHELL_USER=faci
+
+# Canal RFCOMM/SDP del perfil Serial Port (normalmente 1).
+BTSHELL_CHANNEL=1

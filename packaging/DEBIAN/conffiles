@@ -1,2 +1,4 @@
 /etc/default/display-autostart
+/etc/default/dry-devil
+/etc/default/dry-devil-btshell
 /etc/logrotate.d/dry_devil

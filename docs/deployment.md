@@ -63,9 +63,13 @@ servicio systemd y un `.desktop`. El nombre incluye timestamp y hash; el glob
 puede expandir a varios paquetes (`dist/` suele acumular builds antiguos), así
 que se elige el más nuevo con `ls -t` para que `dpkg` reciba un solo archivo.
 
-**Instalar no activa el kiosco ni modifica el arranque.** No habilita unidades,
-no toca `config.txt`/`cmdline.txt`, no cambia el target por defecto ni la red.
-Para activarlo en la Pi (solo ahí):
+**Instalar no activa el kiosco ni modifica el arranque.** El `postinst` habilita
+las unidades de campo (`dry-devil-control`, `dry-devil-btshell` y
+`dry-devil-firstboot`), pero no toca `config.txt`/`cmdline.txt`, no cambia el
+target por defecto ni la red. En una Raspberry Pi, `dry-devil-firstboot` ejecuta
+`dry-devil-field prepare` en el primer arranque (ver
+[`features/field-ready/remote-bootstrap.md`](features/field-ready/remote-bootstrap.md)).
+Para activar el kiosco en la Pi (solo ahí):
 
 ```bash
 sudo dry-devil-kiosk on
@@ -138,12 +142,21 @@ opcional y troubleshooting: [`docs/usb-gadget.md`](usb-gadget.md).
 
 ## Arranque: headless por defecto y escritorio solo con pantalla
 
-El `.deb` instala dos piezas:
+El `.deb` instala las piezas de arranque y de campo:
 
 | Pieza | Función |
 |---|---|
 | `display-autostart.timer` → `display-autostart.service` | 5 s después del boot: si hay LCD declarada, arranca `graphical.target` y espera un **toque de confirmación**; sin toque vuelve a headless |
 | `dry_devil.service` | Kiosco: `WantedBy=graphical.target` + `After=display-manager.service`, así que **solo arranca si hay escritorio** |
+| `dry-devil-control.service` | Daemon headless (root): NDJSON en `127.0.0.1:8765` y API HTTP/HTTPS `8766`/`8767` si `remoteApiEnabled` |
+| `dry-devil-btshell.service` | Terminal Bluetooth sobre RFCOMM canal 1 (`Requires=bluetooth.service`) |
+| `bluetooth.service.d/compat.conf` | `bluetoothd --compat` para que `sdptool add SP` funcione con BlueZ ≥ 5.66 |
+| `dry-devil-firstboot.service` | Oneshot de primer arranque: `dry-devil-field prepare` + pareo 300 s; `Before=dry-devil-control.service` |
+| `/usr/local/sbin/dry-devil-{bluetooth,terminal,control,pairing,btagent,display,poweroff,field,kiosk}` | Scripts idempotentes con acciones `{on,off,status}` y `--json` |
+| `/usr/local/sbin/dry-devil-btshell` | Copia empaquetada de `scripts/bt/btshell.py` |
+| `/opt/dry_devil/dry_devil_provision` | CLI headless: activa la API por WiFi y gestiona el token en el Hive de root |
+| `/etc/default/dry-devil` | Conffile de autoprovisión (`DRY_DEVIL_AUTOPROVISION`, `DRY_DEVIL_PAIRING_SECONDS`) |
+| `/etc/default/dry-devil-btshell` | Conffile de la terminal (`BTSHELL_USER`, `BTSHELL_CHANNEL`) |
 
 > **Regla de campo:** ningún script elimina el `display-autostart.timer` ni lo
 > deshabilita como efecto colateral. El único opt-out explícito es
@@ -154,8 +167,10 @@ El `.deb` instala dos piezas:
 > `multi-user.target`. Ver
 > [`features/field-ready/overview.md`](features/field-ready/overview.md).
 
-Ninguna de las dos se ejecuta si no existe `/etc/dry_devil/kiosk`: la instalación
-no arranca nada por sí sola. Se activa con:
+Las unidades del kiosco no se ejecutan si no existe `/etc/dry_devil/kiosk`.
+`dry-devil-control`, `dry-devil-btshell` y `dry-devil-firstboot` son
+independientes del kiosco; en una Raspberry Pi, firstboot ejecuta el `prepare`
+aunque no haya pantalla. El kiosco se activa con:
 
 ```bash
 sudo dry-devil-kiosk on      # crea el marcador y habilita las unidades
@@ -312,6 +327,109 @@ El log de la sesión de debug queda en el directorio elegido. `raspi: logs en
 vivo` lo localiza automáticamente y la consola `/debug` muestra los eventos en
 el navegador.
 
+## API de control por WiFi y hotspot
+
+La API de control puede exponerse en la red local además del loopback. Se
+configura en **Ajustes → API por WiFi** y está **apagada por defecto**.
+
+| Servicio | Puerto | Uso |
+|---|---|---|
+| `dry-devil-control` (headless) | `127.0.0.1:8765` | Bluetooth y TCP local; siempre loopback |
+| API por WiFi — HTTP | `0.0.0.0:8766` | control NDJSON/WebSocket, opt-in |
+| API por WiFi — HTTPS | `0.0.0.0:8767` | igual, con TLS autofirmado |
+
+- En la **Raspberry Pi**, el listener pertenece a `dry-devil-control.service`
+  (root): lee `remoteApiEnabled` del Hive compartido y sirve `8766` **o** `8767`
+  (nunca ambos). La app **delega**: reinicia la unit
+  (`systemctl restart dry-devil-control`) y sondea el puerto; no bindea desde el
+  proceso gráfico. Así se evita el `EADDRINUSE` de dos procesos peleando por el
+  mismo puerto.
+- En **desktop/x86 sin la unit**, la app bindea el listener in-process. La
+  delegación devuelve `null` si la unit no existe, el `restart` falla o el
+  puerto no llega a escuchar; en ese caso la app intenta el bind in-process y,
+  si el daemon todavía retiene el puerto, devuelve el error normalizado en vez
+  de tumbar el proceso.
+- Exige `Authorization: Bearer <token>` (o `?token=`) salvo que se desactive
+  **Exigir token** en Ajustes. El token se genera con CSPRNG en el Hive de root
+  y se puede regenerar; `dry_devil_provision --print-token` lo lee sin UI.
+- `GET /v1/health` no pide token; el resto de rutas sí. Un segundo cliente de
+  control recibe `409 busy`.
+- El QR/URI usa la **IP real** del equipo vía `ILocalAddressSource`: prefiere
+  `10.42.0.1` y, si no existe, la primera IPv4 no link-local. No se usa
+  `127.0.0.1` en el QR.
+- Contrato, endpoints y ejemplos: [`features/control-api/protocol.md`](features/control-api/protocol.md).
+
+### Certificado autofirmado
+
+HTTPS usa `/etc/dry-devil/tls/cert.pem` y `/etc/dry-devil/tls/key.pem`. Si no
+existen, el runtime que sirve el listener (el daemon en la Pi, la app en
+desktop) los genera con `openssl` (RSA 2048, 825 días, `CN=dry-devil`,
+SAN `DNS:dry-devil`, `IP:10.42.0.1`, `IP:127.0.0.1`). El cliente debe aceptar el
+certificado o fijar su huella; **no hay CA pública**. Para regenerarlo, detén la
+API, borra el par y vuelve a activarla:
+
+```bash
+sudo rm -f /etc/dry-devil/tls/cert.pem /etc/dry-devil/tls/key.pem
+# Ajustes → API por WiFi: guardar de nuevo (o reiniciar la app con HTTPS activo)
+```
+
+Si usas `ufw`, abrí solo los puertos elegidos a la red autorizada:
+
+```bash
+sudo ufw allow from 10.42.0.0/24 to any port 8766 proto tcp
+sudo ufw allow from 10.42.0.0/24 to any port 8767 proto tcp
+```
+
+### Hotspot propio (`hostapd` + `dnsmasq`)
+
+El `.deb` instala el script y la unit, pero **no habilita la unit**: el AP se
+levanta bajo demanda desde **Red WiFi propia** o a mano.
+
+```bash
+sudo systemctl start dry-devil-hotspot
+sudo systemctl stop dry-devil-hotspot
+systemctl status dry-devil-hotspot
+
+# equivalente directo
+sudo /usr/local/sbin/dry-devil-hotspot start
+sudo /usr/local/sbin/dry-devil-hotspot status
+```
+
+- La app escribe `/etc/dry-devil/hotspot.env` (`0600`) antes de arrancar; si no
+  existe o no tiene SSID/contraseña, el script falla con un mensaje claro.
+- Red: `10.42.0.1/24`, DHCP `10.42.0.10..50`, WPA2. SSID oculto por defecto.
+- `hostapd` y `dnsmasq` están en `Recommends`; si faltan,
+  `sudo apt-get install -y --no-install-recommends hostapd dnsmasq`.
+- **Una sola radio**: si `wlan0` está asociada a la red del cliente, no puede
+  ser AP a la vez. Libera la interfaz antes de arrancar:
+
+  ```bash
+  sudo systemctl stop NetworkManager wpa_supplicant
+  sudo systemctl start dry-devil-hotspot
+  # al terminar, restaurar la red del cliente:
+  sudo systemctl start NetworkManager wpa_supplicant
+  ```
+
+  Ese `stop` **corta el SSH por WiFi** si estás entrando por `wlan0`; usá el
+  enlace USB (`usb0`) o la consola local durante el cambio.
+
+- Al conectar un equipo al AP, el acceso SSH es:
+
+  ```bash
+  ssh <usuario>@10.42.0.1
+  ```
+
+  Si SSH no está activo: `sudo systemctl enable --now ssh`. El panel muestra el
+  aviso cuando `ssh.service` está inactivo.
+
+> **Regla de campo:** ni el hotspot, ni su script, ni la API por WiFi tocan
+> `display-autostart.timer` ni el target por defecto de systemd. El único
+> opt-out del kiosco sigue siendo `dry-devil-kiosk off`.
+
+Detalle de la feature: [`features/wifi-hotspot/overview.md`](features/wifi-hotspot/overview.md),
+[`flow.md`](features/wifi-hotspot/flow.md) y
+[`data-model.md`](features/wifi-hotspot/data-model.md).
+
 ## Depurar desde el portátil (SSH)
 
 Para reproducir fallos de la Pi sin teclear en el LCD, el proyecto incluye
@@ -344,11 +462,14 @@ sudo apt-get install -y bettercap
 ```
 
 El `.deb` solo declara librerías en `Depends` (`libgtk-3-0`, `liblzma5`).
-`network-manager` e `iw` quedan en `Recommends`; `nmap`, `aircrack-ng`,
-`hashcat`, `pocl-opencl-icd`, `hcxtools`, `bettercap` y `hcxdumptool` en
-`Suggests`. En la Pi las instala
-`scripts/raspberry-pi/setup_dry_devil.sh` (o la tarjeta **Software requerido**);
-así, instalar el paquete en un portátil no arrastra el stack de cracking.
+`hostapd`, `dnsmasq`, `network-manager` e `iw` quedan en `Recommends`
+(`Recommends: hostapd, dnsmasq, network-manager, iw`): el hotspot propio y la
+red gestionada los necesitan, pero un portátil puede instalar el paquete sin
+ellos; `nmap`, `aircrack-ng`, `hashcat`, `pocl-opencl-icd`, `hcxtools`,
+`bettercap` y `hcxdumptool` en `Suggests`. En la
+Pi las instala `scripts/raspberry-pi/setup_dry_devil.sh` (o la tarjeta
+**Software requerido**); así, instalar el paquete en un portátil no arrastra el
+stack de cracking.
 
 **`nmap` es opcional/recomendado.** La app arranca y funciona sin él:
 

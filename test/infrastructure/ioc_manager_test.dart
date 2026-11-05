@@ -30,24 +30,36 @@ import 'package:dry_devil/integrations/hashcat/i_hashcat_files.dart';
 import 'package:dry_devil/integrations/hashcat/i_hashcat_resources.dart';
 import 'package:dry_devil/integrations/hcx_output/hcx_capture_files.dart';
 import 'package:dry_devil/integrations/hcx_output/i_hcx_capture_files.dart';
+import 'package:dry_devil/integrations/hotspot/hotspot_runtime_file.dart';
+import 'package:dry_devil/integrations/hotspot/i_hotspot_runtime_file.dart';
 import 'package:dry_devil/integrations/injector/injector.dart';
 import 'package:dry_devil/integrations/logging/in_memory_log_sink.dart';
 import 'package:dry_devil/integrations/nmap_output/i_nmap_xml_output.dart';
 import 'package:dry_devil/integrations/nmap_output/nmap_xml_output.dart';
+import 'package:dry_devil/integrations/network/i_local_address_source.dart';
+import 'package:dry_devil/integrations/network/local_address_source.dart';
 import 'package:dry_devil/integrations/process/i_process_runner.dart';
+import 'package:dry_devil/integrations/systemd/i_remote_access_daemon.dart';
+import 'package:dry_devil/integrations/systemd/remote_access_daemon.dart';
+import 'package:dry_devil/integrations/security/hotspot_credentials_generator.dart';
+import 'package:dry_devil/integrations/security/i_hotspot_credentials_generator.dart';
 import 'package:dry_devil/integrations/storage/hive_bettercap_store.dart';
 import 'package:dry_devil/integrations/storage/hive_handshake_history_store.dart';
 import 'package:dry_devil/integrations/storage/hive_hashcat_job_store.dart';
+import 'package:dry_devil/integrations/storage/hive_hotspot_store.dart';
 import 'package:dry_devil/integrations/storage/hive_nmap_history_store.dart';
 import 'package:dry_devil/integrations/storage/hive_settings_store.dart';
 import 'package:dry_devil/integrations/storage/i_bettercap_store.dart';
 import 'package:dry_devil/integrations/storage/i_handshake_history_store.dart';
 import 'package:dry_devil/integrations/storage/i_hashcat_job_store.dart';
+import 'package:dry_devil/integrations/storage/i_hotspot_store.dart';
 import 'package:dry_devil/integrations/storage/i_nmap_history_store.dart';
 import 'package:dry_devil/integrations/storage/i_settings_store.dart';
 import 'package:dry_devil/integrations/logging/logging_process_runner.dart';
 import 'package:dry_devil/integrations/system_info_source/i_system_info_source.dart';
 import 'package:dry_devil/integrations/system_info_source/system_info_source.dart';
+import 'package:dry_devil/integrations/tls/i_tls_certificate_provider.dart';
+import 'package:dry_devil/integrations/tls/tls_certificate_provider.dart';
 import 'package:dry_devil/modules/bettercap/components/bettercap_panel/cubit/bettercap_cubit.dart';
 import 'package:dry_devil/modules/bettercap/repositories/bettercap_engine/bettercap_engine_repository.dart';
 import 'package:dry_devil/modules/bettercap/repositories/bettercap_engine/i_bettercap_engine_repository.dart';
@@ -63,6 +75,8 @@ import 'package:dry_devil/modules/bettercap/services/bettercap_history/bettercap
 import 'package:dry_devil/modules/bettercap/services/bettercap_history/i_bettercap_history_service.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_plan/bettercap_plan_service.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_plan/i_bettercap_plan_service.dart';
+import 'package:dry_devil/modules/control_api/services/control_http/control_http_server.dart';
+import 'package:dry_devil/modules/control_api/services/control_http/i_control_http_server.dart';
 import 'package:dry_devil/modules/control_api/services/control_server/control_server.dart';
 import 'package:dry_devil/modules/control_api/services/control_server/i_control_server.dart';
 import 'package:dry_devil/modules/control_api/services/operations/i_operation_registry.dart';
@@ -76,6 +90,11 @@ import 'package:dry_devil/modules/debug_http/repositories/debug_events/i_debug_e
 import 'package:dry_devil/modules/debug_http/repositories/debug_events/query/read_debug_events_query.dart';
 import 'package:dry_devil/modules/debug_http/services/debug_http/debug_http_service.dart';
 import 'package:dry_devil/modules/debug_http/services/debug_http/i_debug_http_service.dart';
+import 'package:dry_devil/modules/field_control/components/field_control_section/cubit/field_control_cubit.dart';
+import 'package:dry_devil/modules/field_control/repositories/field_control/field_control_repository.dart';
+import 'package:dry_devil/modules/field_control/repositories/field_control/i_field_control_repository.dart';
+import 'package:dry_devil/modules/field_control/services/field_control/field_control_service.dart';
+import 'package:dry_devil/modules/field_control/services/field_control/i_field_control_service.dart';
 import 'package:dry_devil/modules/home/components/system_info_panel/cubit/system_info_cubit.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_history_panel/cubit/handshake_history_cubit.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_cubit.dart';
@@ -118,11 +137,18 @@ import 'package:dry_devil/modules/power/repositories/power/i_power_repository.da
 import 'package:dry_devil/modules/power/repositories/power/power_repository.dart';
 import 'package:dry_devil/modules/power/services/power/i_power_service.dart';
 import 'package:dry_devil/modules/power/services/power/power_service.dart';
+import 'package:dry_devil/modules/remote_control/components/remote_access_section/cubit/remote_access_cubit.dart';
 import 'package:dry_devil/modules/remote_control/components/remote_control_section/cubit/remote_control_cubit.dart';
 import 'package:dry_devil/modules/remote_control/repositories/bt_shell/bt_shell_repository.dart';
 import 'package:dry_devil/modules/remote_control/repositories/bt_shell/i_bt_shell_repository.dart';
+import 'package:dry_devil/modules/remote_control/repositories/remote_access/i_remote_access_repository.dart';
+import 'package:dry_devil/modules/remote_control/repositories/remote_access/remote_access_repository.dart';
 import 'package:dry_devil/modules/remote_control/services/bt_shell/bt_shell_service.dart';
 import 'package:dry_devil/modules/remote_control/services/bt_shell/i_bt_shell_service.dart';
+import 'package:dry_devil/modules/remote_control/services/remote_access/i_remote_access_service.dart';
+import 'package:dry_devil/modules/remote_control/services/remote_access/remote_access_service.dart';
+import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/i_remote_access_runtime.dart';
+import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/remote_access_runtime.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/cubit/settings_cubit.dart';
 import 'package:dry_devil/modules/settings/entities/app_settings.dart';
 import 'package:dry_devil/modules/settings/repositories/i_settings_repository.dart';
@@ -137,6 +163,10 @@ import 'package:dry_devil/modules/software/repositories/software/i_software_repo
 import 'package:dry_devil/modules/software/repositories/software/software_repository.dart';
 import 'package:dry_devil/modules/software/services/software/i_software_service.dart';
 import 'package:dry_devil/modules/software/services/software/software_service.dart';
+import 'package:dry_devil/modules/wifi_hotspot/repositories/hotspot/hotspot_repository.dart';
+import 'package:dry_devil/modules/wifi_hotspot/repositories/hotspot/i_hotspot_repository.dart';
+import 'package:dry_devil/modules/wifi_hotspot/services/hotspot/hotspot_service.dart';
+import 'package:dry_devil/modules/wifi_hotspot/services/hotspot/i_hotspot_service.dart';
 
 import '../modules/settings/settings_test_helpers.dart';
 
@@ -177,11 +207,38 @@ void main() {
     expect(IoCManager.get<IPowerRepository>(), isA<PowerRepository>());
     expect(IoCManager.get<IPowerService>(), isA<PowerService>());
     expect(IoCManager.get<PowerCubit>(), isA<PowerCubit>());
+    expect(
+      IoCManager.get<IFieldControlRepository>(),
+      isA<FieldControlRepository>(),
+    );
+    expect(IoCManager.get<IFieldControlService>(), isA<FieldControlService>());
+    final fieldControlCubit = IoCManager.get<FieldControlCubit>();
+    expect(fieldControlCubit, isA<FieldControlCubit>());
+    addTearDown(fieldControlCubit.close);
     expect(IoCManager.get<IBtShellRepository>(), isA<BtShellRepository>());
     expect(IoCManager.get<IBtShellService>(), isA<BtShellService>());
+    expect(IoCManager.get<IHotspotStore>(), isA<HiveHotspotStore>());
+    expect(
+      IoCManager.get<IHotspotCredentialsGenerator>(),
+      isA<HotspotCredentialsGenerator>(),
+    );
+    expect(IoCManager.get<IHotspotRuntimeFile>(), isA<HotspotRuntimeFile>());
+    expect(IoCManager.get<IHotspotRepository>(), isA<HotspotRepository>());
+    expect(IoCManager.get<IHotspotService>(), isA<HotspotService>());
     final remoteControlCubit = IoCManager.get<RemoteControlCubit>();
     expect(remoteControlCubit, isA<RemoteControlCubit>());
     addTearDown(remoteControlCubit.close);
+    expect(
+      IoCManager.get<IRemoteAccessRepository>(),
+      isA<RemoteAccessRepository>(),
+    );
+    expect(IoCManager.get<IRemoteAccessService>(), isA<RemoteAccessService>());
+    expect(IoCManager.get<IRemoteAccessRuntime>(), isA<RemoteAccessRuntime>());
+    expect(IoCManager.get<IRemoteAccessDaemon>(), isA<RemoteAccessDaemon>());
+    expect(IoCManager.get<ILocalAddressSource>(), isA<LocalAddressSource>());
+    final remoteAccessCubit = IoCManager.get<RemoteAccessCubit>();
+    expect(remoteAccessCubit, isA<RemoteAccessCubit>());
+    addTearDown(remoteAccessCubit.close);
     expect(IoCManager.get<INmapCommandBuilder>(), isA<NmapCommandBuilder>());
     expect(IoCManager.get<INmapReportParser>(), isA<NmapReportParser>());
     expect(IoCManager.get<INmapRepository>(), isA<NmapRepository>());
@@ -195,6 +252,11 @@ void main() {
     expect(IoCManager.get<IOperationUiBus>(), isA<OperationUiBus>());
     expect(IoCManager.get<IOperationRegistry>(), isA<OperationRegistry>());
     expect(IoCManager.get<IControlServer>(), isA<ControlServer>());
+    expect(
+      IoCManager.get<ITlsCertificateProvider>(),
+      isA<TlsCertificateProvider>(),
+    );
+    expect(IoCManager.get<IControlHttpServer>(), isA<ControlHttpServer>());
     expect(IoCManager.get<NmapCubit>(), isA<NmapCubit>());
     expect(IoCManager.get<NmapHistoryCubit>(), isA<NmapHistoryCubit>());
     expect(IoCManager.get<IHandshakeRepository>(), isA<HandshakeRepository>());

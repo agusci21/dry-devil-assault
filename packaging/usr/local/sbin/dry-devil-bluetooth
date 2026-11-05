@@ -1,0 +1,87 @@
+#!/bin/sh
+# Enciende, apaga o informa el estado del Bluetooth de Dry Devil.
+#
+# Uso: dry-devil-bluetooth {on|off|status} [--json]
+#
+# `on` enciende el adaptador y lo deja pareable, pero NO lo hace discoverable:
+# el modo discoverable solo lo enciende `dry-devil-pairing` durante su ventana.
+# Es idempotente y nunca toca display-autostart.timer.
+
+set -eu
+
+usage() {
+  echo "uso: $0 {on|off|status} [--json]" >&2
+  exit 2
+}
+
+ACTION="${1:-}"
+[ -n "$ACTION" ] || usage
+shift || true
+JSON=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --json) JSON=1 ;;
+    -h|--help) usage ;;
+    *) echo "opción desconocida: $1" >&2; usage ;;
+  esac
+  shift
+done
+
+installed=false
+if command -v bluetoothctl >/dev/null 2>&1; then
+  installed=true
+fi
+
+case "$ACTION" in
+  on)
+    if [ "$installed" != true ]; then
+      echo "bluetooth: bluetoothctl no disponible (instalá bluez)" >&2
+      exit 3
+    fi
+    # Si ya está encendido, bluetoothctl devuelve un error inofensivo: el
+    # comando es idempotente desde el punto de vista del operador.
+    bluetoothctl power on >/dev/null 2>&1 || true
+    bluetoothctl pairable on >/dev/null 2>&1 || true
+    if [ "$JSON" -eq 1 ]; then
+      printf '{"ok":true,"action":"on","discoverable":false}\n'
+    else
+      echo "bluetooth: encendido y pareable (discoverable apagado)"
+    fi
+    ;;
+  off)
+    if [ "$installed" = true ]; then
+      bluetoothctl power off >/dev/null 2>&1 || true
+    fi
+    if [ "$JSON" -eq 1 ]; then
+      printf '{"ok":true,"action":"off"}\n'
+    else
+      echo "bluetooth: apagado"
+    fi
+    ;;
+  status)
+    powered=false
+    pairable=false
+    detail="bluetoothctl no disponible"
+    if [ "$installed" = true ]; then
+      show="$(bluetoothctl show 2>/dev/null || true)"
+      case "$show" in
+        *"Powered: yes"*) powered=true ;;
+      esac
+      case "$show" in
+        *"Pairable: yes"*) pairable=true ;;
+      esac
+      detail="powered=$powered pairable=$pairable"
+    fi
+    if [ "$JSON" -eq 1 ]; then
+      printf '{"installed":%s,"enabled":%s,"active":%s,"powered":%s,"pairable":%s,"detail":"%s"}\n' \
+        "$installed" "$installed" "$powered" "$powered" "$pairable" "$detail"
+    else
+      echo "bluetooth: powered=$powered pairable=$pairable"
+      [ "$installed" = true ] || echo "bluetooth: bluetoothctl no disponible" >&2
+    fi
+    [ "$installed" = true ] || exit 3
+    ;;
+  *)
+    usage
+    ;;
+esac

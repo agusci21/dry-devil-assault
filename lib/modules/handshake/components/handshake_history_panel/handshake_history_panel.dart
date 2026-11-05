@@ -59,7 +59,7 @@ class _HandshakeHistoryPanelState extends State<HandshakeHistoryPanel> {
   Widget build(BuildContext context) {
     return BlocBuilder<HandshakeHistoryCubit, HandshakeHistoryState>(
       bloc: _cubit,
-      builder: (context, state) {
+      builder: (BuildContext context, HandshakeHistoryState state) {
         final selected = _selected;
         if (selected != null) return _buildDetail(selected);
         return switch (state) {

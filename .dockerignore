@@ -1,18 +1,12 @@
-# Git / CI / IDE
+# Artefactos que no deben entrar al contexto de build ni al .deb.
 .git
-.github
-.idea
+.gitignore
+.dart_tool/
+.flutter-plugins-dependencies
+build/
+dist/
+coverage/
+**/__pycache__/
+**/*.pyc
 *.iml
-
-# Build artifacts (no entran al contexto de build)
-.dart_tool
-build
-coverage
-dist
-
-# Docs
-docs
-
-# Tests (no necesarios para el build release)
-test
-integration_test
+.idea/

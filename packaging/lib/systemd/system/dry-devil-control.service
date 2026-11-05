@@ -5,6 +5,8 @@ After=local-fs.target
 
 [Service]
 Type=simple
+Environment=HOME=/root
+Environment=DRY_DEVIL_DATA_DIR=/root/.local/share/com.example.dry_devil
 ExecStart=/opt/dry_devil/dry_devil_control --port 8765
 Restart=on-failure
 RestartSec=3

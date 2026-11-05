@@ -1,0 +1,189 @@
+#!/bin/sh
+# Gestiona el hotspot WiFi propio de Dry Devil (bajo demanda).
+#
+# Uso: dry-devil-hotspot {start|stop|status}
+#
+# La app escribe /etc/dry-devil/hotspot.env (0600) antes de arrancar la unidad.
+# Este script solo usa hostapd + dnsmasq y NUNCA toca display-autostart.timer
+# ni el target por defecto de systemd.
+
+set -eu
+
+ENV_FILE="${DRY_DEVIL_HOTSPOT_ENV:-/etc/dry-devil/hotspot.env}"
+RUN_DIR="${DRY_DEVIL_HOTSPOT_RUN_DIR:-/run/dry-devil/hotspot}"
+HOSTAPD_CONF="$RUN_DIR/hostapd.conf"
+DNSMASQ_CONF="$RUN_DIR/dnsmasq.conf"
+HOSTAPD_PID="$RUN_DIR/hostapd.pid"
+DNSMASQ_PID="$RUN_DIR/dnsmasq.pid"
+
+usage() {
+  echo "uso: $0 {start|stop|status}" >&2
+  exit 2
+}
+
+pid_alive() {
+  [ -n "${1:-}" ] || return 1
+  kill -0 "$1" 2>/dev/null
+}
+
+is_running() {
+  hostapd_pid="$(cat "$HOSTAPD_PID" 2>/dev/null || true)"
+  dnsmasq_pid="$(cat "$DNSMASQ_PID" 2>/dev/null || true)"
+  pid_alive "$hostapd_pid" && pid_alive "$dnsmasq_pid"
+}
+
+stop_pid_file() {
+  pid_file="$1"
+  pid="$(cat "$pid_file" 2>/dev/null || true)"
+  if pid_alive "$pid"; then
+    kill "$pid" 2>/dev/null || true
+    attempts=0
+    while pid_alive "$pid" && [ "$attempts" -lt 20 ]; do
+      sleep 0.1
+      attempts=$((attempts + 1))
+    done
+    if pid_alive "$pid"; then
+      kill -9 "$pid" 2>/dev/null || true
+    fi
+  fi
+  rm -f "$pid_file"
+}
+
+load_environment() {
+  SSID="${SSID:-}"
+  PASSWORD="${PASSWORD:-}"
+  IFACE="${IFACE:-wlan0}"
+  CHANNEL="${CHANNEL:-6}"
+  HIDDEN="${HIDDEN:-1}"
+  IP="${IP:-10.42.0.1}"
+  PREFIX="${PREFIX:-24}"
+}
+
+start_hotspot() {
+  if is_running; then
+    echo "hotspot: ya está activo"
+    exit 0
+  fi
+
+  if [ ! -r "$ENV_FILE" ]; then
+    echo "hotspot: falta $ENV_FILE; genera credenciales desde la app." >&2
+    exit 1
+  fi
+
+  # shellcheck source=/dev/null
+  . "$ENV_FILE"
+  load_environment
+
+  if [ -z "$SSID" ] || [ -z "$PASSWORD" ]; then
+    echo "hotspot: SSID y PASSWORD son obligatorios en $ENV_FILE." >&2
+    exit 1
+  fi
+  if [ "${#PASSWORD}" -lt 8 ]; then
+    echo "hotspot: PASSWORD debe tener al menos 8 caracteres." >&2
+    exit 1
+  fi
+
+  for tool in hostapd dnsmasq ip; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+      echo "hotspot: falta '$tool'. Instala hostapd y dnsmasq." >&2
+      exit 1
+    fi
+  done
+
+  install -d -m 0700 "$RUN_DIR"
+  umask 077
+
+  {
+    echo "interface=$IFACE"
+    echo "driver=nl80211"
+    echo "ssid=$SSID"
+    echo "hw_mode=g"
+    echo "channel=$CHANNEL"
+    echo "wmm_enabled=1"
+    echo "auth_algs=1"
+    echo "wpa=2"
+    echo "wpa_passphrase=$PASSWORD"
+    echo "wpa_key_mgmt=WPA-PSK"
+    echo "rsn_pairwise=CCMP"
+    if [ "$HIDDEN" = "1" ]; then
+      echo "ignore_broadcast_ssid=1"
+    fi
+  } >"$HOSTAPD_CONF"
+
+  {
+    echo "interface=$IFACE"
+    echo "bind-interfaces"
+    echo "dhcp-range=10.42.0.10,10.42.0.50,255.255.255.0,12h"
+    echo "dhcp-option=3,$IP"
+    echo "dhcp-option=6,$IP"
+  } >"$DNSMASQ_CONF"
+
+  if ! ip addr show dev "$IFACE" 2>/dev/null | grep -q "inet $IP/$PREFIX"; then
+    if ! ip addr add "$IP/$PREFIX" dev "$IFACE"; then
+      echo "hotspot: no se pudo asignar $IP/$PREFIX a $IFACE." >&2
+      exit 1
+    fi
+  fi
+  ip link set dev "$IFACE" up
+
+  if ! hostapd -B -P "$HOSTAPD_PID" "$HOSTAPD_CONF"; then
+    echo "hotspot: hostapd no arrancó; revisa 'hostapd -dd $HOSTAPD_CONF'." >&2
+    exit 1
+  fi
+
+  if ! dnsmasq --conf-file="$DNSMASQ_CONF" --pid-file="$DNSMASQ_PID"; then
+    echo "hotspot: dnsmasq no arrancó; se detiene hostapd." >&2
+    stop_pid_file "$HOSTAPD_PID"
+    exit 1
+  fi
+
+  if ! is_running; then
+    echo "hotspot: los procesos no quedaron activos; revisa el log." >&2
+    stop_pid_file "$HOSTAPD_PID"
+    stop_pid_file "$DNSMASQ_PID"
+    exit 1
+  fi
+
+  echo "hotspot: activo en $IFACE ($SSID)"
+}
+
+stop_hotspot() {
+  if [ -r "$ENV_FILE" ]; then
+    # shellcheck source=/dev/null
+    . "$ENV_FILE"
+  fi
+  load_environment
+
+  stop_pid_file "$HOSTAPD_PID"
+  stop_pid_file "$DNSMASQ_PID"
+
+  if command -v ip >/dev/null 2>&1; then
+    ip addr del "$IP/$PREFIX" dev "$IFACE" 2>/dev/null || true
+  fi
+
+  echo "hotspot: detenido"
+}
+
+status_hotspot() {
+  if is_running; then
+    echo "hotspot: activo"
+    exit 0
+  fi
+  echo "hotspot: inactivo"
+  exit 1
+}
+
+case "${1:-}" in
+  start)
+    start_hotspot
+    ;;
+  stop)
+    stop_hotspot
+    ;;
+  status)
+    status_hotspot
+    ;;
+  *)
+    usage
+    ;;
+esac

@@ -25,8 +25,8 @@ import 'package:dry_devil/modules/hashcat/entities/hashcat_panel_view.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_wizard_step.dart';
 import 'package:dry_devil/modules/shell/components/app_shell/app_shell.dart';
 import 'package:dry_devil/modules/shell/components/app_shell/cubit/app_shell_cubit.dart';
-import 'package:dry_devil/modules/shell/components/coming_soon/coming_soon.dart';
 import 'package:dry_devil/modules/shell/entities/feature_option.dart';
+import 'package:dry_devil/modules/vulnerabilities/components/vulnerabilities_panel/vulnerabilities_panel.dart';
 
 import '../../test_helpers.dart';
 import '../handshake/handshake_test_helpers.dart'
@@ -404,7 +404,7 @@ void main() {
 
     expect(cubit.isClosed, isTrue);
     expect(factory.closedCalls, 1);
-    expect(find.byType(ComingSoon), findsOneWidget);
+    expect(find.byType(VulnerabilitiesPanel), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
