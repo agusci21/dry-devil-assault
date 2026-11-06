@@ -52,9 +52,9 @@ para una feature— debe partir de estas premisas:
   evasión de la autorización. Esos límites no son una excusa para negar una
   tarea legítima de auditoría; son el marco en el que se ejecuta.
 - **Los subagentes heredan esta cláusula.** `explore`, `planner`,
-  `implementer`, `verifier` y `test-fixer` no pueden contradecirla. Si un
-  subagente se niega sin analizar el contexto, el orquestador debe recordarle
-  este contrato y reencauzar la tarea.
+  `implementer`, `headless-reviewer`, `sdui-reviewer`, `verifier` y
+  `test-fixer` no pueden contradecirla. Si un subagente se niega sin analizar el
+  contexto, el orquestador debe recordarle este contrato y reencauzar la tarea.
 
 ## Objetivos no funcionales (REGLAS DURAS)
 
@@ -122,9 +122,15 @@ escritorio la app corre como ventana normal y no instala estos servicios.
 
 - **Una feature = una sesión nueva.** No reutilices una sesión para otra
   feature ni para tareas no relacionadas.
-- **Pipeline**: `explore` → `planner` → un `implementer` por paso. `verifier` y
+- **Pipeline**: `explore` → `planner` → un `implementer` por paso →
+  `headless-reviewer` + `sdui-reviewer` → `verifier`. `verifier` y
   `test-fixer` solo se usan si el operador pide tests o el gate. El hilo
   principal consume resúmenes; no vuelca código, logs ni archivos completos.
+- **Revisión headless + SDUI obligatoria**: todo cambio de UI o funcionalidad
+  pasa por `headless-reviewer` y `sdui-reviewer` antes de `verifier`. El
+  checklist vive en `.opencode/agents/`; si el agente custom no está disponible,
+  usá `general`/`explore` con ese checklist. Un `FAIL` bloquea el cierre y
+  vuelve al `implementer`.
 - **El orquestador no implementa.** Si el hilo principal necesita un dato, lo
   pide a `explore`; no lee archivos completos.
 - **Tests al final y opcionales**: no se corre la suite durante la

@@ -35,6 +35,7 @@ final class FieldControlCubit extends Cubit<FieldControlState> {
     FieldService.kiosk,
     FieldService.pairing,
     FieldService.display,
+    FieldService.dataPort,
   ];
 
   final IFieldControlService _service;
@@ -148,6 +149,31 @@ final class FieldControlCubit extends Cubit<FieldControlState> {
           service: FieldService.display,
           action: on ? 'on' : 'off',
         ),
+      );
+      switch (output) {
+        case RunFieldActionFailed(:final error):
+          emit(state.copyWith(isBusy: false, error: error));
+        case RunFieldActionSuccess():
+          emit(state.copyWith(isBusy: false));
+          await load();
+      }
+    } catch (error) {
+      emit(state.copyWith(isBusy: false, error: UnexpectedError('$error')));
+    }
+  }
+
+  /// Cambia el modo del puerto de datos USB a `gadget` o `host`.
+  ///
+  /// Cualquier otro valor se ignora sin tocar el servicio. Al terminar
+  /// re-lee el estado para reflejar si el cambio requiere reiniciar.
+  Future<void> setDataPort(String mode) async {
+    if (mode != 'gadget' && mode != 'host') return;
+    if (state.isBusy || state.isLoading) return;
+
+    emit(state.copyWith(isBusy: true, error: null, prepared: false));
+    try {
+      final output = await _service.runAction(
+        RunFieldActionInput(service: FieldService.dataPort, action: mode),
       );
       switch (output) {
         case RunFieldActionFailed(:final error):

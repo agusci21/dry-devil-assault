@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// `IHcxCaptureFiles` puro sobre `dart:io`.
+//
+// Lo usa el daemon headless (`dart compile exe`), que no puede depender de
+// Flutter ni de `path_provider`. El kiosco sigue usando `HcxCaptureFiles`.
+import 'dart:io';
+
+import 'package:dry_devil/integrations/hcx_output/i_hcx_capture_files.dart';
+
+/// `IHcxCaptureFiles` rooted at [rootPath], built only on `dart:io`.
+final class DirectoryHcxCaptureFiles implements IHcxCaptureFiles {
+  const DirectoryHcxCaptureFiles({required this.rootPath});
+
+  final String rootPath;
+
+  @override
+  Future<HcxCaptureFilesPaths> prepare(String captureId) async {
+    final root = await _root();
+    final tmp = Directory('${root.path}/tmp');
+    await tmp.create(recursive: true);
+    final safeId = _safeId(captureId);
+    return HcxCaptureFilesPaths(
+      pcapngPath: '${tmp.path}/$safeId.pcapng',
+      hashPath: '${root.path}/$safeId.hc22000',
+    );
+  }
+
+  @override
+  Future<bool> exists(String path) => File(path).exists();
+
+  @override
+  Future<List<String>> readLines(String path) async {
+    final file = File(path);
+    if (!await file.exists()) return const [];
+    return file.readAsLines();
+  }
+
+  @override
+  Future<void> writeLines(String path, List<String> lines) async {
+    await File(path)
+        .writeAsString(lines.isEmpty ? '' : '${lines.join('\n')}\n');
+  }
+
+  @override
+  Future<void> deleteFile(String path) async {
+    final file = File(path);
+    if (await file.exists()) await file.delete();
+  }
+
+  Future<Directory> _root() async {
+    final root = Directory(rootPath);
+    await root.create(recursive: true);
+    return root;
+  }
+
+  String _safeId(String value) =>
+      value.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+}

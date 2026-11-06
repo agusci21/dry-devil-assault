@@ -22,7 +22,8 @@ enum SettingsSection {
   remoteControl(
     headerTitle: 'Control remoto',
     headerSubtitle: 'Terminal por Bluetooth',
-  );
+  ),
+  usbPort(headerTitle: 'Puerto único USB', headerSubtitle: 'Gadget o host');
 
   const SettingsSection({
     required this.headerTitle,

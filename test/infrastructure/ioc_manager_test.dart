@@ -79,6 +79,7 @@ import 'package:dry_devil/modules/control_api/services/control_http/control_http
 import 'package:dry_devil/modules/control_api/services/control_http/i_control_http_server.dart';
 import 'package:dry_devil/modules/control_api/services/control_server/control_server.dart';
 import 'package:dry_devil/modules/control_api/services/control_server/i_control_server.dart';
+import 'package:dry_devil/modules/control_api/services/operations/field_data_port_operation.dart';
 import 'package:dry_devil/modules/control_api/services/operations/i_operation_registry.dart';
 import 'package:dry_devil/modules/control_api/services/operations/i_operation_ui_bus.dart';
 import 'package:dry_devil/modules/control_api/services/operations/nmap_scan_operation.dart';
@@ -445,12 +446,23 @@ void main() {
     expect(registry, isA<OperationRegistry>());
     expect(registry.find('nmap', 'scan'), isA<NmapScanOperation>());
     expect(registry.find('system', 'ping'), isA<SystemPingOperation>());
+    expect(registry.find('field', 'data_port'), isA<FieldDataPortOperation>());
     expect(registry.find('nmap', 'unknown'), isNull);
 
     final catalog = registry.catalog();
-    expect([for (final module in catalog) module.id], ['nmap', 'system']);
-    expect([for (final action in catalog.first.actions) action.id], ['scan']);
-    expect([for (final action in catalog.last.actions) action.id], ['ping']);
+    expect(
+      [for (final module in catalog) module.id],
+      ['field', 'nmap', 'system'],
+    );
+    final fieldModule = catalog.firstWhere((module) => module.id == 'field');
+    final nmapModule = catalog.firstWhere((module) => module.id == 'nmap');
+    final systemModule = catalog.firstWhere((module) => module.id == 'system');
+    expect(
+      [for (final action in fieldModule.actions) action.id],
+      ['data_port'],
+    );
+    expect([for (final action in nmapModule.actions) action.id], ['scan']);
+    expect([for (final action in systemModule.actions) action.id], ['ping']);
 
     final server = IoCManager.get<IControlServer>();
     expect(server, isA<ControlServer>());

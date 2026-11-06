@@ -114,6 +114,7 @@ import 'package:dry_devil/modules/control_api/services/control_http/i_control_ht
 import 'package:dry_devil/modules/control_api/services/control_server/control_server.dart';
 import 'package:dry_devil/modules/control_api/services/control_server/i_control_server.dart';
 import 'package:dry_devil/modules/control_api/services/control_server/input_output/start_control_server_input.dart';
+import 'package:dry_devil/modules/control_api/services/operations/field_data_port_operation.dart';
 import 'package:dry_devil/modules/control_api/services/operations/i_operation_registry.dart';
 import 'package:dry_devil/modules/control_api/services/operations/i_operation_ui_bus.dart';
 import 'package:dry_devil/modules/control_api/services/operations/nmap_scan_operation.dart';
@@ -192,7 +193,11 @@ import 'package:dry_devil/modules/remote_control/services/remote_access/i_remote
 import 'package:dry_devil/modules/remote_control/services/remote_access/remote_access_service.dart';
 import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/i_remote_access_runtime.dart';
 import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/remote_access_runtime.dart';
+import 'package:dry_devil/modules/remote_ui/screens/bettercap_ui_screen.dart';
+import 'package:dry_devil/modules/remote_ui/screens/handshake_ui_screen.dart';
+import 'package:dry_devil/modules/remote_ui/screens/history_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/nmap_ui_screen.dart';
+import 'package:dry_devil/modules/remote_ui/screens/settings_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/services/i_remote_ui_service.dart';
 import 'package:dry_devil/modules/remote_ui/services/remote_ui_service.dart';
 import 'package:dry_devil/modules/remote_ui/services/ui_screen_registry.dart';
@@ -329,6 +334,23 @@ abstract final class IoCManager {
             builder: i.resolve<INmapCommandBuilder>(),
             runService: i.resolve<INmapRunService>(),
           ),
+          history: HistoryUiScreen(
+            nmapHistory: i.resolve<INmapHistoryService>(),
+            handshakeHistory: i.resolve<IHandshakeHistoryService>(),
+          ),
+          handshake: HandshakeUiScreen(
+            service: i.resolve<IHandshakeService>(),
+            parser: i.resolve<IHandshakeParser>(),
+            history: i.resolve<IHandshakeHistoryService>(),
+          ),
+          bettercap: BettercapUiScreen(
+            engine: i.resolve<IBettercapEngineService>(),
+            plan: i.resolve<IBettercapPlanService>(),
+            history: i.resolve<IBettercapHistoryService>(),
+          ),
+          settings: SettingsUiScreen(
+            service: i.resolve<IFieldControlService>(),
+          ),
         ),
       )
       ..registerLazySingleton<IRemoteUiService>(
@@ -342,6 +364,7 @@ abstract final class IoCManager {
             commandBuilder: i.resolve<INmapCommandBuilder>(),
           ),
           SystemPingOperation(i.resolve<IProcessRunner>()),
+          FieldDataPortOperation(i.resolve<IFieldControlService>()),
         ]),
       )
       ..registerLazySingleton<IControlServer>(

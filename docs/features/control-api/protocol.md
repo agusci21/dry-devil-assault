@@ -222,6 +222,12 @@ Pi → cliente:
     {"id":"ping","label":"Prueba de enlace","arguments":[
       {"name":"count","label":"Paquetes","type":"int","default":3,"min":1,"max":10}
     ]}
+  ]},
+  {"id":"field","label":"Funciones de campo","actions":[
+    {"id":"data_port","label":"Puerto de datos USB","arguments":[
+      {"name":"mode","label":"Modo","type":"enum","required":true,
+       "choices":["gadget","host"]}
+    ]}
   ]}
 ]}
 ```
@@ -390,6 +396,13 @@ toda función de la app debe estar registrada y aparecer en el catálogo. Ver
 |---|---|---|
 | `nmap` | `scan` | `target`, `osDetection`, `extra` |
 | `system` | `ping` | `count` |
+| `field` | `data_port` | `mode` (`gadget` o `host`, enum) |
+
+`field.data_port` cambia el uso del único puerto USB de datos de la Pi. Responde
+con `{"mode":"gadget|host","reboot_required":true}`; el cambio de modo **requiere
+reiniciar** el equipo para tomar efecto. En equipos que no exponen un único
+puerto de datos la acción falla (`could_not_execute`/`invalid_operation`) y el
+cliente debe mostrar el error.
 
 Cada acción nueva se registra en el `OperationRegistry` de la app y aparece
 automáticamente en el catálogo.

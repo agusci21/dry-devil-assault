@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'package:dry_devil/modules/remote_ui/entities/ui_navigation.dart';
+import 'package:dry_devil/modules/remote_ui/screens/bettercap_ui_screen.dart';
+import 'package:dry_devil/modules/remote_ui/screens/handshake_ui_screen.dart';
+import 'package:dry_devil/modules/remote_ui/screens/history_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/home_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/nmap_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/placeholder_ui_screen.dart';
+import 'package:dry_devil/modules/remote_ui/screens/settings_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/services/ui_screen_definition.dart';
 
 /// Maps stable screen ids to their server-side definitions.
@@ -10,15 +14,29 @@ final class UiScreenRegistry {
   UiScreenRegistry(List<IUiScreenDefinition> screens)
     : _screens = {for (final screen in screens) screen.id: screen};
 
-  /// Production registry: Home, Nmap and one placeholder per remaining module
-  /// of the server-driven menu.
-  factory UiScreenRegistry.remoteUi({required NmapUiScreen nmap}) {
+  /// Production registry: the real screens that exist plus one placeholder per
+  /// remaining module of the server-driven menu.
+  factory UiScreenRegistry.remoteUi({
+    required NmapUiScreen nmap,
+    required HistoryUiScreen history,
+    required HandshakeUiScreen handshake,
+    required BettercapUiScreen bettercap,
+    required SettingsUiScreen settings,
+  }) {
+    final implemented = <String, IUiScreenDefinition>{
+      nmap.id: nmap,
+      history.id: history,
+      handshake.id: handshake,
+      bettercap.id: bettercap,
+      settings.id: settings,
+    };
+
     return UiScreenRegistry([
       HomeUiScreen(),
-      nmap,
       for (final module in remoteUiModules)
-        if (module.id != 'home' && module.id != 'nmap')
-          PlaceholderUiScreen(id: module.id, title: module.label),
+        if (module.id != 'home')
+          implemented[module.id] ??
+              PlaceholderUiScreen(id: module.id, title: module.label),
     ]);
   }
 

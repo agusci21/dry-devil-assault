@@ -1,0 +1,282 @@
+#!/bin/sh
+# Dry Devil — selecciona el modo del puerto de datos USB (gadget u host).
+#
+# Uso: dry-devil-data-port {gadget|host|status} [--json]
+#
+# `gadget` configura el puerto como periférico (dwc2 en modo peripheral) y la
+# red USB `g_ether` para que el celular/portátil pueda conectarse.
+# `host` deja el puerto en modo host y retira la configuración de `g_ether`.
+# `status` informa el modo configurado, el modo en ejecución, si el equipo
+# soporta gadget y si hace falta reiniciar.
+# NUNCA reinicia el equipo.
+#
+# La app y el daemon headless corren como root; por eso no se usa sudo.
+# Para poder probarlo sin tocar /boot real, todas las rutas se pueden
+# sobrescribir por entorno (DRY_DEVIL_BOOT_DIR, DRY_DEVIL_MODEL_FILE,
+# DRY_DEVIL_UDC_DIR, DRY_DEVIL_DT_DIR).
+
+set -eu
+
+# Bookworm usa /boot/firmware; Bullseye/legacy usa /boot.
+if [ -n "${DRY_DEVIL_BOOT_DIR:-}" ]; then
+  BOOT_DIR="$DRY_DEVIL_BOOT_DIR"
+elif [ -d /boot/firmware ]; then
+  BOOT_DIR=/boot/firmware
+else
+  BOOT_DIR=/boot
+fi
+MODEL_FILE="${DRY_DEVIL_MODEL_FILE:-/proc/device-tree/model}"
+UDC_DIR="${DRY_DEVIL_UDC_DIR:-/sys/class/udc}"
+DT_DIR="${DRY_DEVIL_DT_DIR:-/proc/device-tree/soc}"
+CONFIG="$BOOT_DIR/config.txt"
+CMDLINE="$BOOT_DIR/cmdline.txt"
+
+GADGET_OVERLAY="dtoverlay=dwc2,dr_mode=peripheral"
+HOST_OVERLAY="dtoverlay=dwc2,dr_mode=host"
+GADGET_MODULES="modules-load=dwc2,g_ether"
+GADGET_DEV_ADDR="g_ether.dev_addr=02:dd:dd:dd:dd:01"
+GADGET_HOST_ADDR="g_ether.host_addr=02:dd:dd:dd:dd:02"
+
+usage() {
+  echo "uso: $0 {gadget|host|status} [--json]" >&2
+  exit 2
+}
+
+# Convierte 0/1 en el booleano JSON.
+bool() {
+  if [ "$1" -eq 1 ]; then
+    printf true
+  else
+    printf false
+  fi
+}
+
+# Detecta si el equipo tiene un único puerto de datos (familia Pi Zero).
+# La UDC se informa en `detail`, pero no se exige: en modo host dwc2 puede no
+# registrarla y aun así el equipo debe poder volver a gadget.
+detect_supported() {
+  supported=0
+  model=""
+  if [ -r "$MODEL_FILE" ]; then
+    model="$(tr -d '\0' < "$MODEL_FILE" 2>/dev/null || true)"
+  fi
+  # Limpieza para que el valor sea seguro dentro de una cadena JSON.
+  model="$(printf '%s' "$model" | tr -d '\r\n' | sed 's/["\\]//g')"
+
+  model_lc="$(printf '%s' "$model" | tr '[:upper:]' '[:lower:]')"
+  case "$model_lc" in
+    *"raspberry pi zero"*) model_ok=1 ;;
+    *) model_ok=0 ;;
+  esac
+
+  udc_ok=0
+  if [ -d "$UDC_DIR" ]; then
+    for entry in "$UDC_DIR"/*; do
+      if [ -e "$entry" ]; then
+        udc_ok=1
+        break
+      fi
+    done
+  fi
+
+  if [ "$model_ok" -eq 1 ]; then
+    supported=1
+  fi
+
+  detail="model=${model:-unknown} udc_present=$udc_ok"
+}
+
+# Modo configurado en config.txt: dtoverlay=dwc2...,dr_mode=X.
+# peripheral -> gadget; host -> host; otg -> otg; ausente -> unknown.
+read_config_mode() {
+  mode=unknown
+  [ -r "$CONFIG" ] || return 0
+  line="$(sed -n '/^dtoverlay=dwc2/{p;q;}' "$CONFIG" 2>/dev/null || true)"
+  [ -n "$line" ] || return 0
+  raw="$(printf '%s' "$line" | sed -n 's/.*dr_mode=\([A-Za-z]*\).*/\1/p')"
+  case "$raw" in
+    peripheral) mode=gadget ;;
+    host) mode=host ;;
+    otg) mode=otg ;;
+    *) mode=unknown ;;
+  esac
+}
+
+# Modo en ejecución: primer dr_mode legible bajo el controlador USB.
+read_running_mode() {
+  running=unknown
+  for file in "$DT_DIR"/usb@*/dr_mode; do
+    [ -r "$file" ] || continue
+    raw="$(tr -d '\0' < "$file" 2>/dev/null | tr -d '[:space:]' || true)"
+    case "$raw" in
+      peripheral) running=gadget ;;
+      host) running=host ;;
+      otg) running=otg ;;
+      *) running=unknown ;;
+    esac
+    break
+  done
+}
+
+# Solo hay reinicio pendiente si ambos modos se conocen y difieren.
+compute_reboot_required() {
+  reboot_required=0
+  if [ "$mode" != unknown ] && [ "$running" != unknown ] && [ "$mode" != "$running" ]; then
+    reboot_required=1
+  fi
+}
+
+# Backup único: solo la primera vez, conserva modo y timestamps.
+backup_once() {
+  file="$1"
+  [ -e "$file.bak" ] || cp -p "$file" "$file.bak"
+}
+
+# Reemplaza (o agrega) la línea dtoverlay=dwc2 en config.txt. Si hubiera
+# varias, se deja una sola para no duplicar el overlay.
+apply_config_overlay() {
+  overlay="$1"
+  tmp="$CONFIG.dry-devil.tmp"
+  awk -v overlay="$overlay" '
+    /^dtoverlay=dwc2/ {
+      if (!done) {
+        print overlay
+        done = 1
+      }
+      next
+    }
+    { print }
+    END {
+      if (!done) {
+        print overlay
+      }
+    }
+  ' "$CONFIG" > "$tmp"
+  cat "$tmp" > "$CONFIG"
+  rm -f "$tmp"
+}
+
+# Asegura los tokens de g_ether en cmdline.txt sin duplicarlos y en una
+# sola línea.
+apply_cmdline_gadget() {
+  current="$(tr '\n' ' ' < "$CMDLINE" 2>/dev/null || true)"
+  set -f
+  set -- $current
+  set +f
+  out=""
+  for token in "$@"; do
+    out="$out $token"
+  done
+  for required in "$GADGET_MODULES" "$GADGET_DEV_ADDR" "$GADGET_HOST_ADDR"; do
+    present=0
+    for token in "$@"; do
+      if [ "$token" = "$required" ]; then
+        present=1
+        break
+      fi
+    done
+    [ "$present" -eq 1 ] || out="$out $required"
+  done
+  printf '%s\n' "${out# }" > "$CMDLINE"
+}
+
+# Retira los tokens de g_ether de cmdline.txt y deja una sola línea, sin
+# dobles espacios.
+apply_cmdline_host() {
+  current="$(tr '\n' ' ' < "$CMDLINE" 2>/dev/null || true)"
+  set -f
+  set -- $current
+  set +f
+  out=""
+  for token in "$@"; do
+    case "$token" in
+      "$GADGET_MODULES"|g_ether.dev_addr=*|g_ether.host_addr=*) continue ;;
+    esac
+    out="$out $token"
+  done
+  printf '%s\n' "${out# }" > "$CMDLINE"
+}
+
+ACTION="${1:-}"
+[ -n "$ACTION" ] || usage
+shift || true
+
+case "$ACTION" in
+  -h|--help) usage ;;
+esac
+
+JSON=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --json) JSON=1 ;;
+    -h|--help) usage ;;
+    *) echo "opción desconocida: $1" >&2; usage ;;
+  esac
+  shift
+done
+
+detect_supported
+
+case "$ACTION" in
+  status)
+    read_config_mode
+    read_running_mode
+    compute_reboot_required
+    if [ "$JSON" -eq 1 ]; then
+      printf '{"installed":true,"supported":%s,"mode":"%s","running":"%s","reboot_required":%s,"detail":"%s"}\n' \
+        "$(bool "$supported")" "$mode" "$running" "$(bool "$reboot_required")" "$detail"
+    else
+      echo "data-port: mode=$mode running=$running supported=$(bool "$supported") reboot_required=$(bool "$reboot_required")"
+    fi
+    # `status` nunca falla por archivos ausentes: el script existe.
+    exit 0
+    ;;
+  gadget|host)
+    if [ "$supported" -eq 0 ]; then
+      if [ "$JSON" -eq 1 ]; then
+        printf '{"ok":false,"error":"unsupported"}\n'
+      else
+        echo "data-port: no soportado en este equipo (se requiere Raspberry Pi Zero con UDC)" >&2
+      fi
+      exit 3
+    fi
+    if [ ! -f "$CONFIG" ]; then
+      echo "data-port: no existe $CONFIG" >&2
+      exit 4
+    fi
+    if [ ! -f "$CMDLINE" ]; then
+      echo "data-port: no existe $CMDLINE" >&2
+      exit 4
+    fi
+
+    backup_once "$CONFIG"
+    backup_once "$CMDLINE"
+
+    if [ "$ACTION" = gadget ]; then
+      apply_config_overlay "$GADGET_OVERLAY"
+      apply_cmdline_gadget
+    else
+      apply_config_overlay "$HOST_OVERLAY"
+      apply_cmdline_host
+    fi
+
+    # Recalcular el estado real tras aplicar los cambios.
+    read_config_mode
+    read_running_mode
+    compute_reboot_required
+
+    if [ "$JSON" -eq 1 ]; then
+      printf '{"ok":true,"action":"%s","mode":"%s","running":"%s","reboot_required":%s}\n' \
+        "$ACTION" "$mode" "$running" "$(bool "$reboot_required")"
+    else
+      if [ "$reboot_required" -eq 1 ]; then
+        echo "data-port: modo configurado $mode; reiniciá para aplicar (running=$running)"
+      else
+        echo "data-port: modo configurado $mode"
+      fi
+    fi
+    ;;
+  *)
+    usage
+    ;;
+esac

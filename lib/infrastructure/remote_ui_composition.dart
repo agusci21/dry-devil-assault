@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Composition root puro del UI remoto y del registro de operaciones.
+//
+// Lo usa el daemon headless (`tool/control/main.dart`); el kiosco arma las
+// mismas pantallas desde `ioc_manager.dart`. No importa Flutter, cubits ni
+// `ioc_manager.dart` para que `dart compile exe` siga funcionando sin display.
+import 'package:dry_devil/core/logging/i_app_logger.dart';
+import 'package:dry_devil/core/logging/noop_app_logger.dart';
+import 'package:dry_devil/integrations/app_shutdown/app_shutdown_coordinator.dart';
+import 'package:dry_devil/integrations/app_shutdown/i_app_shutdown_coordinator.dart';
+import 'package:dry_devil/integrations/bettercap/bettercap_api_client_factory.dart';
+import 'package:dry_devil/integrations/bettercap/bettercap_caplet_store.dart';
+import 'package:dry_devil/integrations/bettercap/bettercap_event_channel.dart';
+import 'package:dry_devil/integrations/bettercap/bettercap_event_exporter.dart';
+import 'package:dry_devil/integrations/bettercap/bettercap_network_interfaces_source.dart';
+import 'package:dry_devil/integrations/bettercap/bettercap_port_allocator.dart';
+import 'package:dry_devil/integrations/hcx_output/directory_hcx_capture_files.dart';
+import 'package:dry_devil/integrations/nmap_output/nmap_xml_output.dart';
+import 'package:dry_devil/integrations/process/i_process_runner.dart';
+import 'package:dry_devil/integrations/storage/hive_bettercap_store.dart';
+import 'package:dry_devil/integrations/storage/hive_handshake_history_store.dart';
+import 'package:dry_devil/integrations/storage/hive_nmap_history_store.dart';
+import 'package:dry_devil/modules/bettercap/repositories/bettercap_engine/bettercap_engine_repository.dart';
+import 'package:dry_devil/modules/bettercap/repositories/bettercap_history/bettercap_history_repository.dart';
+import 'package:dry_devil/modules/bettercap/repositories/bettercap_history/bettercap_run_recorder.dart';
+import 'package:dry_devil/modules/bettercap/repositories/bettercap_settings/bettercap_settings_repository.dart';
+import 'package:dry_devil/modules/bettercap/services/bettercap_engine/bettercap_engine_service.dart';
+import 'package:dry_devil/modules/bettercap/services/bettercap_history/bettercap_history_service.dart';
+import 'package:dry_devil/modules/bettercap/services/bettercap_plan/bettercap_plan_service.dart';
+import 'package:dry_devil/modules/control_api/services/operations/field_data_port_operation.dart';
+import 'package:dry_devil/modules/control_api/services/operations/i_operation_registry.dart';
+import 'package:dry_devil/modules/control_api/services/operations/nmap_scan_operation.dart';
+import 'package:dry_devil/modules/control_api/services/operations/operation_registry.dart';
+import 'package:dry_devil/modules/control_api/services/operations/system_ping_operation.dart';
+import 'package:dry_devil/modules/field_control/repositories/field_control/field_control_repository.dart';
+import 'package:dry_devil/modules/field_control/services/field_control/field_control_service.dart';
+import 'package:dry_devil/modules/handshake/repositories/handshake/handshake_repository.dart';
+import 'package:dry_devil/modules/handshake/repositories/handshake_history/handshake_history_repository.dart';
+import 'package:dry_devil/modules/handshake/services/handshake/handshake_service.dart';
+import 'package:dry_devil/modules/handshake/services/handshake_history/handshake_history_service.dart';
+import 'package:dry_devil/modules/handshake/services/parser/handshake_parser.dart';
+import 'package:dry_devil/modules/nmap/repositories/nmap/nmap_repository.dart';
+import 'package:dry_devil/modules/nmap/repositories/nmap_history/nmap_history_repository.dart';
+import 'package:dry_devil/modules/nmap/services/command_builder/nmap_command_builder.dart';
+import 'package:dry_devil/modules/nmap/services/nmap/nmap_service.dart';
+import 'package:dry_devil/modules/nmap/services/nmap_history/nmap_history_service.dart';
+import 'package:dry_devil/modules/nmap/services/nmap_run/nmap_run_service.dart';
+import 'package:dry_devil/modules/nmap/services/report_parser/nmap_report_parser.dart';
+import 'package:dry_devil/modules/remote_ui/screens/bettercap_ui_screen.dart';
+import 'package:dry_devil/modules/remote_ui/screens/handshake_ui_screen.dart';
+import 'package:dry_devil/modules/remote_ui/screens/history_ui_screen.dart';
+import 'package:dry_devil/modules/remote_ui/screens/nmap_ui_screen.dart';
+import 'package:dry_devil/modules/remote_ui/screens/settings_ui_screen.dart';
+import 'package:dry_devil/modules/remote_ui/services/i_remote_ui_service.dart';
+import 'package:dry_devil/modules/remote_ui/services/remote_ui_service.dart';
+import 'package:dry_devil/modules/remote_ui/services/ui_screen_registry.dart';
+
+/// Dependencias de UI remota y operaciones que ambos composition roots usan.
+final class RemoteUiBundle {
+  const RemoteUiBundle({
+    required this.operations,
+    required this.remoteUi,
+    required this.shutdown,
+  });
+
+  final IOperationRegistry operations;
+  final IRemoteUiService remoteUi;
+  final IAppShutdownCoordinator shutdown;
+}
+
+/// Construye el bundle puro (sin Flutter ni cubits).
+RemoteUiBundle buildRemoteUiBundle({
+  required IProcessRunner processRunner,
+  required String dataDir,
+  IAppLogger logger = const NoopAppLogger(),
+  IAppShutdownCoordinator? shutdownCoordinator,
+}) {
+  final shutdown = shutdownCoordinator ?? AppShutdownCoordinator();
+
+  // Nmap
+  final nmapHistoryService = NmapHistoryService(
+    repository: NmapHistoryRepository(
+      store: const HiveNmapHistoryStore(),
+      logger: logger,
+    ),
+  );
+  final nmapRunService = NmapRunService(
+    service: NmapService(
+      repository: NmapRepository(
+        processRunner: processRunner,
+        xmlOutputFactory: const NmapXmlOutputFactory(),
+        logger: logger,
+      ),
+    ),
+    reportParser: const NmapReportParser(),
+    historyService: nmapHistoryService,
+  );
+  const nmapCommandBuilder = NmapCommandBuilder();
+
+  // Handshake
+  final handshakeHistoryService = HandshakeHistoryService(
+    repository: HandshakeHistoryRepository(
+      store: const HiveHandshakeHistoryStore(),
+      logger: logger,
+    ),
+  );
+  const handshakeParser = HandshakeParser();
+  final hcxCaptureFiles = DirectoryHcxCaptureFiles(
+    rootPath: '$dataDir/dry_devil/handshakes',
+  );
+  final handshakeService = HandshakeService(
+    repository: HandshakeRepository(
+      processRunner: processRunner,
+      captureFiles: hcxCaptureFiles,
+      parser: handshakeParser,
+      logger: logger,
+    ),
+  );
+
+  // Bettercap
+  const bettercapStore = HiveBettercapStore();
+  const bettercapApiClientFactory = BettercapApiClientFactory();
+  final bettercapCapletStore = BettercapCapletStore();
+  final bettercapPortAllocator = BettercapPortAllocator();
+  final bettercapInterfacesSource = BettercapNetworkInterfacesSource(
+    processRunner: processRunner,
+  );
+  final bettercapEventExporter = BettercapEventExporter();
+  final bettercapHistoryRepository = BettercapHistoryRepository(
+    store: bettercapStore,
+    logger: logger,
+  );
+  final bettercapRunRecorder = BettercapRunRecorder(
+    repository: bettercapHistoryRepository,
+    logger: logger,
+  );
+  final bettercapSettingsRepository = BettercapSettingsRepository(
+    store: bettercapStore,
+    logger: logger,
+  );
+  final bettercapEngineRepository = BettercapEngineRepository(
+    processRunner: processRunner,
+    apiClientFactory: bettercapApiClientFactory,
+    eventChannelFactory: BettercapEventChannel.new,
+    capletStore: bettercapCapletStore,
+    portAllocator: bettercapPortAllocator,
+    interfacesSource: bettercapInterfacesSource,
+    shutdownCoordinator: shutdown,
+    eventExporter: bettercapEventExporter,
+    runRecorder: bettercapRunRecorder,
+  );
+  final bettercapEngineService = BettercapEngineService(
+    repository: bettercapEngineRepository,
+    interfacesSource: bettercapInterfacesSource,
+  );
+  final bettercapPlanService = BettercapPlanService(
+    engineRepository: bettercapEngineRepository,
+    settingsRepository: bettercapSettingsRepository,
+  );
+  final bettercapHistoryService = BettercapHistoryService(
+    repository: bettercapHistoryRepository,
+  );
+
+  // Campo
+  final fieldControlRepository = FieldControlRepository(
+    processRunner: processRunner,
+  );
+  final fieldControlService = FieldControlService(
+    repository: fieldControlRepository,
+  );
+
+  // Pantallas y registro de operaciones.
+  final remoteUi = RemoteUiService(
+    registry: UiScreenRegistry.remoteUi(
+      nmap: NmapUiScreen(
+        builder: nmapCommandBuilder,
+        runService: nmapRunService,
+      ),
+      history: HistoryUiScreen(
+        nmapHistory: nmapHistoryService,
+        handshakeHistory: handshakeHistoryService,
+      ),
+      handshake: HandshakeUiScreen(
+        service: handshakeService,
+        parser: handshakeParser,
+        history: handshakeHistoryService,
+      ),
+      bettercap: BettercapUiScreen(
+        engine: bettercapEngineService,
+        plan: bettercapPlanService,
+        history: bettercapHistoryService,
+      ),
+      settings: SettingsUiScreen(service: fieldControlService),
+    ),
+  );
+
+  final operations = OperationRegistry([
+    NmapScanOperation(
+      runService: nmapRunService,
+      commandBuilder: nmapCommandBuilder,
+    ),
+    SystemPingOperation(processRunner),
+    FieldDataPortOperation(fieldControlService),
+  ]);
+
+  return RemoteUiBundle(
+    operations: operations,
+    remoteUi: remoteUi,
+    shutdown: shutdown,
+  );
+}

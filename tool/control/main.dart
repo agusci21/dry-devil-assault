@@ -16,9 +16,9 @@ import 'dart:io';
 
 import 'package:hive/hive.dart';
 
+import 'package:dry_devil/infrastructure/remote_ui_composition.dart';
 import 'package:dry_devil/integrations/process/process_runner.dart';
 import 'package:dry_devil/integrations/security/token_generator.dart';
-import 'package:dry_devil/integrations/storage/hive_nmap_history_store.dart';
 import 'package:dry_devil/integrations/storage/hive_settings_store.dart';
 import 'package:dry_devil/integrations/tls/tls_certificate_provider.dart';
 import 'package:dry_devil/modules/control_api/codec/ndjson_codec.dart';
@@ -26,26 +26,13 @@ import 'package:dry_devil/modules/control_api/services/control_http/control_http
 import 'package:dry_devil/modules/control_api/services/control_server/control_server.dart';
 import 'package:dry_devil/modules/control_api/services/control_server/input_output/start_control_server_input.dart';
 import 'package:dry_devil/modules/control_api/services/control_server/input_output/start_control_server_output.dart';
-import 'package:dry_devil/modules/control_api/services/operations/nmap_scan_operation.dart';
-import 'package:dry_devil/modules/control_api/services/operations/operation_registry.dart';
 import 'package:dry_devil/modules/control_api/services/operations/operation_ui_bus.dart';
-import 'package:dry_devil/modules/control_api/services/operations/system_ping_operation.dart';
-import 'package:dry_devil/modules/nmap/repositories/nmap/nmap_repository.dart';
-import 'package:dry_devil/modules/nmap/repositories/nmap_history/nmap_history_repository.dart';
-import 'package:dry_devil/modules/nmap/services/command_builder/nmap_command_builder.dart';
-import 'package:dry_devil/modules/nmap/services/nmap/nmap_service.dart';
-import 'package:dry_devil/modules/nmap/services/nmap_history/nmap_history_service.dart';
-import 'package:dry_devil/modules/nmap/services/nmap_run/nmap_run_service.dart';
-import 'package:dry_devil/modules/nmap/services/report_parser/nmap_report_parser.dart';
 import 'package:dry_devil/modules/remote_control/repositories/remote_access/remote_access_repository.dart';
 import 'package:dry_devil/modules/remote_control/services/remote_access/remote_access_service.dart';
 import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/input_output/apply/apply_remote_access_input.dart';
 import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/input_output/status/remote_api_status_input.dart';
 import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/input_output/status/remote_api_status_output.dart';
 import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/remote_access_runtime.dart';
-import 'package:dry_devil/modules/remote_ui/screens/nmap_ui_screen.dart';
-import 'package:dry_devil/modules/remote_ui/services/remote_ui_service.dart';
-import 'package:dry_devil/modules/remote_ui/services/ui_screen_registry.dart';
 
 Future<void> main(List<String> arguments) async {
   final options = _Options.parse(arguments);
@@ -55,43 +42,25 @@ Future<void> main(List<String> arguments) async {
   Hive.init(dataDir);
 
   final processRunner = ProcessRunner();
-  final nmapRepository = NmapRepository(processRunner: processRunner);
-  final runService = NmapRunService(
-    service: NmapService(repository: nmapRepository),
-    reportParser: NmapReportParser(),
-    historyService: NmapHistoryService(
-      repository: NmapHistoryRepository(store: const HiveNmapHistoryStore()),
-    ),
-  );
-
-  final registry = OperationRegistry([
-    NmapScanOperation(
-      runService: runService,
-      commandBuilder: NmapCommandBuilder(),
-    ),
-    SystemPingOperation(processRunner),
-  ]);
-
-  final remoteUi = RemoteUiService(
-    registry: UiScreenRegistry.remoteUi(
-      nmap: NmapUiScreen(builder: NmapCommandBuilder(), runService: runService),
-    ),
+  final bundle = buildRemoteUiBundle(
+    processRunner: processRunner,
+    dataDir: dataDir,
   );
 
   final uiBus = OperationUiBus();
   final server = ControlServer(
     codec: const NdjsonCodec(),
-    registry: registry,
+    registry: bundle.operations,
     uiBus: uiBus,
     input: StartControlServerInput(port: options.port),
-    remoteUi: remoteUi,
+    remoteUi: bundle.remoteUi,
   );
   final httpServer = ControlHttpServer(
     codec: const NdjsonCodec(),
-    registry: registry,
+    registry: bundle.operations,
     uiBus: uiBus,
     tlsProvider: TlsCertificateProvider(processRunner: processRunner),
-    remoteUi: remoteUi,
+    remoteUi: bundle.remoteUi,
   );
 
   final started = await server.start();
@@ -148,6 +117,9 @@ Future<void> main(List<String> arguments) async {
   Future<void> shutdown() async {
     if (closing) return;
     closing = true;
+    // Bettercap restaura ARP desde su callback de parada; debe correr antes de
+    // cerrar Hive para que el historial y el motor puedan terminar.
+    await bundle.shutdown.run();
     await server.stop();
     await httpServer.stop();
     await Hive.close();

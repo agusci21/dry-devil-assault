@@ -486,9 +486,41 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.text('Puerto único USB'), findsWidgets);
+    expect(
+      tester
+          .widget<Icon>(
+            find.byKey(const ValueKey<String>('settings-section-icon')),
+          )
+          .icon,
+      Icons.usb,
+    );
+    expect(find.byKey(const ValueKey<String>('settings-save')), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('settings-next-section')),
+    );
+    await tester.pumpAndSettle();
+
     expect(find.text('General'), findsOneWidget);
     expect(find.text('Terminal por Bluetooth'), findsNothing);
     expect(tester.takeException(), isNull);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('settings-prev-section')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Puerto único USB'), findsWidgets);
+    expect(
+      tester
+          .widget<Icon>(
+            find.byKey(const ValueKey<String>('settings-section-icon')),
+          )
+          .icon,
+      Icons.usb,
+    );
 
     await tester.tap(
       find.byKey(const ValueKey<String>('settings-prev-section')),

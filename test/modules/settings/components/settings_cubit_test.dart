@@ -410,7 +410,13 @@ void main() {
       expect(cubit.state.section, SettingsSection.remoteControl);
 
       cubit.nextSection();
+      expect(cubit.state.section, SettingsSection.usbPort);
+
+      cubit.nextSection();
       expect(cubit.state.section, SettingsSection.general);
+
+      cubit.previousSection();
+      expect(cubit.state.section, SettingsSection.usbPort);
 
       cubit.previousSection();
       expect(cubit.state.section, SettingsSection.remoteControl);
@@ -443,6 +449,8 @@ void main() {
         SettingsSection.remoteControl.headerSubtitle,
         'Terminal por Bluetooth',
       );
+      expect(SettingsSection.usbPort.headerTitle, 'Puerto único USB');
+      expect(SettingsSection.usbPort.headerSubtitle, 'Gadget o host');
     });
 
     test('setNmapAssistLevel edits the settings and clears saved', () async {

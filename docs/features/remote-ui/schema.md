@@ -71,7 +71,7 @@ contador de orden de parches, no una versión.
 | `hashcat` | Hashcat | Placeholder |
 | `bettercap` | Bettercap | Placeholder |
 | `router_audit` | Auditoría de router | Placeholder |
-| `settings` | Ajustes | Placeholder |
+| `settings` | Ajustes | Implementado (puerto de datos USB) |
 
 Los placeholders devuelven una pantalla con "Módulo en preparación" y un botón
 para volver a Inicio. El cliente abre `home` al conectar.
@@ -112,7 +112,26 @@ para volver a Inicio. El cliente abre `home` al conectar.
 | `field` | `kind`, `label`, `value`, `hint`, `placeholder`, `min`, `max`, `choices` | Sí (`change`) |
 | `button` | `label`, `style` (`primary`/`secondary`/`danger`), `enabled` | Sí (`press`) |
 | `actions` | — | No |
-| `list` | `items` (`[{title, subtitle}]`), `emptyText` | No |
+| `list` | `items` (`[{title, subtitle, value?, selected?, action?}]`), `emptyText` | Sí (ítems con `action`) |
+
+### Items de `list`
+
+Cada entrada de `props.items` es un objeto con:
+
+```json
+{
+  "title": "Texto principal",
+  "subtitle": "Texto secundario opcional",
+  "value": "id-del-registro",
+  "selected": true,
+  "action": {"type": "event", "event": "history.open"}
+}
+```
+
+- `value` viaja como `ui.event.value` cuando se toca el ítem.
+- `selected` marca el ítem con un check visual.
+- `action.type` puede ser `event` (por defecto) o `navigate` con `target`.
+- Sin `action`, el ítem no es interactivo y se renderiza como texto.
 
 ### `field.kind`
 
@@ -125,6 +144,30 @@ para volver a Inicio. El cliente abre `home` al conectar.
 
 `choices` en un `enum` es una lista de `{"value":"tcpSyn","label":"TCP SYN"}`.
 `min`/`max` solo aplican a `integer`.
+
+### Pantalla Ajustes (puerto de datos)
+
+La pantalla `settings` expone el único puerto de datos USB de la Pi cuando el
+equipo lo soporta (`supported`):
+
+- `field` con `id: "data-port-mode"`, `kind: "enum"`, `label` "Modo del
+  puerto", `value` actual (`gadget`/`host`) y `choices` con las etiquetas
+  `Gadget (PC/celular)` y `Host (teclado/mouse)`; su acción es
+  `{"type":"event","event":"change"}`.
+- `button` con `id: "data-port-apply"`, `label: "Aplicar"`, `style: "primary"`
+  y acción `{"type":"event","event":"press"}`.
+- Si el cambio pendiente necesita reinicio, se agrega un `alert` con
+  `severity: "warning"` y el mensaje `Reiniciá la Pi para aplicar el cambio.`,
+  más un botón `data-port-reboot` (`Reiniciar para aplicar`). Al pulsarlo se
+  muestra otro `alert` de confirmación y los botones
+  `data-port-reboot-confirm` (`Confirmar reinicio`, `style: "danger"`) y
+  `data-port-reboot-cancel` (`Cancelar`). Confirmar ejecuta el reinicio por el
+  mismo servicio de campo; la conexión remota puede cortarse.
+
+En equipos sin puerto único (`supported` falso) o sin el script instalado
+(`installed` falso) no se envían el campo ni los botones: solo un `text`
+explicativo y un `info` con el estado. Los errores de lectura/aplicación se
+muestran siempre en un `alert`, incluso cuando el equipo no soporta el cambio.
 
 ## Acciones
 

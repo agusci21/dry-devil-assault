@@ -173,10 +173,17 @@ El `.deb` instala:
 | `/lib/systemd/system/bluetooth.service.d/compat.conf` | `bluetoothd --compat` para SPP |
 | `/lib/systemd/system/dry-devil-firstboot.service` | autoprovisión del primer arranque |
 | `/usr/local/sbin/dry-devil-{bluetooth,terminal,control,pairing,btagent,display,screen,poweroff,field,kiosk}` | scripts de campo idempotentes |
+| `/usr/local/sbin/dry-devil-data-port` | selección gadget/host del único puerto USB de datos (Pi Zero), con `status --json` |
 | `/etc/default/dry-devil` | conffile: `DRY_DEVIL_AUTOPROVISION`, `DRY_DEVIL_PAIRING_SECONDS` |
 | `/etc/default/dry-devil-btshell` | conffile: `BTSHELL_USER`, `BTSHELL_CHANNEL` |
 | `/etc/logrotate.d/dry_devil` | rotación de logs |
 | `/usr/share/applications/dry_devil.desktop` | lanzador |
+
+> `dry-devil-data-port` modifica `config.txt`/`cmdline.txt` y **requiere
+> reinicio**: no se aplica en caliente. Se elige en **Ajustes → Puerto único
+> USB** o con `sudo dry-devil-data-port gadget|host`. En equipos
+> sin UDC informa `supported=false`. Detalle:
+> [`features/data-port/overview.md`](features/data-port/overview.md).
 
 **Instalar no activa el kiosco**, pero el `postinst` sí habilita tres unidades
 de campo: `dry-devil-control`, `dry-devil-btshell` y `dry-devil-firstboot`. Las

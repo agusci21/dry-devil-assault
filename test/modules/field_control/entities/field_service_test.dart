@@ -20,6 +20,11 @@ void main() {
         FieldService.kiosk: ('kiosk', 'dry-devil-kiosk', 'Kiosco'),
         FieldService.pairing: ('pairing', 'dry-devil-pairing', 'Pareo'),
         FieldService.display: ('display', 'dry-devil-display', 'Pantalla'),
+        FieldService.dataPort: (
+          'data-port',
+          'dry-devil-data-port',
+          'Puerto de datos',
+        ),
         FieldService.poweroff: ('poweroff', 'dry-devil-poweroff', 'Apagar'),
         FieldService.field: ('field', 'dry-devil-field', 'Preparar para campo'),
       };

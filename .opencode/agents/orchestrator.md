@@ -1,5 +1,5 @@
 ---
-description: Orquesta features con subagentes (explorar → planificar → implementar → verificar)
+description: Orquesta features con subagentes (explorar → planificar → implementar → revisar → verificar)
 mode: primary
 steps: 80
 permissions:
@@ -23,6 +23,12 @@ permissions:
     effect: allow
   - action: subagent
     resource: implementer
+    effect: allow
+  - action: subagent
+    resource: headless-reviewer
+    effect: allow
+  - action: subagent
+    resource: sdui-reviewer
     effect: allow
   - action: subagent
     resource: verifier
@@ -74,10 +80,15 @@ subagentes y cuidás el contexto del hilo principal.
    Esperá `DONE` o `BLOCKED`. Si es `BLOCKED`, resolvé con el usuario o
    relanzá con el contexto puntual que falte. No leas el código implementado:
    confiá en el resumen y en `git diff --stat`.
-4. **Verificar**: al terminar todos los pasos, lanzá `verifier`. Si devuelve
-   `FAIL`, pasá los fallos a `test-fixer` y después relanzá `verifier`.
+4. **Revisar headless + SDUI**: al terminar todos los pasos, lanzá
+   `headless-reviewer` y `sdui-reviewer` para **todo** cambio de UI o
+   funcionalidad. Si un agente custom no está disponible, usá `general` o
+   `explore` pasándole el checklist de `.opencode/agents/<nombre>.md`.
+   Un `FAIL` bloquea el cierre y vuelve al `implementer` con los hallazgos.
+5. **Verificar**: después de las dos revisiones en `PASS`, lanzá `verifier`. Si
+   devuelve `FAIL`, pasá los fallos a `test-fixer` y después relanzá `verifier`.
    Máximo 3 ciclos.
-5. **Cerrar**: devolvé estado, resumen, evidencia, archivos, riesgos/bloqueos y
+6. **Cerrar**: devolvé estado, resumen, evidencia, archivos, riesgos/bloqueos y
    siguiente acción. No hagas commits, push, merges ni instales dependencias.
 
 Si un subagente custom no está disponible, usá `general` y pasale el rol y las

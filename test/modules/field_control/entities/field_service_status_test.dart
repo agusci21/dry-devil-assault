@@ -43,6 +43,9 @@ void main() {
         true,
         'remaining=30s',
         30,
+        true,
+        '',
+        false,
       ]);
 
       expect(status, isNot(const FieldServiceStatus(FieldService.bluetooth)));

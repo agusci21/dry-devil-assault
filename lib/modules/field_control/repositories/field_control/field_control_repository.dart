@@ -125,7 +125,7 @@ final class FieldControlRepository implements IFieldControlRepository {
       '$_scriptsDirectory/${service.scriptName}';
 
   static FieldServiceStatus _notInstalled(FieldService service) =>
-      FieldServiceStatus(service, detail: 'no instalado');
+      FieldServiceStatus(service, supported: false, detail: 'no instalado');
 
   /// Parses a JSON object, returning `null` on empty, invalid or non-object
   /// output.
@@ -154,10 +154,17 @@ final class FieldControlRepository implements IFieldControlRepository {
       active: _asBool(json['active']),
       detail: json['detail'] is String ? json['detail'] as String : '',
       remainingSeconds: _asInt(json['remaining'] ?? json['remainingSeconds']),
+      supported: _asBoolDefault(json['supported'], true),
+      mode: json['mode'] is String ? json['mode'] as String : '',
+      rebootRequired: _asBoolDefault(json['reboot_required'], false),
     );
   }
 
   static bool _asBool(Object? value) => value is bool ? value : false;
+
+  /// Igual que [_asBool], pero devuelve [fallback] si falta o no es bool.
+  static bool _asBoolDefault(Object? value, bool fallback) =>
+      value is bool ? value : fallback;
 
   static int _asInt(Object? value) {
     if (value is int) {

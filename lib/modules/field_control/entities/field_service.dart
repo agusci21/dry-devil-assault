@@ -1,8 +1,9 @@
 /// Funciones de campo que la app puede leer o accionar desde el kiosco.
 ///
 /// Cada valor corresponde a un script de `packaging/usr/local/sbin` que, en
-/// producción, vive bajo `/usr/local/sbin`. El contrato es
-/// `<script> {on|off|status} [--json]`.
+/// producción, vive bajo `/usr/local/sbin`. El contrato general es
+/// `<script> {on|off|status} [--json]`; la excepción es `data-port`, que
+/// además de `status` acepta las acciones `gadget|host`.
 enum FieldService {
   bluetooth('bluetooth', 'Bluetooth'),
   terminal('terminal', 'Terminal'),
@@ -10,6 +11,7 @@ enum FieldService {
   kiosk('kiosk', 'Kiosco'),
   pairing('pairing', 'Pareo'),
   display('display', 'Pantalla'),
+  dataPort('data-port', 'Puerto de datos'),
   poweroff('poweroff', 'Apagar', supportsStatus: false),
   field('field', 'Preparar para campo', supportsStatus: false);
 

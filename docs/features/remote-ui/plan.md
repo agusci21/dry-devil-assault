@@ -1,10 +1,10 @@
 # Feature: UI remota server-driven (Remote UI)
 
-> **Estado:** fase 0 completada; primera iteración (Nmap por BT y WiFi) y
-> segunda iteración (Home + menú lateral `ui.navigate` con placeholders para el
-> resto de módulos) implementadas. El contrato canónico vive en
-> [`schema.md`](schema.md) y el flujo en [`flow.md`](flow.md). La reconexión
-> automática del cliente y el espejo del kiosco quedan pendientes.
+> **Estado:** fase 0 completada; primera iteración (Nmap por BT y WiFi),
+> segunda iteración (Home + menú lateral `ui.navigate`) y tercera iteración
+> (Historial, Handshake y Bettercap remotos) implementadas. El contrato canónico
+> vive en [`schema.md`](schema.md) y el flujo en [`flow.md`](flow.md). La
+> reconexión automática del cliente y el espejo del kiosco quedan pendientes.
 >
 > **Uso autorizado únicamente:** equipos propios o con permiso explícito. La UI
 > remota no cambia el marco legal de Dry Devil; lo extiende a un cliente móvil.
@@ -40,7 +40,7 @@ Escenarios que el diseño debe resolver:
 | Transporte | **Agnóstico al canal**. La misma sesión y el mismo schema viajan por BT, WiFi o TCP local. |
 | Headless | Funciona sin kiosco. El estado y las pantallas viven en el daemon, no en widgets. |
 | Espejo del kiosco | **Fuera de alcance por ahora.** No se reflejan pantallas ni eventos `impactUi` en la Pi. El streaming se usa solo para la ejecución del comando (consola/progreso). |
-| Alcance de esta iteración | **Nmap** de punta a punta por BT y WiFi. Home/System queda para el paso siguiente de la misma fase. Nada de Handshake, Hashcat, Bettercap, Vulnerabilities ni RouterAudit todavía. |
+| Alcance de esta iteración | **Nmap, Historial, Handshake, Bettercap y Ajustes (puerto de datos USB)** de punta a punta por BT y WiFi. Vulnerabilidades, Hashcat y RouterAudit siguen en placeholders. |
 | Repos | Plan único para `dry_devil`, `dry_devil_client` y referencia `microservicio-sdui`. |
 | Seguridad | Igual que la control API actual (token, TLS opt-in, sesión única). Sin roles ni multiusuario. |
 | Texto | Editable con teclado en el cliente; en el kiosco todo campo debe ser usable sin teclado. En fase 1 no hay texto libre (Nmap solo usa IP, enums, números y bools). |
@@ -64,7 +64,7 @@ Escenarios que el diseño debe resolver:
 
 ### Fuera
 
-- Handshake, Hashcat, Bettercap, Vulnerabilities, RouterAudit y Settings remotos.
+- Vulnerabilidades, Hashcat y RouterAudit (siguen pendientes).
 - Espejo del kiosco y eventos `impactUi`: no se implementan en esta iteración.
 - Reconexión automática del cliente (backoff/heartbeat): el servidor conserva el
   estado para una reconexión manual; el reintento automático queda para después.
@@ -870,7 +870,7 @@ tests se agregan al final si el operador los pide; el gate
 - Base SDUI de referencia: `/home/faci/programas/practicas/microservicio-sdui`
   (motor Flutter en `mobile_dynamic_ui/lib/core/sdui/`).
 
-## 17. Estado de implementación (iteración 1)
+## 17. Estado de implementación (iteraciones 1–3)
 
 Implementado y verificado:
 
@@ -882,6 +882,25 @@ Implementado y verificado:
   UI remota y acceso a Nmap), `PlaceholderUiScreen` para los módulos sin
   pantalla real y menú `nav` server-driven en todas las pantallas. El catálogo
   de `hello` anuncia las 9 pantallas de `remoteUiModules`.
+- **Historial remoto (iteración 3)**: `HistoryUiScreen` lee los historiales
+  persistidos de Nmap y handshakes, permite alternar pestañas, refrescar,
+  paginar y ver detalle. Solo lectura; sin borrado ni descarga de artefactos.
+- **Handshake remoto (iteración 3)**: `HandshakeUiScreen` reproduce el wizard
+  (entorno, interfaz, objetivo/escaneo, opciones, confirmación), inicia y
+  detiene la captura, muestra consola/estadísticas en vivo, convierte, guarda
+  el historial y restaura la interfaz a managed. Es headless y no importa el
+  cubit.
+- **Bettercap remoto (iteración 3)**: `BettercapUiScreen` maneja motor,
+  descubrimiento y refresco de hosts, selección de objetivos, plan con
+  técnicas/duración/export, validación, start/stop e historial de runs. Usa
+  polling en lugar del stream de eventos en esta iteración.
+- **Listas interactivas en el cliente**: los ítems de `list` aceptan `value`,
+  `selected` y `action` (`event`/`navigate`); el renderer emite el evento con el
+  valor del ítem. Contrato documentado en `schema.md`.
+- **Composition root puro**: `lib/infrastructure/remote_ui_composition.dart`
+  construye pantallas y operaciones sin Flutter; el daemon lo usa y sigue
+  compilando con `dart compile exe`. `DirectoryHcxCaptureFiles` reemplaza a
+  `path_provider` en el daemon.
 - **Navegación**: mensaje `ui.navigate {screen, target}` resuelto por el
   servicio con `open`; acción de nodo `{"type":"navigate","target":"…"}`. El
   reducer de la pantalla no ve la navegación.
@@ -913,10 +932,13 @@ Implementado y verificado:
 
 Pendiente para la próxima iteración:
 
-- Implementar las pantallas reales de Historial, Vulnerabilidades, Handshake,
-  Hashcat, Bettercap, Auditoría de router y Ajustes (hoy placeholders).
+- Implementar las pantallas reales de Vulnerabilidades, Hashcat y Auditoría de
+  router (siguen como placeholders). Ajustes ya expone el puerto de datos USB.
+- Operaciones equivalentes en el catálogo de control API para Historial,
+  Handshake y Bettercap (hoy viven en la UI remota; `nmap`, `system` y `field`
+  son las operaciones genéricas actuales).
 - Reconexión automática del cliente (heartbeat ya implementado; falta backoff y
   reabrir el canal BT/WS).
 - Espejo del kiosco e `impactUi` (explícitamente fuera de alcance).
-- Composition root compartido entre `ioc_manager.dart` y `tool/control/main.dart`.
 - Verificación en Pi real por BT y WiFi con la app Android instalada.
+- Transferencia de artefactos (`.22000`, reportes, PCAP) y descarga de archivos.

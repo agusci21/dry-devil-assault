@@ -159,6 +159,23 @@ ssh faci-pi-zero-usb        # alias opcional en ~/.ssh/config
 Configuración del gadget, IP fija, perfil del portátil, móvil Android, DHCP
 opcional y troubleshooting: [`docs/usb-gadget.md`](usb-gadget.md).
 
+### Puerto de datos USB
+
+En una Pi Zero/Zero W/Zero 2 W el único puerto de datos puede ser **gadget**
+(red `usb0`) o **host**. Se elige en **Ajustes → Puerto único USB** o con el
+script empaquetado:
+
+```bash
+sudo dry-devil-data-port status --json
+sudo dry-devil-data-port gadget   # dr_mode=peripheral + g_ether
+sudo dry-devil-data-port host     # dr_mode=host, sin g_ether
+```
+
+El cambio **no se aplica en caliente**: requiere reinicio. El script no reinicia
+y devuelve `reboot_required`; la UI y la API lo informan. Crea `.bak` la primera
+vez y, en equipos sin UDC, responde `supported=false` (el elemento de Ajustes se
+oculta). Detalle: [`features/data-port/overview.md`](features/data-port/overview.md).
+
 ## Arranque: escritorio siempre y apagado por inactividad
 
 El `.deb` instala las piezas de arranque y de campo:
@@ -172,6 +189,7 @@ El `.deb` instala las piezas de arranque y de campo:
 | `bluetooth.service.d/compat.conf` | `bluetoothd --compat` para que `sdptool add SP` funcione con BlueZ ≥ 5.66 |
 | `dry-devil-firstboot.service` | Oneshot de primer arranque: `dry-devil-field prepare` + pareo 300 s; `Before=dry-devil-control.service dry_devil.service` (el screensaver no se ordena contra él) |
 | `/usr/local/sbin/dry-devil-{bluetooth,terminal,control,pairing,btagent,display,poweroff,field,kiosk}` | Scripts idempotentes con acciones `{on,off,status}` y `--json` |
+| `/usr/local/sbin/dry-devil-data-port` | Elige el rol gadget/host del único puerto USB de datos en Pi Zero; informa `supported` y `reboot_required` |
 | `dry-devil-screen` | Controla solo el panel (`on`/`off`/`status`) vía `xset`/DPMS y fallback `/sys/class/graphics/fb*/blank`; nunca cambia el target |
 | `/usr/local/sbin/dry-devil-btshell` | Copia empaquetada de `scripts/bt/btshell.py` |
 | `/opt/dry_devil/dry_devil_provision` | CLI headless: activa la API por WiFi y gestiona el token en el Hive de root |

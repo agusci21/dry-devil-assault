@@ -216,6 +216,12 @@ if ! ssh "${SSH_OPTS[@]}" "$RASPI_HOST" "
     fi
   fi
 
+  # El purge borra /etc/dry_devil/kiosk y deshabilita las unidades. Recordar
+  # si el kiosco estaba activo para restaurarlo después de instalar: si no,
+  # la app queda sin arranque automático y el panel se ve "viejo" o vacío.
+  kiosk_was_on=0
+  if [ -e /etc/dry_devil/kiosk ]; then kiosk_was_on=1; fi
+
   sudo systemctl stop dry_devil 2>/dev/null || true
   sudo pkill -x dry_devil 2>/dev/null || true
   sudo pkill -f '^/opt/dry_devil/dry_devil' 2>/dev/null || true
@@ -226,6 +232,13 @@ if ! ssh "${SSH_OPTS[@]}" "$RASPI_HOST" "
 
   echo '→ Instalando el .deb nuevo ...'
   sudo apt-get install -y '${REMOTE_DEB}'
+
+  if [ "\$kiosk_was_on" = 1 ]; then
+    echo '→ Restaurando el modo kiosco ...'
+    sudo /usr/local/sbin/dry-devil-kiosk on
+    sudo systemctl start graphical.target 2>/dev/null || true
+    sudo systemctl start dry_devil 2>/dev/null || true
+  fi
 "; then
   echo "Falló la desinstalación/instalación en ${RASPI_HOST}." >&2
   echo "Revisá la salida de arriba y el estado con:" >&2

@@ -9,7 +9,11 @@ final class OperationRegistry implements IOperationRegistry {
 
   final List<IControlOperation> _operations;
 
-  static const _moduleLabels = {'nmap': 'Nmap', 'system': 'Sistema'};
+  static const _moduleLabels = {
+    'nmap': 'Nmap',
+    'system': 'Sistema',
+    'field': 'Funciones de campo',
+  };
 
   @override
   List<ControlModuleDescriptor> catalog() {

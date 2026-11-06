@@ -127,9 +127,34 @@ status_json() {
 }
 
 # 1. status --json parseable de cada función.
-for script in bluetooth terminal control kiosk pairing; do
+for script in bluetooth terminal control kiosk pairing data-port; do
   check_json "$script status" "$(status_json "$script")"
 done
+
+# 1b. data-port: status y cambio gadget/host sobre /boot simulado.
+DP="$TMP/data-port"
+mkdir -p "$DP/boot" "$DP/udc/fake" "$DP/dt/soc/usb@7e980000"
+printf 'Raspberry Pi Zero 2 W Rev 1.0\0' > "$DP/model"
+printf 'dtoverlay=dwc2,dr_mode=peripheral\n' > "$DP/boot/config.txt"
+printf 'console=tty1 rootwait modules-load=dwc2,g_ether g_ether.dev_addr=02:dd:dd:dd:dd:01 g_ether.host_addr=02:dd:dd:dd:dd:02\n' > "$DP/boot/cmdline.txt"
+printf 'peripheral\0' > "$DP/dt/soc/usb@7e980000/dr_mode"
+dp_env="DRY_DEVIL_BOOT_DIR=$DP/boot DRY_DEVIL_MODEL_FILE=$DP/model DRY_DEVIL_UDC_DIR=$DP/udc DRY_DEVIL_DT_DIR=$DP/dt/soc"
+check_json "data-port status" "$(env $dp_env "$SBIN/dry-devil-data-port" status --json)"
+check_json "data-port host" "$(env $dp_env "$SBIN/dry-devil-data-port" host --json)"
+grep -q '^dtoverlay=dwc2,dr_mode=host$' "$DP/boot/config.txt" && ok "data-port host: config" || bad "data-port host: config"
+grep -q 'modules-load=dwc2,g_ether' "$DP/boot/cmdline.txt" && bad "data-port host: g_ether quedó" || ok "data-port host: sin g_ether"
+check_json "data-port gadget" "$(env $dp_env "$SBIN/dry-devil-data-port" gadget --json)"
+grep -q '^dtoverlay=dwc2,dr_mode=peripheral$' "$DP/boot/config.txt" && ok "data-port gadget: config" || bad "data-port gadget: config"
+grep -q 'modules-load=dwc2,g_ether' "$DP/boot/cmdline.txt" && ok "data-port gadget: g_ether" || bad "data-port gadget: g_ether"
+# En modo host dwc2 puede no registrar UDC: el equipo debe seguir soportado
+# para poder volver a gadget.
+mkdir -p "$DP/udc-empty"
+if env $dp_env DRY_DEVIL_UDC_DIR="$DP/udc-empty" \
+  "$SBIN/dry-devil-data-port" status --json | grep -q '"supported":true'; then
+  ok "data-port host sin UDC: supported"
+else
+  bad "data-port host sin UDC: supported"
+fi
 
 # 2. on/off idempotentes (dos veces cada uno).
 for script in bluetooth terminal control; do

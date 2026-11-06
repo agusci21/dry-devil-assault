@@ -21,6 +21,12 @@ script y deshabilita las acciones mientras hay una operación en curso:
 | Pantalla | Encender / apagar el panel | target activo (`graphical`), timer habilitado, estado del panel | `dry-devil-display`, `dry-devil-screen` |
 | Sistema | Apagar / Reiniciar | confirmación | `dry-devil-poweroff` |
 
+El **Puerto único USB** no está dentro de este panel: tiene su propio apartado
+**Ajustes → Puerto único USB** (`UsbPortSection`). Se muestra si el script
+informa `supported=true` (modelo Raspberry Pi Zero, Zero W o Zero 2 W). La UDC
+se informa como detalle, pero no se exige: en modo host puede no estar
+registrada. En cualquier otro equipo el apartado explica que no aplica.
+
 El panel incluye además **“Preparar para campo”** (`dry-devil-field prepare`),
 que ejecuta en orden kiosco, Bluetooth, terminal y control, y activa la API por
 WiFi con token. Es el botón de primera vez para una Pi nueva. El arranque
@@ -89,6 +95,30 @@ Nota: el modo control de `btshell` **requiere** este servicio. Si está apagado,
 las conexiones `0x01` se cierran y solo queda la terminal TTY. Para el celular
 hacen falta **terminal + control**: `dry-devil-terminal` es el transporte RFCOMM
 y `dry-devil-control` el servidor. “Preparar para campo” enciende ambos.
+
+### `dry-devil-data-port`
+
+Selecciona el rol del **único puerto USB de datos** de la Pi Zero/Zero 2 W.
+Cambia el arranque; **no se aplica en caliente** y el script nunca reinicia.
+
+| Acción | Efecto |
+|---|---|
+| `gadget` | `config.txt`: `dtoverlay=dwc2,dr_mode=peripheral`; `cmdline.txt`: `modules-load=dwc2,g_ether` + MACs `g_ether.*`. |
+| `host` | `config.txt`: `dtoverlay=dwc2,dr_mode=host`; `cmdline.txt`: quita `modules-load=dwc2,g_ether` y `g_ether.*`. |
+| `status` | `supported`, `mode`, `running`, `reboot_required`; `--json` estable. |
+
+- Detección en shell: modelo `Raspberry Pi Zero` en `/proc/device-tree/model`.
+  La UDC de `/sys/class/udc` se informa en `detail` pero no se exige (en modo
+  host puede faltar). Sin el modelo, `supported=false` y las acciones salen con
+  código `3`.
+- Crea `config.txt.bak`/`cmdline.txt.bak` una sola vez, deja `cmdline.txt` en
+  una línea y no duplica tokens.
+- Si el modo configurado difiere del de ejecución, informa
+  `reboot_required=true`; el operador reinicia desde Ajustes o con
+  `dry-devil-poweroff reboot`.
+- En **Ajustes → Puerto único USB** aparece como botones Gadget/Host solo con
+  `supported=true`. Detalle:
+  [`../data-port/overview.md`](../data-port/overview.md).
 
 ### `dry-devil-pairing`
 
@@ -161,6 +191,7 @@ panel: el escritorio sigue activo.
   faci ALL=(root) NOPASSWD: /usr/local/sbin/dry-devil-bluetooth
   faci ALL=(root) NOPASSWD: /usr/local/sbin/dry-devil-terminal
   faci ALL=(root) NOPASSWD: /usr/local/sbin/dry-devil-control
+  faci ALL=(root) NOPASSWD: /usr/local/sbin/dry-devil-data-port
   faci ALL=(root) NOPASSWD: /usr/local/sbin/dry-devil-pairing
   faci ALL=(root) NOPASSWD: /usr/local/sbin/dry-devil-display
   faci ALL=(root) NOPASSWD: /usr/local/sbin/dry-devil-poweroff
@@ -179,7 +210,7 @@ El `.deb` ya incluye todo lo necesario para una instalación limpia:
 - `lib/systemd/system/bluetooth.service.d/compat.conf` (`bluetoothd --compat`
   para `sdptool add SP` en BlueZ ≥ 5.66).
 - `usr/local/sbin/dry-devil-pairing` + `dry-devil-btagent` (agente D-Bus root).
-- `usr/local/sbin/dry-devil-{bluetooth,terminal,control,display,screen,poweroff,field,kiosk}`.
+- `usr/local/sbin/dry-devil-{bluetooth,terminal,control,data-port,display,screen,poweroff,field,kiosk}`.
 - `lib/systemd/system/dry-devil-firstboot.service`.
 - Conffiles `/etc/default/dry-devil` y `/etc/default/dry-devil-btshell`.
 - `postinst` que habilita `dry-devil-control`, `dry-devil-btshell` y

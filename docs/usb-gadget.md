@@ -51,6 +51,13 @@ flowchart LR
 
 ### 1.1 Pi: habilitar el gadget
 
+> **Vía recomendada:** no edites estos ficheros a mano. En la Pi, abrí
+> **Ajustes → Puerto único USB** y elegí **Gadget**, o
+> ejecutá `sudo dry-devil-data-port gadget`. El cambio se aplica al reiniciar;
+> el script nunca reinicia solo y avisa con `reboot_required`. El modo **Host**
+> es el inverso y **quita** `g_ether` (ver escenario B). Detalle:
+> [`features/data-port/overview.md`](features/data-port/overview.md).
+
 En `/boot/firmware/config.txt`:
 
 ```ini

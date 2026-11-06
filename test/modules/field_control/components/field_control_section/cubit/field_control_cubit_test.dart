@@ -19,6 +19,7 @@ const List<FieldService> _statusServices = <FieldService>[
   FieldService.kiosk,
   FieldService.pairing,
   FieldService.display,
+  FieldService.dataPort,
 ];
 
 ReadFieldStatusOutput _installed(
@@ -47,7 +48,7 @@ void main() {
     addTearDown(cubit.close);
   });
 
-  test('load reads the six services and keeps the successes', () async {
+  test('load reads the seven services and keeps the successes', () async {
     for (final fieldService in _statusServices) {
       service.readOutputs[fieldService] = _installed(fieldService);
     }
@@ -55,7 +56,7 @@ void main() {
     await cubit.load();
 
     expect(service.readCalls, _statusServices);
-    expect(cubit.state.statuses, hasLength(6));
+    expect(cubit.state.statuses, hasLength(7));
     expect(cubit.state.isLoading, isFalse);
     expect(cubit.state.error, isNull);
     expect(cubit.state.isAnyInstalled, isTrue);
@@ -76,7 +77,7 @@ void main() {
 
       await cubit.load();
 
-      expect(cubit.state.statuses, hasLength(4));
+      expect(cubit.state.statuses, hasLength(5));
       expect(cubit.state.statusOf(FieldService.terminal), isNull);
       expect(cubit.state.statusOf(FieldService.control), isNull);
       expect(cubit.state.statusOf(FieldService.bluetooth), isNotNull);
@@ -92,7 +93,7 @@ void main() {
 
       await cubit.load();
 
-      expect(cubit.state.statuses, hasLength(5));
+      expect(cubit.state.statuses, hasLength(6));
       expect(cubit.state.error, isA<UnexpectedError>());
       expect(cubit.state.error!.message, contains('read failed'));
       expect(cubit.state.isLoading, isFalse);

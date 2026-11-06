@@ -82,6 +82,7 @@ botones grandes:
 - Control remoto (servidor `dry-devil-control`),
 - Modo pareo (ventana + discoverable),
 - Pantalla (encender/apagar el panel sin tocar el timer),
+- Puerto de datos USB (gadget u host en el único puerto; requiere reinicio),
 - Apagado seguro / reinicio.
 
 Los botones llaman a scripts idempotentes empaquetados en el `.deb`; no exponen
@@ -133,6 +134,9 @@ Diagramas detallados en [`flow.md`](flow.md).
   (`FieldControlSection`) permite preparar para campo, alternar
   Bluetooth/Terminal/Control/Iniciar con el sistema/Pantalla, abrir modo pareo
   120 s y apagar/reiniciar con confirmación.
+- **Ajustes → Puerto único USB** (`UsbPortSection`) elige **gadget** o **host**
+  en la Pi Zero/Zero 2 W, con aviso de reinicio; en equipos sin un único puerto
+  de datos el apartado explica que no aplica.
 - La Pi arranca con escritorio (`graphical.target`); el catálogo y
   `system.ping`/`nmap.scan` funcionan por Bluetooth (canal 1, byte `0x01`). El
   daemon espera 6 s el byte de modo (`MODE_TIMEOUT`) y el cliente 15 s el
