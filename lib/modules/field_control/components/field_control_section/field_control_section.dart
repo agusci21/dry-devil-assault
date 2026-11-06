@@ -135,7 +135,7 @@ class _FieldControlView extends StatelessWidget {
           DdSwitch(
             key: const ValueKey<String>('field-control-display'),
             label: 'Usar pantalla',
-            subtitle: 'Sin toque vuelve a headless.',
+            subtitle: 'Si no se usa, se apaga la pantalla.',
             value: state.statusOf(FieldService.display)?.active ?? false,
             onChanged: _canToggle(FieldService.display)
                 ? cubit.setDisplay

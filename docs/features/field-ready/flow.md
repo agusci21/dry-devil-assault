@@ -2,34 +2,39 @@
 
 ## 1. Arranque, pantalla y kiosco
 
-El timer de pantalla es el mecanismo permanente. **Ningún script lo elimina ni
-lo deshabilita**; `multi-user.target` sigue siendo el default.
+`graphical.target` es el default: la Pi arranca siempre con escritorio.
+**Ningún script elimina ni deshabilita** `display-autostart.timer`; solo gestiona
+el apagado del panel por inactividad.
 
 ```mermaid
 flowchart TD
-    A["Batería / encendido"] --> B["multi-user.target (headless)"]
+    A["Batería / encendido"] --> B["graphical.target\n(escritorio siempre)"]
     B --> C["dry-devil-control\n127.0.0.1:8765"]
     B --> D["dry-devil-btshell\nRFCOMM canal 1"]
     B --> E["display-autostart.timer\n5 s después del boot"]
-    E --> F{"¿Hay pantalla?"}
-    F -- "No (sin LCD / sin GPIO)" --> B
-    F -- "Sí (LCD declarada o GPIO)" --> G["systemctl start graphical.target"]
-    G --> H["lightdm + dry_devil (kiosco)"]
-    H --> I{"¿Toque en CONFIRM_SECONDS (60 s)?"}
-    I -- "Sí" --> J["Se conserva escritorio + kiosco"]
-    I -- "No" --> K["Volver a multi-user.target\nlibera X/lightdm/kiosco"]
-    K --> B
+    E --> F["display-autostart.service\nasegura graphical (idempotente)"]
+    F --> G{"¿LCD y táctil\nADS7846?"}
+    G -- "No" --> H["Sigue el escritorio\nsin apagado automático"]
+    G -- "Sí" --> I["Screensaver\nCONFIRM_SECONDS sin toques"]
+    I --> J["dry-devil-screen off\n(no cambia el target)"]
+    J --> K["Toque en la pantalla"]
+    K --> L["dry-devil-screen on"]
+    L --> I
 ```
 
 Reglas:
 
+- `graphical.target` es el default de campo; lightdm y el kiosco arrancan en el
+  boot y el escritorio nunca vuelve a TTY.
 - `display-autostart.timer` **nunca** se borra. Los scripts de instalación,
   provisión y campo no lo deshabilitan ni reemplazan como efecto colateral; el
   único opt-out explícito es `dry-devil-kiosk off` (`on` lo restaura).
-- `systemctl set-default graphical.target` no es configuración de campo: solo
-  diagnóstico temporal.
-- Una pantalla conectada debe poder usarse; sin confirmación, la Pi vuelve a
-  headless para ahorrar batería.
+- `dry-devil-kiosk off` desactiva app y screensaver, pero no cambia el target ni
+  apaga el panel. `dry-devil-display off` solo apaga la pantalla.
+- Sin uso se apaga la pantalla (blank), no el equipo; un toque la enciende. El
+  LCD SPI no tiene control de retroiluminación por software.
+- Si no hay LCD o no hay táctil, el escritorio sigue y no hay apagado
+  automático. Nunca se hace `isolate multi-user.target`.
 
 ## 2. Pareo bajo demanda
 

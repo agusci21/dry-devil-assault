@@ -47,7 +47,7 @@ dry-devil: para preparar este equipo para campo (Bluetooth + terminal + control)
 dry-devil:   sudo dry-devil-field prepare
 dry-devil: para activar el kiosco en este equipo (Raspberry Pi con pantalla):
 dry-devil:   sudo dry-devil-kiosk on
-dry-devil:   sudo systemctl set-default multi-user.target
+dry-devil:   (el kiosco fija graphical.target; "dry-devil-kiosk off" no cambia el target)
 EOF
 
 # Diagnóstico de hashcat. `hashcat` viene como Depends del paquete, pero el

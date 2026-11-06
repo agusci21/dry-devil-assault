@@ -1,0 +1,131 @@
+#!/bin/sh
+# Enciende, apaga o informa la pantalla física de Dry Devil.
+#
+# Uso: dry-devil-screen {on|off|status} [--json]
+#
+# Solo controla la pantalla (xset/DPMS y el blank del framebuffer del panel).
+# NUNCA llama a systemctl ni cambia targets: eso es cosa de dry-devil-display.
+
+set -eu
+
+FB_NAME=fb_ili9486
+
+usage() {
+  echo "uso: $0 {on|off|status} [--json]" >&2
+  exit 2
+}
+
+ACTION="${1:-}"
+[ -n "$ACTION" ] || usage
+shift || true
+JSON=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --json) JSON=1 ;;
+    -h|--help) usage ;;
+    *) echo "opción desconocida: $1" >&2; usage ;;
+  esac
+  shift
+done
+
+# Localiza el framebuffer del panel LCD (fb_ili9486) recorriendo sysfs.
+# Imprime la ruta base del fb (p. ej. /sys/class/graphics/fb1) o vacío.
+find_fb() {
+  for name in /sys/class/graphics/fb*/name; do
+    [ -r "$name" ] || continue
+    if [ "$(cat "$name" 2>/dev/null || true)" = "$FB_NAME" ]; then
+      printf '%s' "${name%/name}"
+      return 0
+    fi
+  done
+  printf '%s' ""
+}
+
+# Prepara el entorno X (sin abortar si tarda o falta) y fija DISPLAY/XAUTHORITY.
+setup_x() {
+  timeout 10 sh -c 'until [ -S /tmp/.X11-unix/X0 ]; do sleep 1; done' \
+    >/dev/null 2>&1 || true
+  export DISPLAY=:0
+  if [ -f /var/run/lightdm/root/:0 ]; then
+    export XAUTHORITY=/var/run/lightdm/root/:0
+  elif [ -f /root/.Xauthority ]; then
+    export XAUTHORITY=/root/.Xauthority
+  fi
+}
+
+case "$ACTION" in
+  off)
+    setup_x
+    if command -v xset >/dev/null 2>&1; then
+      if xset -display :0 q >/dev/null 2>&1; then
+        xset -display :0 +dpms >/dev/null 2>&1 || true
+        xset -display :0 dpms force off >/dev/null 2>&1 || true
+      fi
+    fi
+    FB="$(find_fb)"
+    # Fallback/refuerzo: apaga el panel por su framebuffer si existe.
+    # Si no se puede escribir (sin root), no aborta.
+    if [ -n "$FB" ]; then
+      printf '1' > "$FB/blank" 2>/dev/null || true
+    fi
+    if [ "$JSON" -eq 1 ]; then
+      printf '{"ok":true,"action":"off","screen":"off","fb":"%s"}\n' "$FB"
+    else
+      if [ -n "$FB" ]; then
+        echo "screen: apagada (fb=$FB)"
+      else
+        echo "screen: apagada"
+      fi
+    fi
+    ;;
+  on)
+    setup_x
+    if command -v xset >/dev/null 2>&1; then
+      if xset -display :0 q >/dev/null 2>&1; then
+        xset -display :0 dpms force on >/dev/null 2>&1 || true
+      fi
+    fi
+    FB="$(find_fb)"
+    # Deshace siempre el fallback del framebuffer.
+    if [ -n "$FB" ]; then
+      printf '0' > "$FB/blank" 2>/dev/null || true
+    fi
+    if [ "$JSON" -eq 1 ]; then
+      printf '{"ok":true,"action":"on","screen":"on","fb":"%s"}\n' "$FB"
+    else
+      if [ -n "$FB" ]; then
+        echo "screen: encendida (fb=$FB)"
+      else
+        echo "screen: encendida"
+      fi
+    fi
+    ;;
+  status)
+    # Sin efectos secundarios: solo lee el estado del framebuffer del panel.
+    FB="$(find_fb)"
+    screen="unknown"
+    raw=""
+    if [ -n "$FB" ]; then
+      raw="$(cat "$FB/blank" 2>/dev/null || true)"
+      case "$raw" in
+        0) screen=on ;;
+        "") screen=unknown ;;
+        *) screen=off ;;
+      esac
+    fi
+    detail="fb=${FB:-none} blank=${raw:-unknown}"
+    if [ "$JSON" -eq 1 ]; then
+      printf '{"installed":true,"screen":"%s","fb":"%s","detail":"%s"}\n' \
+        "$screen" "$FB" "$detail"
+    else
+      case "$screen" in
+        on) echo "screen: on (fb=$FB)" ;;
+        off) echo "screen: off" ;;
+        *) echo "screen: unknown" ;;
+      esac
+    fi
+    ;;
+  *)
+    usage
+    ;;
+esac

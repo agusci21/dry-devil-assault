@@ -1,17 +1,18 @@
 #!/bin/sh
-# Inicia el escritorio (y con él el kiosco dry_devil) y lo mantiene solo si hay
-# una pantalla y alguien la confirma.
+# Mantiene el escritorio (graphical.target) siempre arrancado y, si hay una
+# pantalla y un táctil, apaga la pantalla por inactividad. Un toque la vuelve
+# a encender. Nunca cambia de target ni toca getty/consola.
 #
-# Detección, por orden:
+# Detección de pantalla, por orden:
 #   1. LCD_PRESENT_GPIO >= 0: lee ese GPIO (pull-up). 0 = panel montado.
 #      Es el equivalente al HPD de un monitor: presencia física real.
 #   2. Si no hay GPIO configurado: existen /sys/class/graphics/fb*/name con
 #      fb_ili9486 (lo crea dtoverlay=waveshare35a). Es declarativo, no físico.
-#   3. FORCE_DESKTOP=1: arranca igualmente (HDMI/KMS o escritorio remoto).
+#   3. FORCE_DESKTOP=1: gestiona el apagado igualmente (HDMI/KMS o remoto).
 #
-# Flujo: si hay pantalla -> graphical.target -> espera un toque en el táctil
-# ADS7846 durante CONFIRM_SECONDS. Con toque se conserva; sin toque se vuelve
-# a multi-user.target.
+# Flujo: asegura graphical.target (idempotente) y luego entra en un bucle de
+# screensaver: espera CONFIRM_SECONDS sin toques, apaga la pantalla y espera
+# el próximo toque para encenderla de nuevo.
 #
 # Ajustes en /etc/default/display-autostart.
 
@@ -39,16 +40,22 @@ else
   done
 fi
 
+# El escritorio se conserva siempre: arrancarlo es idempotente y nunca se
+# aísla otro target. Si systemd no está disponible (pruebas), se omite.
+if command -v systemctl >/dev/null 2>&1; then
+  if ! systemctl is-active --quiet graphical.target; then
+    echo "display-autostart: arrancando graphical.target"
+    systemctl start graphical.target || true
+  fi
+fi
+
 if [ "$have_lcd" -eq 0 ] && [ "$FORCE_DESKTOP" != "1" ]; then
-  echo "display-autostart: sin pantalla detectada: headless"
+  echo "display-autostart: sin pantalla detectada; escritorio conservado, sin gestión de apagado"
   exit 0
 fi
 
-echo "display-autostart: pantalla presente, arrancando graphical.target"
-/usr/bin/systemctl start graphical.target
-
 if [ "${CONFIRM_SECONDS:-0}" -le 0 ]; then
-  echo "display-autostart: confirmación desactivada, escritorio conservado"
+  echo "display-autostart: apagado por inactividad desactivado"
   exit 0
 fi
 
@@ -61,21 +68,31 @@ for name in /sys/class/input/event*/device/name; do
   fi
 done
 
-if [ -n "$touch_dev" ]; then
-  echo "display-autostart: esperando un toque en $touch_dev (${CONFIRM_SECONDS}s)"
-  # Un evento evdev son 24 bytes (timeval + type + code + value) en 64-bit.
-  if /usr/bin/timeout "$CONFIRM_SECONDS" /usr/bin/dd if="$touch_dev" bs=24 count=1 status=none 2>/dev/null; then
-    echo "display-autostart: toque detectado, escritorio confirmado"
-    exit 0
-  fi
-  echo "display-autostart: sin toque en ${CONFIRM_SECONDS}s, se vuelve a headless"
-else
-  echo "display-autostart: táctil no disponible, se vuelve a headless"
+if [ -z "$touch_dev" ]; then
+  echo "display-autostart: táctil no disponible; pantalla siempre encendida"
+  exit 0
 fi
 
-/usr/bin/systemctl --no-block isolate multi-user.target
-# X deja el último frame en el framebuffer del panel: limpiar y repintar consola.
-sleep 3
-printf '\033[2J\033[H' > /dev/tty1 2>/dev/null || true
-/usr/bin/systemctl --no-block restart getty@tty1.service
-exit 0
+# Control de pantalla: instalado primero; si no, junto al propio script
+# (permite probar el screensaver desde el árbol de trabajo).
+SCREEN=/usr/local/sbin/dry-devil-screen
+if [ ! -x "$SCREEN" ]; then
+  SCREEN="$(dirname "$0")/dry-devil-screen"
+fi
+
+echo "display-autostart: screensaver activo en $touch_dev (${CONFIRM_SECONDS}s)"
+while :; do
+  # Un evento evdev son 24 bytes (timeval + type + code + value) en 64-bit.
+  # Si llega un toque dentro de la ventana, se reinicia la inactividad.
+  if timeout "$CONFIRM_SECONDS" dd if="$touch_dev" bs=24 count=1 status=none 2>/dev/null; then
+    continue
+  fi
+
+  echo "display-autostart: sin toque en ${CONFIRM_SECONDS}s: apagando pantalla"
+  "$SCREEN" off >/dev/null 2>&1 || true
+
+  # Esperar el próximo toque (bloqueante) y volver a encender la pantalla.
+  dd if="$touch_dev" bs=24 count=1 status=none 2>/dev/null || sleep 1
+  echo "display-autostart: toque detectado: encendiendo pantalla"
+  "$SCREEN" on >/dev/null 2>&1 || true
+done

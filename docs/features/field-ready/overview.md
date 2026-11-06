@@ -39,29 +39,31 @@ El agente debe correr como **root** porque la política D-Bus de BlueZ
 (`/usr/share/dbus-1/system.d/bluetooth.conf`) solo permite registrar
 `org.bluez.Agent1` al usuario `root`. `faci` no puede.
 
-### 3. Pantalla: el timer nunca se elimina
+### 3. Pantalla: escritorio siempre, apagado por inactividad
 
 Regla dura:
 
+- `graphical.target` es el default de campo: la Pi arranca siempre con escritorio
+  y nunca vuelve a TTY.
 - El `display-autostart.timer` **no se elimina** nunca. Los scripts de
   instalación, provisión y campo **no lo deshabilitan ni reemplazan** como
-  efecto colateral.
-- El único opt-out explícito es `dry-devil-kiosk off` (deshabilita kiosco +
-  timer); `dry-devil-kiosk on` los restaura. `dry-devil-display` nunca toca el
-  timer.
-- `multi-user.target` es el target por defecto.
-- Si hay pantalla conectada (LCD declarada por overlay o GPIO de presencia), el
-  timer arranca `graphical.target`.
-- Si en `CONFIRM_SECONDS` (60 s por defecto) nadie toca la pantalla, la Pi vuelve
-  a `multi-user.target` y libera X/lightdm/kiosco; el panel queda en consola (no
-  se apaga el hardware).
-- Si se usa, el escritorio y el kiosco quedan.
-- `systemctl set-default graphical.target` **no** es la configuración de campo:
-  anula el mecanismo de “sin uso → headless”. Solo se admite como diagnóstico
-  temporal y debe revertirse a `multi-user.target`.
+  efecto colateral; solo gestiona el apagado del panel por inactividad.
+- El único opt-out explícito es `dry-devil-kiosk off` (deshabilita app y
+  screensaver, pero **no** cambia el target ni apaga el panel); `dry-devil-kiosk
+  on` los restaura. `dry-devil-display off` solo apaga la pantalla.
+- `display-autostart.service` asegura `graphical.target` (idempotente), detecta
+  LCD (GPIO o `fb_ili9486`) y táctil `ADS7846 Touchscreen`, y gestiona el
+  screensaver: tras `CONFIRM_SECONDS` (60 s) sin toques ejecuta
+  `dry-devil-screen off`; el siguiente toque ejecuta `dry-devil-screen on` y el
+  bucle se repite.
+- Si no hay LCD o no hay táctil, no gestiona el apagado: el escritorio sigue.
+  Nunca hace `isolate multi-user.target` ni toca getty/tty1.
+- Sin uso se apaga la pantalla (blank), no el equipo; un toque la enciende. El
+  LCD SPI no tiene control de retroiluminación por software (el overlay no
+  declara `led-gpios`), así que la retroiluminación puede quedar encendida.
 
 El celular es el control principal. La LCD es opcional: si está conectada debe
-poder usarse; si no se usa, se desconecta sola.
+poder usarse; si no se usa, la pantalla se apaga por inactividad.
 
 ### 4. Alcance remoto total
 
@@ -79,7 +81,7 @@ botones grandes:
 - Terminal Bluetooth (daemon `dry-devil-btshell`),
 - Control remoto (servidor `dry-devil-control`),
 - Modo pareo (ventana + discoverable),
-- Pantalla (arrancar/ocultar escritorio sin tocar el timer),
+- Pantalla (encender/apagar el panel sin tocar el timer),
 - Apagado seguro / reinicio.
 
 Los botones llaman a scripts idempotentes empaquetados en el `.deb`; no exponen
@@ -94,12 +96,13 @@ simultáneamente; hay que desconectar uno.
 ## Flujo objetivo
 
 ```text
-Batería → boot multi-user
+Batería → boot graphical.target (escritorio siempre)
           ├─ dry-devil-control (127.0.0.1:8765)
           ├─ dry-devil-btshell (RFCOMM canal 1)
           └─ display-autostart.timer (5 s)
-                ├─ hay pantalla + toque → graphical + kiosco
-                └─ sin toque / sin pantalla → headless
+                ├─ asegura graphical + detecta LCD/táctil
+                └─ sin toque 60 s → dry-devil-screen off
+                      └─ toque → dry-devil-screen on (repite)
 
 Celular → app → elegir Pi (sin autoconectar)
           ├─ no pareado → modo pareo (botón/ventana) → parear
@@ -130,9 +133,10 @@ Diagramas detallados en [`flow.md`](flow.md).
   (`FieldControlSection`) permite preparar para campo, alternar
   Bluetooth/Terminal/Control/Iniciar con el sistema/Pantalla, abrir modo pareo
   120 s y apagar/reiniciar con confirmación.
-- La Pi arranca headless; el catálogo y `system.ping`/`nmap.scan` funcionan por
-  Bluetooth (canal 1, byte `0x01`). El daemon espera 6 s el byte de modo
-  (`MODE_TIMEOUT`) y el cliente 15 s el catálogo.
+- La Pi arranca con escritorio (`graphical.target`); el catálogo y
+  `system.ping`/`nmap.scan` funcionan por Bluetooth (canal 1, byte `0x01`). El
+  daemon espera 6 s el byte de modo (`MODE_TIMEOUT`) y el cliente 15 s el
+  catálogo.
 - El APK con los fixes está compilado e instalado en el celular de referencia.
 
 > El gate global de analyze/tests/cobertura tiene **deuda previa**. El estado de
@@ -173,9 +177,10 @@ P0 resueltos (ver [`remote-bootstrap.md`](remote-bootstrap.md)):
 - [ ] Pi nueva: un botón/ventana de pareo permite emparejar un celular nuevo.
 - [ ] Celular ya pareado: abrir app → elegir Pi → Operaciones → catálogo, sin
       auto-conexión y sin comandos en la Pi.
-- [ ] Pantalla conectada: el timer la habilita; si no se toca, vuelve a headless;
-      ningún script lo elimina/deshabilita como efecto colateral (solo el
-      opt-out explícito `dry-devil-kiosk off`).
+- [ ] Pantalla conectada: el escritorio arranca siempre; tras 60 s sin toques el
+      panel se apaga (`dry-devil-screen off`) y un toque lo enciende. Ningún
+      script elimina/deshabilita el timer como efecto colateral (solo el opt-out
+      explícito `dry-devil-kiosk off`, que no cambia el target ni apaga el panel).
 - [ ] Kiosco: panel de funciones con botones idempotentes y estado visible.
 - [ ] Control remoto: el catálogo cubre todas las funciones de la app.
 - [ ] Apagado seguro disponible antes de desenchufar la batería.
@@ -185,8 +190,9 @@ P0 resueltos (ver [`remote-bootstrap.md`](remote-bootstrap.md)):
 - No autoconectar en la app.
 - No agente de pareo permanente auto-aceptando.
 - No eliminar `display-autostart.timer`; no deshabilitarlo como efecto colateral
-  (solo el opt-out explícito `dry-devil-kiosk off`).
-- No usar `systemctl set-default graphical.target` como configuración de campo.
+  (solo el opt-out explícito `dry-devil-kiosk off`, que no cambia el target).
+- No volver a `multi-user.target` ni dejar el arranque en TTY como configuración
+  de campo: el default es `graphical.target`.
 - No exponer shell genérica por el canal de control.
 - No asumir dos clientes Bluetooth simultáneos.
 

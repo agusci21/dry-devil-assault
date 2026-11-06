@@ -11,8 +11,8 @@ sin teclado**:
 4. operar por Bluetooth (terminal/catálogo) o por WiFi (API con token).
 
 El bootstrap **no** activa el kiosco fuera de la Pi ni elimina el
-`display-autostart.timer`: la pantalla sigue siendo opt-in y el timer es
-sagrado.
+`display-autostart.timer`: `graphical.target` es el default y el timer solo
+gestiona el apagado del panel por inactividad.
 
 ## Flujo
 
@@ -36,7 +36,7 @@ flowchart TD
     O --> Q["dry-devil-btshell.service\nRFCOMM canal 1"]
     P --> R["Celular: QR con IP real\nhttp(s)://IP:8766|8767"]
     Q --> S["Celular: parear y operar\nterminal o catálogo 0x01"]
-    R --> T["Kiosco si hay pantalla\no headless si no"]
+    R --> T["Escritorio siempre\n(kiosco si está habilitado)"]
     S --> T
 ```
 
@@ -114,8 +114,9 @@ Reglas comunes:
 - no escriben secretos en logs ni en la salida;
 - imprimen mensajes con prefijo `dry-devil-field`; cuando los invoca systemd,
   esos mensajes quedan en el journal de la unit correspondiente;
-- **nunca** tocan `display-autostart.timer` como efecto colateral; el único
-  opt-out es `dry-devil-kiosk off`.
+- **nunca** tocan `display-autostart.timer` ni el target por defecto como efecto
+  colateral; el único opt-out es `dry-devil-kiosk off` (app + screensaver, no el
+  target).
 
 ## Arranque y orden systemd
 
@@ -123,7 +124,7 @@ Reglas comunes:
 dry-devil-firstboot.service   ConditionPathExists=/proc/device-tree/model
                               ConditionPathExists=!/etc/dry-devil/field-configured
                               After=local-fs.target bluetooth.service
-                              Before=dry-devil-control.service display-autostart.timer
+                              Before=dry-devil-control.service dry_devil.service
                               Type=oneshot, TimeoutStartSec=120
                               WantedBy=multi-user.target
 

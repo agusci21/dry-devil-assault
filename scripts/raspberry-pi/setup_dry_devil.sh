@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # setup_dry_devil.sh — instala Dry Devil y, SOLO en una Raspberry Pi, deja el
-# equipo listo como kiosco (pantalla SPI, arranque headless, gadget USB).
+# equipo listo como kiosco (pantalla SPI, arranque gráfico, gadget USB).
 #
 # En un portátil / PC instala únicamente la app: no toca systemd, ni el
 # arranque, ni la red, ni `/boot`.
@@ -201,9 +201,12 @@ if [ "$WITH_GADGET" -eq 1 ]; then
 fi
 
 # lightdm espera /dev/dri (no existe sin KMS) y pierde 90 s por arranque.
+# Si el valor ya existe descomentado en 90 s, también hay que corregirlo: si no,
+# el escritorio tarda ~100 s y el panel se queda en consola todo ese tiempo.
 SYS_CONF=/etc/systemd/system.conf
-if grep -qE '^DefaultDeviceTimeoutSec=' "$SYS_CONF" 2>/dev/null; then
-  log "systemd ya tiene DefaultDeviceTimeoutSec"
+current_device_timeout="$(sed -n 's/^DefaultDeviceTimeoutSec=\([0-9]\+\)s.*/\1/p' "$SYS_CONF" 2>/dev/null | tail -n1)"
+if [ -n "$current_device_timeout" ] && [ "$current_device_timeout" -le 10 ] 2>/dev/null; then
+  log "systemd ya tiene DefaultDeviceTimeoutSec=${current_device_timeout}s"
 else
   backup_once "$SYS_CONF"
   if [ "$DRY_RUN" -eq 1 ]; then
@@ -215,7 +218,9 @@ else
   run systemctl daemon-reexec
 fi
 
-run systemctl set-default multi-user.target
+# La Pi arranca siempre con escritorio: sin uso el screensaver apaga la
+# pantalla y un toque la enciende; nunca vuelve a un TTY.
+run systemctl set-default graphical.target
 
 KIOSK=/usr/local/sbin/dry-devil-kiosk
 if [ -x "$KIOSK" ]; then
@@ -253,14 +258,13 @@ Listo. Reiniciá para aplicar los cambios de arranque:
   sudo reboot
 
 Después:
-  journalctl -u display-autostart -b -f   # decisión de pantalla
+  journalctl -u display-autostart -b -f   # apagado/encendido de pantalla
   dry-devil-kiosk status                  # estado del kiosco
   dry-devil-field status                  # Bluetooth, terminal, control, pareo
-  systemctl status dry_devil              # app (solo con escritorio)
+  systemctl status dry_devil              # app del kiosco
 
 La API por WiFi queda activa y el token se imprime arriba. El primer arranque
 abre una ventana de pareo Bluetooth de 300 s (DRY_DEVIL_PAIRING_SECONDS).
-Sin pantalla la Pi arranca headless y la API sigue disponible por el daemon.
-Con la LCD puesta y el overlay activo, tocá la pantalla durante
-CONFIRM_SECONDS para conservar el escritorio.
+La Pi arranca siempre con escritorio; tras CONFIRM_SECONDS sin toques la
+pantalla se apaga y un toque la vuelve a encender.
 EOF

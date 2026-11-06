@@ -1,15 +1,25 @@
 #!/bin/sh
-# Activa, desactiva o informa el escritorio de Dry Devil sin tocar el timer.
+# Enciende, apaga o informa el escritorio y la pantalla de Dry Devil.
 #
 # Uso: dry-devil-display {on|off|status} [--json]
 #
-# `on` arranca graphical.target; `off` vuelve a multi-user.target (headless).
+# `on` asegura graphical.target y enciende la pantalla.
+# `off` SOLO apaga la pantalla: NO cambia de target ni vuelve a TTY; el
+# escritorio sigue activo.
+# `status` informa el target y el estado de la pantalla.
 # NUNCA deshabilita display-autostart.timer: el único opt-out es
 # `dry-devil-kiosk off`.
 
 set -eu
 
 TIMER=display-autostart.timer
+
+# Control de pantalla: instalado primero; si no, junto al propio script
+# (permite probarlo desde el árbol de trabajo).
+SCREEN=/usr/local/sbin/dry-devil-screen
+if [ ! -x "$SCREEN" ]; then
+  SCREEN="$(dirname "$0")/dry-devil-screen"
+fi
 
 usage() {
   echo "uso: $0 {on|off|status} [--json]" >&2
@@ -36,25 +46,23 @@ fi
 
 case "$ACTION" in
   on)
-    if [ "$installed" != true ]; then
-      echo "display: systemctl no disponible" >&2
-      exit 3
+    if [ "$installed" = true ]; then
+      systemctl start graphical.target
     fi
-    systemctl start graphical.target
+    "$SCREEN" on || true
     if [ "$JSON" -eq 1 ]; then
-      printf '{"ok":true,"action":"on","target":"graphical"}\n'
+      printf '{"ok":true,"action":"on","target":"graphical","screen":"on"}\n'
     else
-      echo "display: graphical.target iniciado"
+      echo "display: graphical.target activo, pantalla encendida"
     fi
     ;;
   off)
-    if [ "$installed" = true ]; then
-      systemctl isolate multi-user.target
-    fi
+    # Solo pantalla: el escritorio (graphical.target) sigue funcionando.
+    "$SCREEN" off || true
     if [ "$JSON" -eq 1 ]; then
-      printf '{"ok":true,"action":"off","target":"multi-user"}\n'
+      printf '{"ok":true,"action":"off","target":"graphical","screen":"off"}\n'
     else
-      echo "display: vuelto a multi-user.target (headless)"
+      echo "display: pantalla apagada (el escritorio sigue activo)"
     fi
     ;;
   status)
@@ -67,20 +75,31 @@ case "$ACTION" in
       timer_active_raw="$(systemctl is-active "$TIMER" 2>/dev/null || true)"
     fi
 
+    # Estado de la pantalla física, sin efectos secundarios.
+    screen_raw="$("$SCREEN" status --json 2>/dev/null || true)"
+    screen_state="$(printf '%s' "$screen_raw" | sed -n 's/.*"screen":"\([^"]*\)".*/\1/p')"
+    [ -n "$screen_state" ] || screen_state=unknown
+
     enabled=false
     case "$timer_enabled_raw" in
       enabled|enabled-runtime|static|indirect|generated) enabled=true ;;
     esac
+    # `active` refleja la pantalla: on=true; off=false; si no se pudo
+    # determinar (unknown), se conserva el criterio anterior del target.
     active=false
-    [ "$target_state" = active ] && active=true
-    detail="graphical=${target_state:-unknown} timer_enabled=${timer_enabled_raw:-unknown} timer_active=${timer_active_raw:-unknown}"
+    case "$screen_state" in
+      on) active=true ;;
+      unknown) [ "$target_state" = active ] && active=true ;;
+    esac
+    detail="graphical=${target_state:-unknown} screen=${screen_state} timer_enabled=${timer_enabled_raw:-unknown} timer_active=${timer_active_raw:-unknown}"
 
     if [ "$JSON" -eq 1 ]; then
-      printf '{"installed":%s,"enabled":%s,"active":%s,"target":"%s","timer_enabled":%s,"timer_active":%s,"detail":"%s"}\n' \
+      printf '{"installed":%s,"enabled":%s,"active":%s,"target":"%s","timer_enabled":%s,"timer_active":%s,"screen":"%s","detail":"%s"}\n' \
         "$installed" "$enabled" "$active" "${target_state:-unknown}" "$enabled" \
-        "$([ "$timer_active_raw" = active ] && printf true || printf false)" "$detail"
+        "$([ "$timer_active_raw" = active ] && printf true || printf false)" \
+        "$screen_state" "$detail"
     else
-      echo "display: target graphical=${target_state:-unknown} timer_enabled=${timer_enabled_raw:-unknown} timer_active=${timer_active_raw:-unknown}"
+      echo "display: target graphical=${target_state:-unknown} screen=${screen_state} timer_enabled=${timer_enabled_raw:-unknown} timer_active=${timer_active_raw:-unknown}"
     fi
     [ "$installed" = true ] || exit 3
     ;;

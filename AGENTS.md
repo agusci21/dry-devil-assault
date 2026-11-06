@@ -101,13 +101,14 @@ escritorio la app corre como ventana normal y no instala estos servicios.
   La ventana (`dry-devil-pairing`) enciende `discoverable` + agente root por
   tiempo limitado y luego los apaga. El agente root es necesario por la política
   D-Bus de BlueZ.
-- **El timer de pantalla es sagrado**: ningún script de instalación, provisión
-  o campo elimina, deshabilita ni reemplaza `display-autostart.timer` como
-  efecto colateral. El único opt-out explícito es `dry-devil-kiosk off`
-  (deshabilita kiosco + timer; `on` los restaura). `dry-devil-display` nunca
-  toca el timer. `multi-user.target` es el default; si hay pantalla, el timer
-  arranca `graphical.target`; si no se confirma con un toque, vuelve a headless.
-  No usar `systemctl set-default graphical.target` como configuración de campo.
+- **Pantalla y arranque (regla dura)**: `graphical.target` es el default de
+  campo; la Pi arranca siempre con escritorio y nunca vuelve a TTY. Ningún
+  script de instalación, provisión o campo elimina, deshabilita ni reemplaza
+  `display-autostart.timer` como efecto colateral: solo gestiona el apagado del
+  panel por inactividad. `dry-devil-kiosk off` desactiva app y screensaver pero
+  no cambia el target ni apaga el panel; `dry-devil-display off` solo apaga la
+  pantalla. Sin uso se apaga la pantalla (blank), no el equipo: un toque la
+  vuelve a encender.
 - **Pi nueva sin SSH**: las funciones se habilitan desde el kiosco con botones
   (`dry-devil-bluetooth`, `-terminal`, `-control`, `-pairing`, `-display`,
   `-poweroff`), idempotentes y empaquetados en el `.deb`.

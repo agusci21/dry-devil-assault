@@ -18,7 +18,7 @@ El **estado de referencia** (versiones y ficheros exactos) está al final, en
 | Pantalla | LCD SPI 3.5" Waveshare (`waveshare35a`, ILI9486 + táctil ADS7846) |
 | Wi-Fi | `192.168.54.119`, mDNS `faci-pi-zero.local` |
 | USB gadget | `10.42.0.1/24` (host: `10.42.0.2/24`, alias `faci-pi-zero-usb`) |
-| Arranque | `multi-user.target` (headless); escritorio solo con pantalla |
+| Arranque | `graphical.target` (escritorio siempre); el panel se apaga por inactividad |
 
 ## 1. Imagen y primer arranque
 
@@ -56,7 +56,7 @@ add_cfg 'dtoverlay=dwc2,dr_mode=peripheral'         # puerto USB en modo gadget
 ```
 
 Si el panel no está montado, **comentá** `dtoverlay=waveshare35a`; el sistema
-queda headless y sin dispositivos fantasma (`fb1`, táctil).
+queda sin LCD ni dispositivos fantasma (`fb1`, táctil), con el escritorio activo.
 
 ### 2.2 `cmdline.txt`
 
@@ -162,8 +162,8 @@ El `.deb` instala:
 |---|---|
 | `/opt/dry_devil/` | binario + bundle Flutter |
 | `/lib/systemd/system/dry_devil.service` | kiosco, `WantedBy=graphical.target` |
-| `/lib/systemd/system/display-autostart.{service,timer}` | decisión de escritorio |
-| `/usr/local/sbin/display-autostart` | lógica de pantalla + toque |
+| `/lib/systemd/system/display-autostart.{service,timer}` | screensaver del panel: asegura `graphical.target` y apaga por inactividad |
+| `/usr/local/sbin/display-autostart` | lógica de pantalla + bucle de screensaver |
 | `/etc/default/display-autostart` | `CONFIRM_SECONDS`, `FORCE_DESKTOP`, `LCD_PRESENT_GPIO` |
 | `/lib/systemd/system/dry-devil-control.service` | daemon headless `:8765` + API por WiFi |
 | `/opt/dry_devil/dry_devil_control` | binario del daemon de control |
@@ -172,22 +172,22 @@ El `.deb` instala:
 | `/usr/local/sbin/dry-devil-btshell` | daemon `btshell.py` empaquetado |
 | `/lib/systemd/system/bluetooth.service.d/compat.conf` | `bluetoothd --compat` para SPP |
 | `/lib/systemd/system/dry-devil-firstboot.service` | autoprovisión del primer arranque |
-| `/usr/local/sbin/dry-devil-{bluetooth,terminal,control,pairing,btagent,display,poweroff,field,kiosk}` | scripts de campo idempotentes |
+| `/usr/local/sbin/dry-devil-{bluetooth,terminal,control,pairing,btagent,display,screen,poweroff,field,kiosk}` | scripts de campo idempotentes |
 | `/etc/default/dry-devil` | conffile: `DRY_DEVIL_AUTOPROVISION`, `DRY_DEVIL_PAIRING_SECONDS` |
 | `/etc/default/dry-devil-btshell` | conffile: `BTSHELL_USER`, `BTSHELL_CHANNEL` |
 | `/etc/logrotate.d/dry_devil` | rotación de logs |
 | `/usr/share/applications/dry_devil.desktop` | lanzador |
 
-**Instalar no activa el kiosco ni toca el arranque**, pero el `postinst` sí
-habilita tres unidades de campo: `dry-devil-control`, `dry-devil-btshell` y
-`dry-devil-firstboot`. Las dos unidades del kiosco llevan
-`ConditionPathExists=/etc/dry_devil/kiosk`; la activación gráfica sigue siendo
-explícita:
+**Instalar no activa el kiosco**, pero el `postinst` sí habilita tres unidades
+de campo: `dry-devil-control`, `dry-devil-btshell` y `dry-devil-firstboot`. Las
+dos unidades del kiosco llevan `ConditionPathExists=/etc/dry_devil/kiosk`; en
+la Pi, `setup_dry_devil.sh` y `dry-devil-kiosk on` fijan `graphical.target` y
+habilitan las unidades:
 
 ```bash
-sudo dry-devil-kiosk on        # crea el marcador y habilita las unidades
+sudo dry-devil-kiosk on        # crea el marcador, fija graphical.target y habilita
 sudo dry-devil-kiosk status    # comprobar
-sudo dry-devil-kiosk off       # revertir
+sudo dry-devil-kiosk off       # desactiva app/screensaver; el escritorio sigue
 ```
 
 En una **Raspberry Pi**, `dry-devil-firstboot` ejecuta
@@ -219,38 +219,39 @@ ping -c3 10.42.0.1
 ssh faci-pi-zero-usb 'hostname'
 ```
 
-## 6. Arranque headless y escritorio bajo demanda
+## 6. Arranque con escritorio y apagado por inactividad
 
 ### 6.1 Target por defecto
 
 ```bash
-sudo dry-devil-kiosk on                  # opt-in del kiosco en este equipo
-sudo systemctl set-default multi-user.target
+sudo dry-devil-kiosk on                  # opt-in del kiosco; fija graphical.target
+systemctl get-default                    # graphical.target
 ```
 
-La Pi arranca a consola. Nada gráfico se inicia hasta que alguien lo pide.
+La Pi arranca siempre con escritorio (`graphical.target`); nunca vuelve a TTY.
+`display-autostart.timer` no decide si hay escritorio: asegura el target y
+gestiona el apagado del panel por inactividad.
 
-> **Regla:** ningún script elimina el `display-autostart.timer` ni lo deshabilita
-> como efecto colateral. El único opt-out explícito es `dry-devil-kiosk off`
-> (`on` lo restaura). `multi-user.target` es el default; el timer decide si hay
-> pantalla y si se confirma con un toque. Si no se usa, vuelve a headless. No
-> usar `systemctl set-default graphical.target` como configuración de campo.
+> **Regla:** `graphical.target` es el default de campo. Ningún script elimina ni
+> deshabilita `display-autostart.timer` como efecto colateral. `dry-devil-kiosk
+> off` desactiva app y screensaver pero no cambia el target ni apaga el panel;
+> `dry-devil-display off` solo apaga la pantalla. Sin uso se apaga la pantalla
+> (blank), no el equipo; un toque la enciende.
 
 Sin `dry-devil-kiosk on` (o tras un `off`), el `.deb` queda instalado pero no
-arranca escritorio ni app: útil para instalar en un portátil sin que cambie
-nada del sistema.
+arranca la app ni el screensaver; en la Pi el escritorio sigue activo. En un
+portátil no cambia nada del sistema.
 
-> **Pendiente de provisión:** `setup_dry_devil.sh` ejecuta
-> `systemctl set-default multi-user.target` (correcto) y después
-> `dry-devil-kiosk on`. El chequeo `command -v dry-devil-kiosk` falla si
-> `/usr/local/sbin` no está en `PATH`; usar la ruta absoluta
+> **Pendiente de provisión:** `setup_dry_devil.sh` fija `graphical.target` y
+> después llama `dry-devil-kiosk on`. El chequeo `command -v dry-devil-kiosk`
+> falla si `/usr/local/sbin` no está en `PATH`; usar la ruta absoluta
 > `/usr/local/sbin/dry-devil-kiosk` y verificar marcador/timer. Ver
 > [`features/field-ready/errors-and-fixes.md`](features/field-ready/errors-and-fixes.md).
 
 ### 6.2 Primer arranque automático
 
 Instalar el `.deb` no activa el kiosco ni cambia el arranque, pero sí habilita
-`dry-devil-firstboot.service` (oneshot, `Before=dry-devil-control.service`). La
+`dry-devil-firstboot.service` (oneshot, `Before=dry-devil-control.service dry_devil.service`). El screensaver no se ordena contra el firstboot. La
 ruta rápida de §4.1 además llama `dry-devil-field prepare` de forma explícita.
 En una Raspberry Pi, si no existe `/etc/dry-devil/field-configured` y
 `DRY_DEVIL_AUTOPROVISION` no es `0`:
@@ -292,23 +293,27 @@ El opt-out se hace con `DRY_DEVIL_AUTOPROVISION=0` **antes** del primer arranque
 `display-autostart.timer`. Guía completa:
 [`features/field-ready/remote-bootstrap.md`](features/field-ready/remote-bootstrap.md).
 
-### 6.3 Decisión al arrancar
+### 6.3 Screensaver y arranque
 
-`display-autostart.timer` dispara 5 s después del boot:
+`display-autostart.timer` dispara 5 s después del boot y ejecuta
+`display-autostart.service`:
 
-1. ¿Hay pantalla? Por defecto, existe `/sys/class/graphics/fb*/name` con
-   `fb_ili9486` (lo crea `dtoverlay=waveshare35a`). Si `LCD_PRESENT_GPIO>=0`,
-   manda ese GPIO (ver §6.6).
-2. Con pantalla: `systemctl start graphical.target` → lightdm + kiosco.
-3. Espera `CONFIRM_SECONDS` (60 s) un evento en `/dev/input/event*` del táctil
-   ADS7846. **Con toque** conserva el escritorio; **sin toque** vuelve a
-   `multi-user.target`, limpia el panel y repinta la consola.
+1. Asegura `graphical.target` (idempotente).
+2. Detecta la LCD: `/sys/class/graphics/fb*/name` con `fb_ili9486` (lo crea
+   `dtoverlay=waveshare35a`) o el GPIO de presencia si `LCD_PRESENT_GPIO>=0`
+   (ver §6.6). Detecta el táctil `ADS7846 Touchscreen`.
+3. Con LCD y táctil, entra en el bucle de screensaver: tras `CONFIRM_SECONDS`
+   (60 s) sin toques ejecuta `dry-devil-screen off`; el siguiente toque ejecuta
+   `dry-devil-screen on` y el bucle se repite.
+4. Sin LCD o sin táctil, no gestiona el apagado y el escritorio sigue.
+
+Nunca hace `isolate multi-user.target` ni toca getty/tty1: el target no cambia.
 
 Ajustes en `/etc/default/display-autostart`:
 
 ```sh
 LCD_PRESENT_GPIO=-1   # -1 = declarativo (overlay); >=0 = GPIO a GND
-CONFIRM_SECONDS=60    # 0 = no pedir confirmación
+CONFIRM_SECONDS=60    # segundos sin toques antes de apagar el panel (0 = nunca)
 FORCE_DESKTOP=0       # 1 = arrancar aunque no se detecte pantalla
 ```
 
@@ -316,15 +321,16 @@ FORCE_DESKTOP=0       # 1 = arrancar aunque no se detecte pantalla
 
 `dry_devil.service` corre como root con `DISPLAY=:0` y
 `XAUTHORITY=/var/run/lightdm/root/:0`, espera el socket `/tmp/.X11-unix/X0` y
-solo arranca con `graphical.target` (headless = nunca).
+arranca con el escritorio (`graphical.target`); el target nunca vuelve a TTY.
 
 | Querés… | Comando |
 |---|---|
-| Escritorio ahora | `sudo systemctl start graphical.target` |
+| Apagar la pantalla ahora | `sudo dry-devil-screen off` |
+| Encender la pantalla | `sudo dry-devil-screen on` |
+| Desactivar app y screensaver (el escritorio sigue) | `sudo dry-devil-kiosk off` |
 | Escritorio sin kiosco | `sudo systemctl disable --now dry_devil` |
 | Kiosco a mano | `sudo systemctl start dry_devil` |
-| Diagnóstico: forzar escritorio siempre (no usar en campo) | `sudo systemctl set-default graphical.target` y volver a `multi-user.target` |
-| Ver la decisión del arranque | `journalctl -u display-autostart -b` |
+| Ver el screensaver | `journalctl -u display-autostart -b` |
 | Funciones por botón (Bluetooth, terminal, pareo, pantalla) | ver [`features/field-ready/kiosk-functions.md`](features/field-ready/kiosk-functions.md) |
 
 ### 6.5 lightdm tardaba ~90 s (ya corregido en §3)
@@ -352,12 +358,13 @@ Sigue haciendo falta `dtoverlay=waveshare35a` para que exista `fb1`.
 En la Pi:
 
 ```bash
-systemctl get-default                       # multi-user.target
+systemctl get-default                       # graphical.target
 systemctl is-enabled display-autostart.timer dry_devil   # enabled enabled
 ls /sys/class/graphics/                     # fb0 + fb1 (con panel)
 ls /sys/class/udc                           # 3f980000.usb
 ip -br addr show usb0                       # 10.42.0.1/24
-journalctl -u display-autostart -b          # decisión del arranque
+journalctl -u display-autostart -b          # arranque del screensaver
+dry-devil-screen status                     # estado del panel
 systemd-analyze blame | head -5             # sin 90 s de lightdm
 ```
 
@@ -370,8 +377,9 @@ ssh faci-pi-zero-usb 'uptime -p'
 ```
 
 Con panel montado y overlay activo, `journalctl -f -u display-autostart` debe
-mostrar `esperando un toque…`; al tocar, `toque detectado, escritorio
-confirmado` y luego `systemctl status dry_devil` → `active (running)`.
+mostrar el bucle del screensaver; tras 60 s sin toques, `dry-devil-screen off`
+y al tocar, `dry-devil-screen on`. `systemctl status dry_devil` debe quedar
+`active (running)` con el escritorio activo.
 
 ## 8. Estado de referencia
 
@@ -422,10 +430,12 @@ console=serial0,115200 console=tty1 root=PARTUUID=<el-de-tu-imagen> rootfstype=e
 
 - **HDMI no se detecta**: el stack es fbdev legacy (sin `/sys/class/drm`). Para
   detección real hay que pasar a `dtoverlay=vc4-kms-v3d` (más CMA en 512 MB).
-- **El panel SPI no se autodetecta** (§6.6). Sin overlay, la pantalla queda
-  iluminada en blanco porque no hay driver.
-- Tras volver a headless, el panel queda con retroiluminación encendida: el
-  overlay no declara `led-gpios`, no hay control de brillo por software.
+- **El panel SPI no se autodetecta** (§6.6). Sin overlay no hay LCD; el
+  escritorio sigue activo y el panel queda iluminado en blanco porque no hay
+  driver.
+- Al apagar la pantalla por inactividad, el panel puede quedar con la
+  retroiluminación encendida: el overlay no declara `led-gpios`, no hay control
+  de brillo por software. Un toque vuelve a encenderlo (framebuffer/DPMS).
 - `fbtft`/`fb_ili9486` son drivers *staging*: el kernel avisa en el log
   (`quality is unknown`) y puede cambiar entre versiones.
 
@@ -436,7 +446,6 @@ console=serial0,115200 console=tty1 root=PARTUUID=<el-de-tu-imagen> rootfstype=e
 sudo cp /boot/firmware/config.txt.bak /boot/firmware/config.txt
 sudo cp /boot/firmware/cmdline.txt.bak /boot/firmware/cmdline.txt
 sudo sed -i 's/^#\?DefaultDeviceTimeoutSec=.*/DefaultDeviceTimeoutSec=90s/' /etc/systemd/system.conf
-sudo systemctl set-default graphical.target
 sudo systemctl disable display-autostart.timer dry_devil
 sudo apt-get purge dry-devil
 sudo reboot

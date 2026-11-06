@@ -18,7 +18,7 @@ script y deshabilita las acciones mientras hay una operación en curso:
 | Terminal | Habilitar / Deshabilitar | `active`, `enabled`, canal 1 | `dry-devil-terminal` |
 | Control remoto | Habilitar / Deshabilitar | `127.0.0.1:8765`, proceso | `dry-devil-control` |
 | Pareo | Modo pareo (120 s) | cuenta regresiva, `Discoverable`, agente | `dry-devil-pairing` |
-| Pantalla | Usar pantalla / Volver a headless | target activo, timer habilitado, último resultado | `dry-devil-display` |
+| Pantalla | Encender / apagar el panel | target activo (`graphical`), timer habilitado, estado del panel | `dry-devil-display`, `dry-devil-screen` |
 | Sistema | Apagar / Reiniciar | confirmación | `dry-devil-poweroff` |
 
 El panel incluye además **“Preparar para campo”** (`dry-devil-field prepare`),
@@ -115,12 +115,26 @@ Gestiona el escritorio **sin tocar el timer**.
 
 | Acción | Efecto |
 |---|---|
-| `on` | `systemctl start graphical.target` (lightdm + kiosco si está habilitado). |
-| `off` | `systemctl isolate multi-user.target` (vuelve a headless). |
-| `status` | target activo, `display-autostart.timer` enabled/active, último resultado del script de pantalla. |
+| `on` | Asegura `graphical.target` (idempotente) y enciende el panel. |
+| `off` | Solo apaga la pantalla (`dry-devil-screen off`); **no** cambia el target. |
+| `status` | target activo, `display-autostart.timer` enabled/active, estado del panel. |
 
-`dry-devil-display` nunca deshabilita el timer ni cambia el default. El único
-opt-out es `dry-devil-kiosk off` (explícito); los scripts de campo no lo tocan.
+`dry-devil-display` nunca deshabilita el timer ni cambia el default. `off` no
+vuelve a TTY: X, lightdm y el kiosco siguen activos con el panel apagado.
+
+### `dry-devil-screen`
+
+Controla **solo el panel**, sin tocar systemd ni el target.
+
+| Acción | Efecto |
+|---|---|
+| `on` | Enciende el panel (`xset`/DPMS; fallback `/sys/class/graphics/fb*/blank`). |
+| `off` | Apaga el panel (blank/DPMS). |
+| `status` | Estado actual del panel (`--json` disponible). |
+
+El LCD SPI no expone control de retroiluminación por software: “apagar” deja el
+framebuffer en negro y la retroiluminación puede seguir encendida. Un toque lo
+vuelve a encender.
 
 ### `dry-devil-poweroff`
 
@@ -135,8 +149,9 @@ segura antes de desenchufar la batería.
 ### `dry-devil-kiosk` (existente)
 
 `on|off|status`: crea/borra `/etc/dry_devil/kiosk` y habilita/deshabilita
-`dry_devil.service` + `display-autostart.timer`. **No** elimina el timer; `off`
-solo lo deshabilita como opt-in del kiosco.
+`dry_devil.service` + `display-autostart.timer`. **No** elimina el timer. `off`
+desactiva app y screensaver, pero **no** cambia `graphical.target` ni apaga el
+panel: el escritorio sigue activo.
 
 ## Seguridad y privilegios
 
@@ -164,7 +179,7 @@ El `.deb` ya incluye todo lo necesario para una instalación limpia:
 - `lib/systemd/system/bluetooth.service.d/compat.conf` (`bluetoothd --compat`
   para `sdptool add SP` en BlueZ ≥ 5.66).
 - `usr/local/sbin/dry-devil-pairing` + `dry-devil-btagent` (agente D-Bus root).
-- `usr/local/sbin/dry-devil-{bluetooth,terminal,control,display,poweroff,field,kiosk}`.
+- `usr/local/sbin/dry-devil-{bluetooth,terminal,control,display,screen,poweroff,field,kiosk}`.
 - `lib/systemd/system/dry-devil-firstboot.service`.
 - Conffiles `/etc/default/dry-devil` y `/etc/default/dry-devil-btshell`.
 - `postinst` que habilita `dry-devil-control`, `dry-devil-btshell` y
@@ -183,7 +198,8 @@ Pi de campo. Detalle del bootstrap en
 - [ ] Panel de funciones visible en el kiosco; cada botón refleja el estado real.
 - [ ] “Preparar para campo” deja Bluetooth + terminal + control listos.
 - [ ] “Modo pareo” permite parear un celular nuevo y se apaga solo.
-- [ ] “Pantalla” arranca/vuelve a headless sin eliminar el timer.
+- [ ] “Pantalla” enciende/apaga el panel sin cambiar el target ni eliminar el
+      timer.
 - [ ] “Apagar” permite desenchufar la batería sin corromper la SD.
 - [ ] Todos los scripts son idempotentes y tienen tests con fakes de
       `systemctl`/`bluetoothctl`.

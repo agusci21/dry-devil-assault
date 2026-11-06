@@ -1,6 +1,11 @@
 #!/bin/sh
 # Activa o desactiva el modo kiosco de Dry Devil en ESTE equipo.
 #
+# Activa/desactiva la APP (dry_devil.service) y el screensaver
+# (display-autostart.timer). El panel gráfico y graphical.target NO se
+# deshabilitan nunca: el escritorio arranca siempre. `off` no cambia el
+# target ni apaga la pantalla.
+#
 # Instalar el .deb no toca el arranque del sistema: las unidades solo se
 # ejecutan si existe /etc/dry_devil/kiosk (ConditionPathExists). Este comando
 # crea o borra ese marcador y habilita/deshabilita las unidades.
@@ -15,6 +20,12 @@ set -eu
 
 MARKER="${DRY_DEVIL_KIOSK_MARKER:-/etc/dry_devil/kiosk}"
 UNITS="dry_devil.service display-autostart.timer"
+
+# Control de pantalla: instalado primero; si no, junto al propio script.
+SCREEN=/usr/local/sbin/dry-devil-screen
+if [ ! -x "$SCREEN" ]; then
+  SCREEN="$(dirname "$0")/dry-devil-screen"
+fi
 
 usage() {
   echo "uso: $0 {on|off|status} [--json]" >&2
@@ -40,25 +51,35 @@ case "$ACTION" in
     : >"$MARKER"
     systemctl daemon-reload
     systemctl enable $UNITS
+    # El escritorio arranca siempre (graphical.target es el default); activar
+    # el kiosco solo añade la app y el screensaver. Ambas operaciones son
+    # idempotentes.
+    systemctl set-default graphical.target 2>/dev/null || true
+    # --no-block: `kiosk on` también corre dentro de firstboot (WantedBy=
+    # multi-user.target). Un `start graphical.target` bloqueante esperaría a
+    # multi-user, que a su vez espera a firstboot: ciclo/deadlock.
+    systemctl --no-block start graphical.target 2>/dev/null || true
     # Arrancar el timer ahora para que la pantalla aparezca en este mismo
     # arranque (por ejemplo durante el firstboot), sin exigir un segundo
-    # reboot. El timer sigue siendo el único que decide graphical/headless.
+    # reboot. El timer solo apaga la pantalla por inactividad.
     systemctl start display-autostart.timer 2>/dev/null || true
     if [ "$JSON" -eq 1 ]; then
-      printf '{"ok":true,"action":"on","marker":"%s"}\n' "$MARKER"
+      printf '{"ok":true,"action":"on","marker":"%s","target":"graphical"}\n' "$MARKER"
     else
-      echo "kiosco activado: la app arrancará con el escritorio."
-      echo "el timer comprueba la pantalla ahora y en cada boot."
-      echo "sugerencia: sudo systemctl set-default multi-user.target"
+      echo "kiosco activado: el escritorio arranca siempre; la app arranca con él."
+      echo "el timer solo apaga la pantalla por inactividad."
     fi
     ;;
   off)
+    # Desactiva la app y el screensaver; la pantalla y graphical.target
+    # quedan intactos.
     systemctl disable --now $UNITS 2>/dev/null || true
+    systemctl stop display-autostart.service 2>/dev/null || true
     rm -f "$MARKER"
     if [ "$JSON" -eq 1 ]; then
-      printf '{"ok":true,"action":"off"}\n'
+      printf '{"ok":true,"action":"off","target":"graphical"}\n'
     else
-      echo "kiosco desactivado: no se arrancará escritorio ni app automáticamente."
+      echo "kiosco desactivado: no se arranca la app automáticamente; el escritorio y la pantalla siguen activos."
     fi
     ;;
   status)
@@ -70,6 +91,8 @@ case "$ACTION" in
     timer_enabled="unknown"
     timer_active="unknown"
     app_active="unknown"
+    default_target="unknown"
+    screen_state="unknown"
 
     if command -v systemctl >/dev/null 2>&1; then
       if systemctl is-enabled dry_devil.service >/dev/null 2>&1; then
@@ -92,6 +115,8 @@ case "$ACTION" in
       else
         timer_active=inactive
       fi
+      default_target="$(systemctl get-default 2>/dev/null || true)"
+      [ -n "$default_target" ] || default_target=unknown
       if [ -e "$MARKER" ] && [ "$app_enabled" = true ] && [ "$timer_enabled" = enabled ]; then
         enabled=true
       fi
@@ -100,7 +125,13 @@ case "$ACTION" in
       fi
     fi
 
-    detail="marker=$marker app=$app_active timer_enabled=$timer_enabled timer_active=$timer_active"
+    if [ -x "$SCREEN" ]; then
+      screen_raw="$("$SCREEN" status --json 2>/dev/null || true)"
+      screen_state="$(printf '%s' "$screen_raw" | sed -n 's/.*"screen":"\([^"]*\)".*/\1/p')"
+      [ -n "$screen_state" ] || screen_state=unknown
+    fi
+
+    detail="marker=$marker app=$app_active timer_enabled=$timer_enabled timer_active=$timer_active default_target=$default_target screen=$screen_state"
 
     if [ "$JSON" -eq 1 ]; then
       printf '{"installed":%s,"enabled":%s,"active":%s,"detail":"%s"}\n' \

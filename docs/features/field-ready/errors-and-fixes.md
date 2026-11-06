@@ -299,11 +299,11 @@ ssh -t faci@faci-pi-zero \
 **Síntoma**: `systemctl get-default` → `multi-user.target`; lightdm inactivo;
 `display-autostart.timer` deshabilitado; no existía `/etc/dry_devil/kiosk`.
 
-**Causa**:
+**Causa** (contrato anterior, ya reemplazado):
 
-- `scripts/raspberry-pi/setup_dry_devil.sh:218` ejecuta
-  `systemctl set-default multi-user.target` **a propósito** (headless).
-- El mismo script intenta `dry-devil-kiosk on`, pero el chequeo
+- `scripts/raspberry-pi/setup_dry_devil.sh` ejecutaba
+  `systemctl set-default multi-user.target` como default de campo (headless).
+- El mismo script intentaba `dry-devil-kiosk on`, pero el chequeo
   `command -v dry-devil-kiosk` falla porque el binario está en
   `/usr/local/sbin` y ese directorio no está en el `PATH` de `faci`. Resultado:
   sin marcador, sin timer habilitado.
@@ -315,19 +315,20 @@ ssh -t faci@faci-pi-zero 'sudo /usr/local/sbin/dry-devil-kiosk on'
 ssh -t faci@faci-pi-zero 'sudo systemctl start display-autostart.service'
 ```
 
-`dry-devil-kiosk on` crea `/etc/dry_devil/kiosk` y habilita `dry_devil.service` +
-`display-autostart.timer`; `display-autostart.service` arranca el escritorio
-ahora, sin reiniciar.
+`dry-devil-kiosk on` crea `/etc/dry_devil/kiosk`, fija `graphical.target` y
+habilita `dry_devil.service` + `display-autostart.timer`;
+`display-autostart.service` asegura el escritorio ahora, sin reiniciar.
 
-**Regla que queda**: ningún script elimina el `display-autostart.timer` ni lo
-deshabilita como efecto colateral. El único opt-out explícito es
-`dry-devil-kiosk off` (y `on` lo restaura); `dry-devil-display` nunca lo toca.
-`multi-user.target` sigue siendo el default; el timer decide si hay pantalla y
-si se confirma con un toque.
+**Regla que queda**: `graphical.target` es el default; la Pi arranca siempre con
+escritorio y nunca vuelve a TTY. Ningún script elimina ni deshabilita el
+`display-autostart.timer` como efecto colateral; solo gestiona el apagado del
+panel por inactividad. `dry-devil-kiosk off` desactiva app y screensaver pero no
+cambia el target ni apaga el panel; `dry-devil-display off` solo apaga la
+pantalla.
 
 **Pendiente**: corregir el script de provisión para usar la ruta absoluta
-(`/usr/local/sbin/dry-devil-kiosk`) y verificar marcador/timer; no cambiar el
-default a `graphical.target`.
+(`/usr/local/sbin/dry-devil-kiosk`), verificar marcador/timer y fijar
+`graphical.target` (no `multi-user.target`).
 
 ---
 
@@ -470,6 +471,36 @@ curl http://10.42.0.1:8766/v1/health
 
 ---
 
+## 18. El arranque ya no vuelve a TTY
+
+**Síntoma**: tras adoptar el escritorio permanente, la Pi seguía quedándose en
+consola o volvía a TTY después de un tiempo sin toques; `systemctl get-default`
+mostraba `multi-user.target` o `display-autostart.service` hacía
+`isolate multi-user.target`.
+
+**Causa**: el contrato anterior usaba `multi-user.target` como default y el
+screensaver volvía a headless. Ese comportamiento ya no existe:
+`graphical.target` es el default y el apagado por inactividad solo baja el panel
+(`dry-devil-screen off`), sin detener X, lightdm ni el kiosco.
+
+**Solución**:
+
+- `setup_dry_devil.sh` y `dry-devil-kiosk on` fijan `graphical.target`.
+- `display-autostart.service` asegura `graphical.target` (idempotente), detecta
+  LCD/táctil y ejecuta el bucle de screensaver; nunca hace
+  `isolate multi-user.target` ni toca getty/tty1.
+- `dry-devil-display off` y `dry-devil-screen off` solo apagan el panel.
+
+**Diagnóstico**:
+
+```bash
+systemctl get-default                    # graphical.target
+journalctl -u display-autostart -b --no-pager
+dry-devil-screen status
+```
+
+---
+
 ## Comandos de diagnóstico usados
 
 ```bash
@@ -499,5 +530,6 @@ adb shell dumpsys package dev.drydevil.dry_devil_bt | grep versionName
 - En Android, un `EventChannel` tiene un solo `EventSink`; compartir el stream.
 - El catálogo usa `int`/`bool`; normalizar en el cliente.
 - El timer de pantalla es sagrado: no se elimina ni se deshabilita como efecto
-  colateral; si no se usa, vuelve a headless. Solo `dry-devil-kiosk off` es el
-  opt-out explícito.
+  colateral; solo gestiona el apagado del panel por inactividad. El default es
+  `graphical.target` y el escritorio no vuelve a TTY. Solo `dry-devil-kiosk off`
+  es el opt-out explícito (app + screensaver, no el target).
