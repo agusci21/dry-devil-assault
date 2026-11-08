@@ -18,19 +18,13 @@ void main() {
       executable: 'hashcat',
       arguments: ['/tmp/mi captura.hc22000', '/tmp/words.txt'],
     );
-    expect(
-      spaced.preview,
-      "hashcat '/tmp/mi captura.hc22000' /tmp/words.txt",
-    );
+    expect(spaced.preview, "hashcat '/tmp/mi captura.hc22000' /tmp/words.txt");
 
     const quoted = HashcatCommand(
       executable: 'hashcat',
       arguments: ["it's", 'dice "hola"', ''],
     );
-    expect(
-      quoted.preview,
-      r"""hashcat 'it'\''s' 'dice "hola"' ''""",
-    );
+    expect(quoted.preview, r"""hashcat 'it'\''s' 'dice "hola"' ''""");
   });
 
   test('toMap/fromMap hace round-trip', () {
@@ -78,6 +72,9 @@ void main() {
     const b = HashcatCommand(executable: 'hashcat', arguments: ['-m']);
     expect(a, b);
     expect(a.hashCode, b.hashCode);
-    expect(a, isNot(const HashcatCommand(executable: 'hashcat', arguments: [])));
+    expect(
+      a,
+      isNot(const HashcatCommand(executable: 'hashcat', arguments: [])),
+    );
   });
 }

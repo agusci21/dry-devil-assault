@@ -32,10 +32,7 @@ void main() {
       expect(HashcatEffortProfile.fromId(profile.id), profile);
     }
 
-    expect(
-      HashcatEffortProfile.fromId('  LIGHT '),
-      HashcatEffortProfile.light,
-    );
+    expect(HashcatEffortProfile.fromId('  LIGHT '), HashcatEffortProfile.light);
     expect(
       HashcatEffortProfile.fromId('Maximum'),
       HashcatEffortProfile.maximum,
@@ -54,9 +51,7 @@ void main() {
 
   test('ids y labels son únicos y no vacíos', () {
     final ids = HashcatEffortProfile.values.map((profile) => profile.id);
-    final labels = HashcatEffortProfile.values.map(
-      (profile) => profile.label,
-    );
+    final labels = HashcatEffortProfile.values.map((profile) => profile.label);
 
     expect(ids.toSet(), hasLength(HashcatEffortProfile.values.length));
     expect(labels.toSet(), hasLength(HashcatEffortProfile.values.length));

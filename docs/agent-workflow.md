@@ -33,6 +33,42 @@ suite entera después de cada edición. Este pipeline ataca esas dos causas.
 
 Definiciones: [`.opencode/agents/`](../.opencode/agents/).
 
+## Flujo de debug (bugs, regresiones, “no funciona”)
+
+No se usa el pipeline de feature hasta tener una causa. Cargá
+[`debug`](../.opencode/skills/debug/SKILL.md) y seguí este orden:
+
+```mermaid
+flowchart TD
+    B[Usuario: bug] --> D0[Fase 0: preguntas y datos reales]
+    D0 --> D1[Fase 1: detección fehaciente]
+    D1 -->|sin causa| D0
+    D1 -->|causa confirmada| I[Informar + plan]
+    I -->|cambio grande| A[Esperar aprobación]
+    I --> T[Escribir test que falla]
+    T --> S[Subagente implementer: cambio mínimo]
+    S --> V[Test de reproducción + vecinos]
+    V -->|PASS| R[Reporte final]
+    V -->|FAIL| F[test-fixer / volver al implementer]
+```
+
+Reglas del flujo:
+
+1. **Detección antes que código.** Backend real, comando real, versión, logs,
+   adaptador y primera discontinuidad de la línea de tiempo. Empezá con el
+   comando único `./scripts/audit_handshake.sh` (genera
+   `audit-handshake-<UTC>.md` en la raíz, sin tocar la interfaz ni capturar).
+2. **Informar antes de editar.** `DETECCIÓN` + `PLAN`; si toca varias capas,
+   contratos o UI + remoto, esperar aprobación.
+3. **Test primero.** El test debe fallar por la causa detectada antes del
+   cambio.
+4. **Subagentes**: `explore` (evidencia), `planner` (pasos), `implementer` (uno
+   por vez), `test-fixer` (solo el fallo) y `verifier` (cierre).
+5. **Progreso visible**: un bloque `## PROGRESO` por fase; nada de “ya está”
+   sin evidencia.
+6. **Sin ruido**: no formatear todo el repo, no construir `.deb` ni correr la
+   suite completa durante la detección.
+
 ## Flujo
 
 ```mermaid

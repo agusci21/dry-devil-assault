@@ -29,9 +29,7 @@ final class BtShellRepository implements IBtShellRepository {
   final IProcessRunner _processRunner;
 
   @override
-  Future<Result<BtShellStatus>> readStatus(
-    ReadBtShellStatusQuery query,
-  ) async {
+  Future<Result<BtShellStatus>> readStatus(ReadBtShellStatusQuery query) async {
     try {
       final result = await _processRunner.run(executable, _readArguments);
       if (!result.isSuccess) {
@@ -79,9 +77,7 @@ final class BtShellRepository implements IBtShellRepository {
       }
       return const Success<void>(null);
     } catch (error) {
-      return Failure<void>(
-        CouldNotExecute(toggleErrorCode, details: '$error'),
-      );
+      return Failure<void>(CouldNotExecute(toggleErrorCode, details: '$error'));
     }
   }
 

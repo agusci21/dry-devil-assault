@@ -84,6 +84,7 @@ final class HandshakeUiState {
   HandshakeConversion? conversion;
   String? conversionError;
   String? hashPath;
+  String? capturePath;
   int? exitCode;
   DateTime? startedAt;
   DateTime? finishedAt;
@@ -98,6 +99,13 @@ final class HandshakeUiState {
     for (final target in config.targets) target.bssid,
   };
 
+  /// Raw dump that still exists on disk, if any.
+  String? get rawCapturePath {
+    final result = conversion;
+    if (result != null && result.hasHashes) return result.capturePath;
+    return capturePath;
+  }
+
   // Live handles. They are cleared as soon as their work ends so a state kept
   // alive by the remote UI service does not retain streams or timers.
 
@@ -107,6 +115,7 @@ final class HandshakeUiState {
   StreamSubscription<String>? _scanStderrSubscription;
   StreamSubscription<String>? _stdoutSubscription;
   StreamSubscription<String>? _stderrSubscription;
+  StreamSubscription<HandshakeConversion>? _liveHashSubscription;
   Timer? _scanTimer;
   Timer? _apsPatchTimer;
   Timer? _elapsedTimer;
@@ -117,6 +126,7 @@ final class HandshakeUiState {
 
   final Set<String> _seenAccessPoints = <String>{};
   final Set<String> _seenClients = <String>{};
+  final Set<String> _targetHandshakes = <String>{};
 
   String _captureId = '';
   bool _scanStopped = false;
@@ -367,7 +377,9 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
         state.config = state.config.copyWith(passive: value);
       case 'handshake.stopFirst':
         if (value is! bool) return _invalid(state);
-        state.config = state.config.copyWith(stopAfterFirstHandshake: value);
+        state.config = state.config.copyWith(
+          stopAfterFirstHandshake: value && state.config.targets.isNotEmpty,
+        );
       case 'handshake.duration':
         final minutes = _intValue(value);
         if (minutes == null) return _invalid(state);
@@ -401,7 +413,11 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
       ..accessPoints = const []
       ..scanError = null
       ..managementMessage = null
-      ..config = state.config.copyWith(interfaceName: value, targets: const []);
+      ..config = state.config.copyWith(
+        interfaceName: value,
+        targets: const [],
+        stopAfterFirstHandshake: false,
+      );
     return UiReduceResult(state: state, screen: build(state));
   }
 
@@ -430,7 +446,10 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
       ..accessPoints = const []
       ..scanError = null
       ..managementMessage = null
-      ..config = state.config.copyWith(targets: const []);
+      ..config = state.config.copyWith(
+        targets: const [],
+        stopAfterFirstHandshake: false,
+      );
     return UiReduceResult(state: state, screen: build(state));
   }
 
@@ -454,13 +473,21 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
     } else {
       targets.add(accessPoint);
     }
-    state.config = state.config.copyWith(targets: targets);
+    state.config = state.config.copyWith(
+      targets: targets,
+      stopAfterFirstHandshake: targets.isEmpty
+          ? false
+          : state.config.stopAfterFirstHandshake,
+    );
     return UiReduceResult(state: state, screen: build(state));
   }
 
   UiReduceResult _clearTargets(HandshakeUiState state) {
     if (state.phase != HandshakeUiPhase.configuring) return _invalid(state);
-    state.config = state.config.copyWith(targets: const []);
+    state.config = state.config.copyWith(
+      targets: const [],
+      stopAfterFirstHandshake: false,
+    );
     return UiReduceResult(state: state, screen: build(state));
   }
 
@@ -772,6 +799,7 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
       ..conversion = null
       ..conversionError = null
       ..hashPath = null
+      ..capturePath = null
       ..exitCode = null
       ..startedAt = null
       ..finishedAt = null
@@ -824,7 +852,9 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
           ..finishedAt = null
           ..elapsed = Duration.zero
           ..hashPath = session.hashPath
+          ..capturePath = session.pcapngPath
           ..interfaceMode = WirelessInterfaceMode.monitor;
+        state._targetHandshakes.clear();
         state._captureOutputDone = Completer<void>();
         state._captureStdoutDone = false;
         state._captureStderrDone = false;
@@ -847,6 +877,12 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
           },
           onDone: () => _markCaptureOutputDone(state, token, stdout: false),
         );
+        final liveHashes = session.liveHashes;
+        if (liveHashes != null) {
+          state._liveHashSubscription = liveHashes.listen(
+            (conversion) => _onLiveHashes(state, context, token, conversion),
+          );
+        }
         _startElapsedTimer(state, context, token);
         unawaited(_awaitCaptureExit(state, context, token, session));
         return UiReduceResult(state: state, screen: build(state));
@@ -955,9 +991,15 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
   ) {
     if (!_captureCallbackAllowed(state, token)) return;
     final newAccessPoint =
-        event.bssid != null && state._seenAccessPoints.add(event.bssid!);
+        event.bssid != null && !state._seenAccessPoints.contains(event.bssid);
     final newClient =
-        event.client != null && state._seenClients.add(event.client!);
+        event.client != null && !state._seenClients.contains(event.client);
+    final isInventory =
+        event.kind == HandshakeEventKind.accessPoint ||
+        event.kind == HandshakeEventKind.client;
+    if (isInventory && !newAccessPoint && !newClient) return;
+    if (event.bssid != null) state._seenAccessPoints.add(event.bssid!);
+    if (event.client != null) state._seenClients.add(event.client!);
 
     state.events.add(event);
     if (state.events.length > maxEvents) {
@@ -982,11 +1024,99 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
     final usable =
         event.kind == HandshakeEventKind.complete ||
         event.kind == HandshakeEventKind.pmkid;
-    if (state.config.stopAfterFirstHandshake && usable) {
-      state.autoStopped = true;
-      _stopCapture(state, cancelled: false);
-      context.emitScreen(build(state));
+    if (usable) {
+      _registerTargetHandshake(state, event.bssid);
+      _maybeAutoStop(state, context);
     }
+  }
+
+  void _onLiveHashes(
+    HandshakeUiState state,
+    UiScreenContext context,
+    int token,
+    HandshakeConversion conversion,
+  ) {
+    if (token != state._captureToken ||
+        !state._captureActive ||
+        !conversion.hasHashes) {
+      return;
+    }
+    final bssid = conversion.networks.isEmpty
+        ? null
+        : conversion.networks.first.bssid;
+    if (conversion.eapolCount > state.stats.eapol) {
+      _addEvent(
+        state,
+        context,
+        token,
+        HandshakeEvent(
+          text: 'Handshake EAPOL detectado en vivo (${conversion.eapolCount})',
+          kind: HandshakeEventKind.complete,
+          timestamp: DateTime.now(),
+          bssid: bssid,
+        ),
+      );
+    }
+    if (conversion.pmkidCount > state.stats.pmkid) {
+      _addEvent(
+        state,
+        context,
+        token,
+        HandshakeEvent(
+          text: 'PMKID detectado en vivo (${conversion.pmkidCount})',
+          kind: HandshakeEventKind.pmkid,
+          timestamp: DateTime.now(),
+          bssid: bssid,
+        ),
+      );
+    }
+    for (final network in conversion.networks) {
+      _registerTargetHandshake(state, network.bssid);
+    }
+    _maybeAutoStop(state, context);
+    state.stats = state.stats.copyWith(
+      eapol: conversion.eapolCount,
+      pmkid: conversion.pmkidCount,
+    );
+    context.emitPatches([
+      UiSetPatch(
+        id: 'handshake.stats',
+        path: 'value',
+        value: _statsText(state.stats),
+      ),
+    ]);
+  }
+
+  void _registerTargetHandshake(HandshakeUiState state, String? bssid) {
+    if (bssid == null || state.config.targets.isEmpty) return;
+    final normalized = _parser.normalizeBssid(bssid);
+    final isSelected = state.config.targets.any(
+      (target) => _parser.normalizeBssid(target.bssid) == normalized,
+    );
+    if (isSelected) state._targetHandshakes.add(normalized);
+  }
+
+  bool _allTargetsCaptured(HandshakeUiState state) {
+    final targets = state.config.targets;
+    if (targets.isEmpty) return false;
+    return targets.every(
+      (target) => state._targetHandshakes.contains(
+        _parser.normalizeBssid(target.bssid),
+      ),
+    );
+  }
+
+  void _maybeAutoStop(HandshakeUiState state, UiScreenContext context) {
+    if (state.autoStopped ||
+        state.phase != HandshakeUiPhase.capturing ||
+        !state.config.stopAfterFirstHandshake ||
+        state.config.targets.isEmpty ||
+        !_allTargetsCaptured(state)) {
+      return;
+    }
+    state.autoStopped = true;
+    _stopCapture(state, cancelled: false);
+    context.emitScreen(build(state));
   }
 
   void _appendConsoleLine(
@@ -1076,6 +1206,16 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
 
     final finishedAt = DateTime.now();
     final elapsed = _elapsedUntil(state, finishedAt) ?? Duration.zero;
+    if (!state.autoStopped &&
+        state.config.stopAfterFirstHandshake &&
+        state.config.targets.length == 1 &&
+        !state._cancelled &&
+        exitCode == 0) {
+      state.autoStopped = true;
+      state._targetHandshakes.add(
+        _parser.normalizeBssid(state.config.targets.first.bssid),
+      );
+    }
     var outcome = state._cancelled
         ? HandshakeOutcome.cancelled
         : state.autoStopped
@@ -1107,6 +1247,8 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
           monitorInterface: session.monitorInterface,
           targetBssid: singleTarget?.bssid,
           canConvert: state.toolInfo?.convertToolVersion != null,
+          keepRawCapture:
+              state._cancelled || outcome == HandshakeOutcome.failed,
         ),
       );
       switch (output) {
@@ -1146,7 +1288,14 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
       hashPath: conversion != null && conversion.hasHashes
           ? session.hashPath
           : null,
-      capturePath: conversion?.capturePath,
+      capturePath:
+          conversion?.capturePath ??
+          (outcome == HandshakeOutcome.cancelled ||
+                  outcome == HandshakeOutcome.failed ||
+                  conversion == null ||
+                  !conversion.hasHashes
+              ? session.pcapngPath
+              : null),
       hashCount: conversion?.hashCount ?? 0,
       eapolCount: conversion?.eapolCount ?? 0,
       pmkidCount: conversion?.pmkidCount ?? 0,
@@ -1198,8 +1347,10 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
   void _cancelCaptureSubscriptions(HandshakeUiState state) {
     unawaited(state._stdoutSubscription?.cancel());
     unawaited(state._stderrSubscription?.cancel());
+    unawaited(state._liveHashSubscription?.cancel());
     state._stdoutSubscription = null;
     state._stderrSubscription = null;
+    state._liveHashSubscription = null;
   }
 
   // ---------------------------------------------------------------------
@@ -1213,7 +1364,10 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
       ..step = HandshakeUiStep.interface
       ..accessPoints = const []
       ..scanError = null
-      ..config = state.config.copyWith(targets: const []);
+      ..config = state.config.copyWith(
+        targets: const [],
+        stopAfterFirstHandshake: false,
+      );
     return UiReduceResult(state: state, screen: build(state));
   }
 
@@ -1245,6 +1399,7 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
       ..conversion = null
       ..conversionError = null
       ..hashPath = null
+      ..capturePath = null
       ..exitCode = null
       ..startedAt = null
       ..finishedAt = null
@@ -1505,11 +1660,23 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
             'Captura pasiva',
             state.config.passive,
           ),
-          _boolField(
-            'handshake.stopFirst',
-            'Parar al primer handshake',
-            state.config.stopAfterFirstHandshake,
-          ),
+          if (state.config.targets.isEmpty)
+            const UiNode(
+              id: 'handshake.stopFirst.disabled',
+              type: 'text',
+              props: {
+                'text':
+                    'Con «Todas las redes» no hay auto-stop: la captura sigue '
+                    'hasta que la detengas o venza la duración. Seleccioná una '
+                    'o más redes para habilitarlo.',
+              },
+            )
+          else
+            _boolField(
+              'handshake.stopFirst',
+              'Parar al primer handshake',
+              state.config.stopAfterFirstHandshake,
+            ),
           _intField(
             'handshake.duration',
             'Duración (minutos, 0 = sin límite)',
@@ -1736,18 +1903,26 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
               ),
           ],
         ),
-        if (state.hashPath != null)
+        if (state.hashPath != null || state.rawCapturePath != null)
           UiNode(
             id: 'handshake.summary.section',
             type: 'section',
             props: {'title': 'Archivos'},
             children: [
-              _info(
-                'handshake.hashPath',
-                'Hashes',
-                state.hashPath!,
-                mono: true,
-              ),
+              if (state.hashPath != null)
+                _info(
+                  'handshake.hashPath',
+                  'Hashes',
+                  state.hashPath!,
+                  mono: true,
+                ),
+              if (state.rawCapturePath != null)
+                _info(
+                  'handshake.rawCapturePath',
+                  'Captura cruda',
+                  state.rawCapturePath!,
+                  mono: true,
+                ),
             ],
           ),
         UiNode(
@@ -1979,7 +2154,8 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
   String _optionsLabel(HandshakeConfig config) {
     final parts = <String>[
       config.passive ? 'Pasiva' : 'Activa',
-      if (config.stopAfterFirstHandshake) 'Parar al primer handshake',
+      if (config.targets.isNotEmpty && config.stopAfterFirstHandshake)
+        'Parar al primer handshake',
       config.durationMinutes == 0
           ? 'Sin límite'
           : '${config.durationMinutes} min',
@@ -2029,8 +2205,8 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
           'No se pudo escanear con iw. ¿Está el adaptador disponible?',
       'airmon_capture_start_failed':
           'No se pudo poner el adaptador en modo monitor con airmon-ng. '
-              'Reintentá; si persiste, reiniciá la Pi para liberar el monitor '
-              'colgado del driver.',
+          'Reintentá; si persiste, reiniciá la Pi para liberar el monitor '
+          'colgado del driver.',
       'airmon_conversion_failed':
           'La captura airmon terminó, pero no se pudo convertir a .22000.',
       'handshake_history_save_failed':

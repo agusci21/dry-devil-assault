@@ -9,6 +9,7 @@ final class FinishHandshakeCaptureInput {
     this.monitorInterface,
     this.targetBssid,
     this.canConvert = true,
+    this.keepRawCapture = false,
   });
 
   final HandshakeBackend backend;
@@ -20,4 +21,7 @@ final class FinishHandshakeCaptureInput {
 
   /// `false` when `hcxpcapngtool` is missing; the raw `.cap` must be kept.
   final bool canConvert;
+
+  /// Keeps the raw dump even when conversion produced hashes.
+  final bool keepRawCapture;
 }

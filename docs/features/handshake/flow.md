@@ -37,8 +37,8 @@ La detección se hace al arrancar el módulo:
 | Backend | Descubrimiento | Captura | Conversión |
 |---|---|---|---|
 | HCX 6.x (< 6.3, dialecto legado) | `hcxdumptool -i <iface> --do_rcascan -s 4` | `hcxdumptool -i <iface> -o <tmp>.pcapng --enable_status=65` | `hcxpcapngtool -o <id>.hc22000 <tmp>.pcapng` |
-| HCX 6.3.x | `hcxdumptool -i <iface> --rcascan=active --rds=3 -F` | `hcxdumptool -i <iface> -w <tmp>.pcapng --rds=4 --errormax=10` | `hcxpcapngtool -o <id>.hc22000 <tmp>.pcapng` |
-| HCX 7.x (prioritaria) | `hcxdumptool -i <iface> --rcascan=active --rds=3 --rdt -F` | `hcxdumptool -i <iface> -w <tmp>.pcapng --rds=4 --rdt` | `hcxpcapngtool -o <id>.hc22000 <tmp>.pcapng` |
+| HCX 6.3.x | `hcxdumptool -i <iface> --rcascan=active --rds=3 -F` | `hcxdumptool -i <iface> -w <capture>.pcapng --rds=4 --errormax=100 [-t 10] [--exitoneapol=7 en 6.3.2+]` | `hcxpcapngtool -o <id>.hc22000 <capture>.pcapng` |
+| HCX 7.x (prioritaria) | `hcxdumptool -i <iface> --rcascan=active --rds=3 --rdt -F` | `hcxdumptool -i <iface> -w <capture>.pcapng --rds=4 --rdt --errormax=100 [-t 10] [--exitoneapol=7]` | `hcxpcapngtool -o <id>.hc22000 <capture>.pcapng` |
 | airmon | `nmcli -t -f BSSID,SSID,CHAN,SIGNAL,SECURITY device wifi list ifname <iface> --rescan yes` en bucle (modo gestionado) | `airmon-ng check kill` + `airmon-ng start <iface>` + `airodump-ng` | `hcxpcapngtool -o <id>.hc22000 <tmp>-01.cap` si está; si no, se conserva el `.cap` |
 
 Detalles de captura:
@@ -64,6 +64,18 @@ Detalles de captura:
   hasta que el proceso termina. Todos los procesos externos arrancan con
   `workingDirectory: /`; si el cwd heredado de la app fue borrado, scripts como
   `airmon-ng` fallan con `getcwd() failed: No such file or directory`.
+- La captura global (sin objetivo) usa `-F` para recorrer las frecuencias que
+  soporta el adaptador, con `-t 10` y `--errormax=100`. Antes usaba
+  `--errormax=10`: en un adaptador que no cambia de canal con fluidez
+  (brcmfmac de la Pi) los errores de conmutación agotaban el contador y
+  `hcxdumptool` terminaba antes de ver un handshake. La captura de una red fija
+  el canal con `-f` y por eso no sufría ese problema.
+- **Detener al primer handshake** añade `--exitoneapol=7` sólo con **un**
+  objetivo (PMKID, M1M2M3 y M1M2) en HCX 7.x y, tras detectar la opción en
+  `hcxdumptool -h`, en 6.3.2+.
+  Así el proceso termina por sí mismo aunque el parser no llegue a leer la
+  línea en vivo. M1+M2 ya contiene los dos nonces y el MIC, por lo que es un
+  handshake utilizable y no hay que esperar M3.
 - Al detener una captura se envía **SIGINT** para que `hcxdumptool`/`airodump-ng`
   cierren el volcado; si el proceso sigue vivo 5 s después, se escala a
   SIGKILL. Cerrar el panel espera (con timeout) a que termine la conversión
@@ -98,29 +110,39 @@ Detalles de captura:
      clientes. Se puede desactivar para usar el modo activo: HCX lo hace con
      sus propias opciones y airmon lanza `aireplay-ng --deauth 5` junto a
      `airodump-ng`.
-   - **Detener al primer handshake** (desactivado por defecto): si se activa,
-     al parsear un handshake completo o un PMKID el cubit detiene el proceso y
-     convierte; el resultado se marca como «Handshake detectado», no como
-     cancelado.
+   - **Detener al primer handshake** (desactivado por defecto): sólo aplica a
+     redes seleccionadas. Con **Todas las redes** no hay objetivo al que
+     atribuir el hash y la captura nunca se detiene sola; con varias redes
+     seleccionadas se detiene recién cuando **todas** tienen EAPOL/PMKID. El
+     stop puede venir del parser o de la sonda de hashes del `.cap` (airmon).
+     El resultado se marca como «Handshake detectado», no como cancelado. La
+     sonda corre cada 3 s con `hcxpcapngtool` sobre el `.cap` en crecimiento, es
+     best-effort y no reemplaza la conversión final.
    - **Duración máxima**: 0 = sin límite; 1–120 min. El cubit la aplica con su
      propio temporizador, independiente del backend.
 5. **Confirmar**: muestra el backend elegido, el comando exacto y el resumen.
    **Iniciar captura** arranca el proceso.
 6. **Consola en vivo**: **no hay una segunda appbar**. La única cabecera es la
    del shell, que muestra `Capturando · <red> · <tiempo>`; el tiempo se
-   actualiza cada segundo. El contenido empieza directamente por los cuatro
-   diales (APs, clientes, EAPOL, PMKID) y la lista de eventos legibles. **Detener
-   captura** está en el speed-dial, junto a Reconectar WiFi, Historial y Apagar.
+   actualiza cada segundo. **Terminar captura** es un botón rojo directo en esa
+   cabecera (sólo mientras captura). Las métricas (APs, clientes, EAPOL, PMKID)
+   viven en un segundo speed-dial de la cabecera que abre un panel; el cuerpo
+   queda para la ruta del volcado y la lista de eventos legibles. También sigue
+   disponible el speed-dial junto a Reconectar WiFi, Historial y Apagar.
 7. Al terminar (proceso, stop o límite):
-   - **HCX**: `hcxpcapngtool -o <id>.hc22000 <id>.pcapng` convierte el volcado
-     y el `.pcapng` temporal se borra.
+   - **HCX**: `hcxpcapngtool -o <id>.hc22000 <id>.pcapng` convierte el volcado.
+     El `.pcapng` se elimina solo si la conversión produjo hashes y la captura
+     terminó normalmente. Si se cancela, falla el proceso o no hay hashes, el
+     volcado se conserva en `handshakes/captures/` y se muestra su ruta en el
+     resultado; es la copia recuperable tras un corte de energía.
    - **airmon**: se detiene la interfaz monitor (`airmon-ng stop`, con
      `iw dev <mon> del` como respaldo), se restaura NetworkManager,
-     `wpa_supplicant` y `avahi-daemon`. Si `hcxpcapngtool` está instalado, el
-     `.cap` (`<prefix>-01.cap`) se convierte a `.22000` y el temporal se borra.
-     Si no está, **el `.cap` se conserva** y el resultado muestra la ruta con el
-     aviso de que falta el conversor. Los auxiliares de `airodump-ng` (`*.csv`,
-     `*.kismet.netxml`) quedan ignorados en `tmp/`.
+     `wpa_supplicant` y `avahi-daemon`. Si `hcxpcapngtool` está instalado y la
+     captura terminó normalmente con hashes, el `.cap` (`<prefix>-01.cap`) se
+     convierte a `.22000` y se borra; si se cancela/falla o no hay conversor, el
+     `.cap` se conserva y el resultado muestra su ruta. Los auxiliares de
+     `airodump-ng` (`*.csv`, `*.kismet.netxml`) quedan ignorados en
+     `captures/`.
    - Los hashes se filtran por el BSSID objetivo (si lo hay) y se reescribe el
      `.22000` para que no contenga redes ajenas.
    - Si no hubo hashes, se borra el `.22000`; si los hubo, se conserva.
@@ -156,7 +178,7 @@ flowchart TD
   Repo -->|rama airmon: nmcli loop + airmon-ng + airodump-ng| Runner
   Repo -->|hcxpcapngtool| Runner
   Repo -->|parseIwScan / parseNmcliScanLine| Parser
-  Repo -->|pcapng/.cap temporal + .hc22000| Files[HcxCaptureFiles]
+  Repo -->|pcapng/.cap en captures/ + .hc22000| Files[HcxCaptureFiles]
   History -->|save/load| HistoryRepo[HandshakeHistoryRepository]
   HistoryRepo -->|HiveBox handshake_captures| Hive[(Hive)]
   Panel -->|Historial| HistoryPanel[HistoryPanel<br/>selector]
@@ -224,17 +246,47 @@ stateDiagram-v2
 ## Rendimiento y límites
 
 - Máximo 200 eventos en memoria y 100 APs en la lista; el resto se descarta.
-- El volcado temporal vive en un directorio temporal de la app: `tmp/<id>.pcapng`
-  para HCX y `tmp/<id>-01.cap` para airmon. Se borra al convertir; si no hay
-  `hcxpcapngtool`, el `.cap` de airmon se conserva como resultado.
+- El volcado vive en `handshakes/captures/`: `<id>.pcapng` para HCX y
+  `<id>-01.cap` para airmon. Se crea al arrancar la captura y el proceso lo
+  escribe paquete a paquete. Se borra solo tras una conversión con hashes de una
+  captura completada; en cancelación, fallo o ausencia de hashes se conserva y
+  se muestra su ruta.
   `airodump-ng` deja además auxiliares (`*.csv`, `*.kismet.netxml`) que la app
   ignora y no forman parte del modelo.
 - Se conserva el `.22000` (texto pequeño) cuando hay conversión, o el `.cap` de
   airmon cuando falta el conversor, más el documento Hive.
 - La conversión lee el `.22000` completo; es un archivo de texto acotado por la
   duración de la captura.
+- En airmon, una sonda best-effort ejecuta `hcxpcapngtool` sobre el `.cap` en
+  crecimiento cada 3 s, escribe un `.hc22000.live` temporal y lo borra al
+  detener. Sirve para notificar EAPOL/PMKID en vivo y, si hay objetivos
+  seleccionados, disparar el auto-stop; la conversión final sigue siendo la
+  fuente de verdad.
 - No hay purga automática del historial todavía; el operador puede borrar la
   caja o los `.22000` manualmente.
+
+## Diagnóstico de captura global
+
+Si una red fija captura pero «Todas las redes» no:
+
+- Ejecutar `./scripts/audit_handshake.sh` (o `RASPI_SUDO=1` para leer `/root`) y
+  revisar el Markdown generado en la raíz; reemplaza la lista de comandos
+  manuales.
+- Revisar `/var/log/dry_devil/dry_devil.log` o `journalctl -u dry_devil`; la
+  línea `handshake.capture_started` incluye el comando exacto y los errores de
+  `hcxdumptool` aparecen como eventos.
+- En airmon, «Todas las redes» + activo **no lanza `aireplay-ng`** porque no hay
+  un BSSID objetivo: el modo activo global es pasivo en la práctica. Para
+  forzar un handshake hay que seleccionar redes concretas.
+- Si aparecen `failed to set frequency` o `interface is not on expected
+  channel`, el adaptador no está cambiando de canal en monitor mode. Probar
+  **Solo 2.4 GHz** o el backend **airmon**, que usa `airodump-ng` para el
+  channel hopping.
+- En modo pasivo no se fuerza ninguna reconexión: la captura global solo verá
+  handshakes naturales. Para forzarlos, usar modo activo o seleccionar una red.
+- El adaptador interno `brcmfmac` de la Pi Zero 2 W tiene soporte limitado de
+  monitor mode; para captura global sostenida se recomienda un adaptador USB
+  con monitor mode e inyección.
 
 ## Dependencias binarias
 

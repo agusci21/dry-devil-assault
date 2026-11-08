@@ -28,10 +28,7 @@ void main() {
           .map((finding) => '${finding.hash}:${finding.password}'),
       ['a:b', 'c:d'],
     );
-    expect(
-      HashcatPotfileParser.parse('a:b\r').single.password,
-      'b',
-    );
+    expect(HashcatPotfileParser.parse('a:b\r').single.password, 'b');
   });
 
   test('deduplica por hash y gana la última aparición', () {

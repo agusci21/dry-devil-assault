@@ -21,10 +21,13 @@ void main() {
   });
 
   test('los ids del catálogo son los documentados', () {
-    expect(
-      HashcatRuleCatalog.all.map((rule) => rule.id).toList(),
-      ['basic', 'years', 'ssidSuffix', 'leet', 'combo'],
-    );
+    expect(HashcatRuleCatalog.all.map((rule) => rule.id).toList(), [
+      'basic',
+      'years',
+      'ssidSuffix',
+      'leet',
+      'combo',
+    ]);
   });
 
   test('cada archivo de regla existe en assets/hashcat/rules', () {

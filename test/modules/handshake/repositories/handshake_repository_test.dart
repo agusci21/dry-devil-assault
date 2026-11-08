@@ -395,12 +395,11 @@ Wiphy phy0
         expect(airmon.first.arguments, ['check', 'kill']);
         expect(airmon.last.arguments, ['start', 'wlan1']);
 
-        final started = runner.invocations.last;
-        expect(started.started, isTrue);
+        final started = runner.invocations.lastWhere((item) => item.started);
         expect(started.executable, 'stdbuf');
         expect(started.arguments, [
-          '-oL',
-          '-eL',
+          '-o0',
+          '-e0',
           'airodump-ng',
           '--bssid',
           'aa:bb:cc:dd:ee:ff',
@@ -417,6 +416,42 @@ Wiphy phy0
         expect(session.stdoutLines, handle.stdoutLines);
       },
     );
+
+    test('emits live hashes while the cap grows', () async {
+      final handle = FakeProcessHandle();
+      final runner = QueuedProcessRunner()
+        ..runResults.addAll([
+          ...List<CommandResult>.filled(4, ok()),
+          ok(),
+          ok('monitor mode vif enabled for [phy0]wlan1 on [phy0]wlan1mon'),
+          ok('Interface wlan1mon\n\ttype monitor\n'),
+          ok(),
+        ])
+        ..startHandles.add(handle);
+      final files = FakeHcxCaptureFiles();
+      files.files['/tmp/capture-01.cap'] = [];
+      files.files['${files.paths.hashPath}.live'] = [_hashLine];
+      final session =
+          (await repositoryWith(
+                runner,
+                files: files,
+                liveHashProbeInterval: const Duration(milliseconds: 10),
+              ).startCapture(
+                StartHandshakeCaptureQuery(
+                  backend: HandshakeBackend.airmon,
+                  config: targetedConfig(),
+                  captureId: 'abc',
+                ),
+              ))
+              .valueOrNull!;
+
+      expect(session.liveHashes, isNotNull);
+      final conversion = await session.liveHashes!.first.timeout(
+        const Duration(seconds: 2),
+      );
+      expect(conversion.pmkidCount, 1);
+      session.stop();
+    });
 
     test('reuses an existing monitor when airmon-ng gets EOPNOTSUPP', () async {
       final handle = FakeProcessHandle();
@@ -457,7 +492,7 @@ Wiphy phy0
           ['dev'],
         ]),
       );
-      final started = runner.invocations.last;
+      final started = runner.invocations.lastWhere((item) => item.started);
       expect(started.arguments, contains('wlan1mon'));
     });
 
@@ -814,7 +849,28 @@ Wiphy phy0
       expect(files.files[files.paths.hashPath], hasLength(1));
     });
 
-    test('deletes an empty hash file when nothing was captured', () async {
+    test('keeps the raw pcapng when requested', () async {
+      final files = FakeHcxCaptureFiles();
+      files.files[files.paths.hashPath] = [_hashLine];
+      final result =
+          await repositoryWith(
+            QueuedProcessRunner()..runResults.add(ok('ok')),
+            files: files,
+          ).finishCapture(
+            FinishHandshakeCaptureQuery(
+              backend: HandshakeBackend.hcx7,
+              interfaceName: 'wlan1',
+              pcapngPath: files.paths.pcapngPath,
+              hashPath: files.paths.hashPath,
+              keepRawCapture: true,
+            ),
+          );
+      expect(result.valueOrNull?.hashCount, 1);
+      expect(result.valueOrNull?.capturePath, files.paths.pcapngPath);
+      expect(files.deleted, isNot(contains(files.paths.pcapngPath)));
+    });
+
+    test('keeps the pcapng when nothing was captured', () async {
       final files = FakeHcxCaptureFiles();
       final result =
           await repositoryWith(
@@ -829,10 +885,9 @@ Wiphy phy0
             ),
           );
       expect(result.valueOrNull?.hasHashes, isFalse);
-      expect(
-        files.deleted,
-        containsAll([files.paths.pcapngPath, files.paths.hashPath]),
-      );
+      expect(result.valueOrNull?.capturePath, files.paths.pcapngPath);
+      expect(files.deleted, contains(files.paths.hashPath));
+      expect(files.deleted, isNot(contains(files.paths.pcapngPath)));
     });
 
     test('cleanup failures do not hide the conversion result', () async {
@@ -855,7 +910,7 @@ Wiphy phy0
     });
 
     test(
-      'maps conversion failure and exceptions, always removing pcapng',
+      'maps conversion failure and exceptions, keeping the pcapng',
       () async {
         final files = FakeHcxCaptureFiles();
         final failedResult =
@@ -872,7 +927,7 @@ Wiphy phy0
             );
         expect(failedResult.errorOrNull?.code, 'hcx_conversion_failed');
         expect((failedResult.errorOrNull as CouldNotExecute?)?.details, 'bad');
-        expect(files.deleted, contains(files.paths.pcapngPath));
+        expect(files.deleted, isNot(contains(files.paths.pcapngPath)));
 
         final stdoutFiles = FakeHcxCaptureFiles();
         final stdoutFailure =
@@ -908,7 +963,10 @@ Wiphy phy0
               ),
             );
         expect(throwingResult.errorOrNull?.code, 'hcx_conversion_failed');
-        expect(throwingFiles.deleted, contains(throwingFiles.paths.pcapngPath));
+        expect(
+          throwingFiles.deleted,
+          isNot(contains(throwingFiles.paths.pcapngPath)),
+        );
       },
     );
   });
@@ -1050,7 +1108,7 @@ Wiphy phy0
           );
 
       expect(result.errorOrNull?.code, 'airmon_conversion_failed');
-      expect(files.deleted, contains('/tmp/capture-01.cap'));
+      expect(files.deleted, isNot(contains('/tmp/capture-01.cap')));
     });
   });
 
@@ -1159,12 +1217,14 @@ HandshakeRepository repositoryWith(
   FakeHcxCaptureFiles? files,
   RecordingLogger? logger,
   IHandshakeParser parser = const HandshakeParser(),
+  Duration liveHashProbeInterval = const Duration(hours: 1),
 }) {
   return HandshakeRepository(
     processRunner: runner,
     captureFiles: files ?? FakeHcxCaptureFiles(),
     parser: parser,
     logger: logger,
+    liveHashProbeInterval: liveHashProbeInterval,
   );
 }
 

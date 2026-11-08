@@ -24,7 +24,10 @@ final class HandshakeConfig extends Equatable {
   /// Passive listens without associating, disassociating or answering clients.
   final bool passive;
 
-  /// Stops the capture as soon as a complete handshake is parsed.
+  /// Stops when every selected target has a usable handshake.
+  ///
+  /// A global capture ([targets] empty) never auto-stops: there is no target
+  /// to attribute the hash to. With several targets it waits for all of them.
   final bool stopAfterFirstHandshake;
 
   /// `0` means no time limit. The cubit enforces it without relying on the

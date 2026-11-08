@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/core/logging/i_app_logger.dart';
 import 'package:dry_devil/core/logging/noop_app_logger.dart';
@@ -28,6 +30,7 @@ final class HandshakeRepository implements IHandshakeRepository {
     CaptureCommandBuilderResolver builderResolver =
         const CaptureCommandBuilderResolver(),
     IAppLogger? logger,
+    this.liveHashProbeInterval = const Duration(seconds: 3),
   }) : _processRunner = processRunner,
        _captureFiles = captureFiles,
        _parser = parser,
@@ -40,9 +43,18 @@ final class HandshakeRepository implements IHandshakeRepository {
   final CaptureCommandBuilderResolver _builderResolver;
   final IAppLogger _logger;
 
+  /// How often the airmon live probe re-runs `hcxpcapngtool` on the growing
+  /// `.cap` so the UI can notify a handshake before the capture ends.
+  final Duration liveHashProbeInterval;
+
   /// Dialect detected by the last [detectEnvironment] call. Command builders
   /// need it because 6.3.x still reports major version 6 but uses the new CLI.
   HcxVersion? _detectedVersion;
+
+  /// `--exitoneapol` appeared in 6.3.2. Detect it once from `hcxdumptool -h`
+  /// so 6.3.0/6.3.1 builds keep working instead of failing with an unknown
+  /// option when "stop at first handshake" is enabled.
+  bool? _exitOnEapolSupported;
 
   /// Fills [_detectedVersion] for headless callers that start a scan/capture
   /// without running the full environment check first.
@@ -54,8 +66,45 @@ final class HandshakeRepository implements IHandshakeRepository {
     }
   }
 
+  /// Adds `--exitoneapol=7` when the installed hcxdumptool supports it.
+  ///
+  /// The 7.x builder already adds the flag. 6.3.2+ also supports it, but
+  /// 6.3.0/6.3.1 do not, so the repository checks the help output once.
+  Future<HcxCommand> _withExitOnEapol(
+    HcxCommand command,
+    HandshakeConfig config,
+  ) async {
+    if (!config.stopAfterFirstHandshake ||
+        config.targets.length != 1 ||
+        command.arguments.any(
+          (argument) => argument.startsWith('--exitoneapol'),
+        )) {
+      return command;
+    }
+    if (!await _supportsExitOnEapol()) return command;
+    return HcxCommand(
+      executable: command.executable,
+      arguments: [...command.arguments, '--exitoneapol=7'],
+      summary: command.summary,
+    );
+  }
+
+  Future<bool> _supportsExitOnEapol() async {
+    final cached = _exitOnEapolSupported;
+    if (cached != null) return cached;
+    final help = await _tryRun('hcxdumptool', const ['-h']);
+    final text = '${help?.stdout ?? ''}\n${help?.stderr ?? ''}';
+    final supported = text.contains('--exitoneapol');
+    _exitOnEapolSupported = supported;
+    return supported;
+  }
+
   /// Wraps the native tool so a pipe gets line-buffered output. Without it,
   /// hcxdumptool block-buffers and the live console appears frozen.
+  ///
+  /// `airodump-ng` refreshes its table with `\r` instead of newlines, so
+  /// line buffering still holds rows back; its capture runs fully unbuffered
+  /// (`-o0 -e0`). The rest of the tools keep the line-buffered wrapper.
   static const String _lineBufferExecutable = 'stdbuf';
 
   @override
@@ -231,7 +280,10 @@ final class HandshakeRepository implements IHandshakeRepository {
         CouldNotExecute('hcx_output_prepare_failed', details: '$error'),
       );
     }
-    final command = builder.buildCapture(query.config, paths.pcapngPath);
+    final command = await _withExitOnEapol(
+      builder.buildCapture(query.config, paths.pcapngPath),
+      query.config,
+    );
     await _releaseInterface(query.config.interfaceName);
     try {
       final handle = await _start(command);
@@ -243,6 +295,7 @@ final class HandshakeRepository implements IHandshakeRepository {
           'target': query.config.target?.bssid,
           'passive': query.config.passive,
           'backend': query.backend.name,
+          'command': command.display,
         },
       );
       return Success(
@@ -280,6 +333,11 @@ final class HandshakeRepository implements IHandshakeRepository {
     FinishHandshakeCaptureQuery query, {
     required String failureCode,
   }) async {
+    // Keep the raw dump when the user stopped the capture, the process
+    // failed, conversion failed or no hash could be built. It is the only
+    // recovery path after a power cut and the file is written by
+    // hcxdumptool/airodump-ng while the capture runs.
+    var keepRaw = query.keepRawCapture;
     try {
       final result = await _processRunner.run('hcxpcapngtool', [
         '-o',
@@ -287,6 +345,7 @@ final class HandshakeRepository implements IHandshakeRepository {
         query.pcapngPath,
       ]);
       if (!result.isSuccess) {
+        keepRaw = true;
         await _deleteQuietly(query.hashPath);
         return _failure(
           'handshake.conversion_failed',
@@ -306,9 +365,13 @@ final class HandshakeRepository implements IHandshakeRepository {
       if (query.targetBssid != null) {
         await _captureFiles.writeLines(query.hashPath, filtered);
       }
-      final conversion = _parser.parseConversion(filtered);
+      var conversion = _parser.parseConversion(filtered);
       if (!conversion.hasHashes) {
+        keepRaw = true;
         await _deleteQuietly(query.hashPath);
+      }
+      if (keepRaw) {
+        conversion = conversion.copyWith(capturePath: query.pcapngPath);
       }
       _logger.info(
         'handshake.conversion_finished',
@@ -317,18 +380,22 @@ final class HandshakeRepository implements IHandshakeRepository {
             : 'La captura no contenía hashes.',
         data: <String, Object?>{
           'hashCount': conversion.hashCount,
+          'rawCaptureKept': keepRaw,
           'backend': query.backend.name,
         },
       );
       return Success(conversion);
     } catch (error) {
+      keepRaw = true;
       await _deleteQuietly(query.hashPath);
       return _failure(
         'handshake.conversion_failed',
         CouldNotExecute(failureCode, details: '$error'),
       );
     } finally {
-      await _deleteQuietly(query.pcapngPath);
+      if (!keepRaw) {
+        await _deleteQuietly(query.pcapngPath);
+      }
     }
   }
 
@@ -491,7 +558,7 @@ final class HandshakeRepository implements IHandshakeRepository {
         query.config.copyWith(interfaceName: monitorName),
         prefix,
       );
-      final handle = await _start(command);
+      final handle = await _start(command, unbuffered: true);
       final deauthHandles = <IProcessHandle>[];
       for (final target in query.config.targets) {
         final deauthCommand = const AirMonCommandBuilder().buildDeauth(
@@ -526,6 +593,93 @@ final class HandshakeRepository implements IHandshakeRepository {
           rethrow;
         }
       }
+      // Live probe: airodump-ng appends to the `.cap`, so a second
+      // hcxpcapngtool pass on the growing file lets the UI notify a handshake
+      // long before the capture ends. It is best-effort; the final conversion
+      // remains the source of truth.
+      StreamController<HandshakeConversion>? liveController;
+      String? liveHashPath;
+      Timer? liveTimer;
+      var liveStopped = false;
+      var liveProbing = false;
+      var lastEapol = -1;
+      var lastPmkid = -1;
+      Future<void> stopLive() async {
+        if (liveStopped) return;
+        liveStopped = true;
+        liveTimer?.cancel();
+        liveTimer = null;
+        final path = liveHashPath;
+        if (path != null) await _deleteQuietly(path);
+        final controller = liveController;
+        if (controller != null && !controller.isClosed) {
+          await controller.close();
+        }
+      }
+
+      if (await _isInstalled('hcxpcapngtool')) {
+        final controller = StreamController<HandshakeConversion>();
+        liveController = controller;
+        final probePath = '${paths.hashPath}.live';
+        liveHashPath = probePath;
+        _logger.info(
+          'handshake.live_probe_started',
+          'Sonda de hashes en vivo iniciada.',
+          data: <String, Object?>{
+            'capture': capPath,
+            'intervalMs': liveHashProbeInterval.inMilliseconds,
+          },
+        );
+        final targetBssid = query.config.targets.length == 1
+            ? query.config.targets.first.bssid
+            : null;
+        Future<void> probe() async {
+          if (liveStopped || liveProbing) return;
+          liveProbing = true;
+          try {
+            if (!await _captureFiles.exists(capPath)) return;
+            final result = await _processRunner.run('hcxpcapngtool', [
+              '-o',
+              probePath,
+              capPath,
+            ]);
+            if (!result.isSuccess) return;
+            final lines = await _captureFiles.readLines(probePath);
+            final filtered = _parser.filterHashLines(
+              lines,
+              targetBssid: targetBssid,
+            );
+            final conversion = _parser.parseConversion(filtered);
+            if (!conversion.hasHashes) return;
+            if (conversion.eapolCount == lastEapol &&
+                conversion.pmkidCount == lastPmkid) {
+              return;
+            }
+            lastEapol = conversion.eapolCount;
+            lastPmkid = conversion.pmkidCount;
+            _logger.info(
+              'handshake.live_hash',
+              'Hash detectado en vivo sobre el .cap en crecimiento.',
+              data: <String, Object?>{
+                'capture': capPath,
+                'eapol': conversion.eapolCount,
+                'pmkid': conversion.pmkidCount,
+              },
+            );
+            if (!controller.isClosed) controller.add(conversion);
+          } catch (_) {
+            // Best-effort: a partial `.cap` can fail mid-write.
+          } finally {
+            liveProbing = false;
+          }
+        }
+
+        liveTimer = Timer.periodic(
+          liveHashProbeInterval,
+          (_) => unawaited(probe()),
+        );
+        unawaited(handle.exitCode.then((_) => stopLive()));
+      }
       _logger.info(
         'handshake.capture_started',
         'Captura de handshake iniciada.',
@@ -546,7 +700,9 @@ final class HandshakeRepository implements IHandshakeRepository {
           stdoutLines: handle.stdoutLines,
           stderrLines: handle.stderrLines,
           exitCode: handle.exitCode,
+          liveHashes: liveController?.stream,
           stop: () {
+            unawaited(stopLive());
             _logger.info(
               'handshake.capture_stop_requested',
               'Detención de captura solicitada.',
@@ -876,10 +1032,9 @@ final class HandshakeRepository implements IHandshakeRepository {
         : path;
   }
 
-  Future<IProcessHandle> _start(HcxCommand command) {
+  Future<IProcessHandle> _start(HcxCommand command, {bool unbuffered = false}) {
     return _processRunner.start(_lineBufferExecutable, [
-      '-oL',
-      '-eL',
+      if (unbuffered) ...['-o0', '-e0'] else ...['-oL', '-eL'],
       command.executable,
       ...command.arguments,
     ]);

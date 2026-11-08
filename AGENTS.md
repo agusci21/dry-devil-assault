@@ -308,6 +308,21 @@ Antes de implementar, lee el skill correspondiente (`.opencode/skills/`). Si
 hay una decisión ambigua (contrato de datos, alcance, permisos), **consulta al
 usuario** en lugar de decidir en silencio.
 
+## Diagnóstico y auditoría de capturas
+
+- **Comando único:** `./scripts/audit_handshake.sh`.
+- Genera `audit-handshake-<UTC>.md` en la raíz del proyecto. No cambia la
+  interfaz, no activa monitor mode y no captura.
+- Recolecta versión instalada, logs de la app/journal, interfaces/driver,
+  procesos, archivos `.cap`/`.pcapng`/`.hc22000`, tipos de hash, conversión del
+  último capture, hashcat/potfile y `dmesg`.
+- Por defecto intenta `faci@faci-pi-zero.local` por SSH; si no responde, audita
+  el equipo local. Variables: `RASPI_HOST`, `AUDIT_MODE=local|remote`,
+  `AUDIT_OUTPUT`, `RASPI_SUDO=1` (pide sudo una vez para leer `/root` y
+  `/var/log`).
+- Ante un bug de captura, ejecutarlo **antes** de proponer cambios y adjuntar
+  el resumen al análisis. No se reemplaza por una lista de scripts manuales.
+
 ## Tests (bajo demanda)
 
 - **Por defecto no se agregan tests.** Primero se implementa y se verifica que
@@ -346,6 +361,8 @@ Antes de implementar o revisar, carga el skill aplicable por ruta:
 - `dependency-injection` — `get_it`/`IoCManager`.
 - `testing` — unit/widget/e2e y 100 %.
 - `feature-workflow` — proceso completo de añadir una feature.
+- `debug` — investigación de bugs con evidencia, test que falla, corrección y
+  verificación. Obligatorio antes de tocar código ante un bug.
 
 ## Reglas de proceso
 

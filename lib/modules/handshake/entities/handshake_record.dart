@@ -54,7 +54,8 @@ final class HandshakeRecord extends Equatable {
   final int? exitCode;
   final String? hashPath;
 
-  /// Raw `.cap` kept when no `.22000` converter is available.
+  /// Raw dump kept when no `.22000` converter is available, when the capture
+  /// was cancelled/failed, or when no hash could be built.
   final String? capturePath;
   final int hashCount;
   final int eapolCount;

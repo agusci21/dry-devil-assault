@@ -81,12 +81,33 @@ void main() {
       expect(command.summary, contains('Activo'));
     });
 
+    test('adds --exitoneapol when stopping at the first handshake', () {
+      const config = HandshakeConfig(
+        interfaceName: 'wlan1',
+        targets: [WifiAccessPointFixture.target],
+        stopAfterFirstHandshake: true,
+      );
+      final command = v7.buildCapture(config, '/tmp/a.pcapng');
+      expect(command.arguments, contains('--exitoneapol=7'));
+    });
+
+    test('does not add --exitoneapol to a global capture', () {
+      const config = HandshakeConfig(
+        interfaceName: 'wlan1',
+        stopAfterFirstHandshake: true,
+      );
+      final command = v7.buildCapture(config, '/tmp/a.pcapng');
+      expect(command.arguments, isNot(contains('--exitoneapol=7')));
+    });
+
     test('uses band-specific channel plans when there is no target', () {
       final auto = v7.buildCapture(
         const HandshakeConfig(interfaceName: 'wlan1'),
         '/tmp/a.pcapng',
       );
       expect(auto.arguments, contains('-F'));
+      expect(auto.arguments, containsAllInOrder(['-t', '10']));
+      expect(auto.arguments, contains('--errormax=100'));
       expect(auto.summary, contains('Sin objetivo'));
 
       final only24 = v7.buildCapture(

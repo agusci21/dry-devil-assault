@@ -36,8 +36,10 @@ void main() {
     for (final status in HashcatJobStatus.values) {
       expect(HashcatJobStatus.fromName(status.name), status);
     }
-    expect(HashcatJobStatus.fromName(' PAUSED_THERMAL '), 
-        HashcatJobStatus.pausedThermal);
+    expect(
+      HashcatJobStatus.fromName(' PAUSED_THERMAL '),
+      HashcatJobStatus.pausedThermal,
+    );
     expect(HashcatJobStatus.fromName('interrupted'), HashcatJobStatus.queued);
     expect(HashcatJobStatus.fromName(null), HashcatJobStatus.queued);
   });

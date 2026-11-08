@@ -53,6 +53,7 @@ final class HandshakeState extends Equatable {
     required this.conversion,
     required this.conversionError,
     required this.hashPath,
+    required this.capturePath,
     required this.finishing,
     required this.view,
     required this.historySaved,
@@ -90,6 +91,7 @@ final class HandshakeState extends Equatable {
       conversion = null,
       conversionError = null,
       hashPath = null,
+      capturePath = null,
       finishing = false,
       view = HandshakeResultView.events,
       historySaved = false,
@@ -131,6 +133,10 @@ final class HandshakeState extends Equatable {
   final HandshakeConversion? conversion;
   final String? conversionError;
   final String? hashPath;
+
+  /// Raw pcapng/cap path. It is known from capture start and is kept in the
+  /// result even when the session is cancelled or conversion fails.
+  final String? capturePath;
   final bool finishing;
 
   final HandshakeResultView view;
@@ -138,6 +144,17 @@ final class HandshakeState extends Equatable {
   final String? historyError;
 
   bool get hasPrevious => step.index > 0;
+
+  /// Raw dump path to show in the result.
+  ///
+  /// When the conversion produced hashes, the raw file only survives if the
+  /// repository marked it with `conversion.capturePath`; otherwise it was
+  /// deleted to save space and `capturePath` (known since start) is stale.
+  String? get rawCapturePath {
+    final result = conversion;
+    if (result != null && result.hasHashes) return result.capturePath;
+    return capturePath;
+  }
 
   bool get _backendReady =>
       backend != null &&
@@ -203,6 +220,7 @@ final class HandshakeState extends Equatable {
     Object? conversion = _unset,
     Object? conversionError = _unset,
     Object? hashPath = _unset,
+    Object? capturePath = _unset,
     bool? finishing,
     HandshakeResultView? view,
     bool? historySaved,
@@ -263,6 +281,9 @@ final class HandshakeState extends Equatable {
       hashPath: identical(hashPath, _unset)
           ? this.hashPath
           : hashPath as String?,
+      capturePath: identical(capturePath, _unset)
+          ? this.capturePath
+          : capturePath as String?,
       finishing: finishing ?? this.finishing,
       view: view ?? this.view,
       historySaved: historySaved ?? this.historySaved,
@@ -304,6 +325,7 @@ final class HandshakeState extends Equatable {
     conversion,
     conversionError,
     hashPath,
+    capturePath,
     finishing,
     view,
     historySaved,

@@ -18,10 +18,7 @@ import '../nmap/nmap_test_helpers.dart';
 Widget history(HistoryFeature feature, {ValueChanged<bool>? onDetail}) => wrap(
   SizedBox(
     height: 600,
-    child: HistoryPanel(
-      initialFeature: feature,
-      onDetailChanged: onDetail,
-    ),
+    child: HistoryPanel(initialFeature: feature, onDetailChanged: onDetail),
   ),
 );
 
@@ -64,8 +61,9 @@ void main() {
 
   tearDown(IoCManager.reset);
 
-  testWidgets('selector switches between both implemented histories',
-      (tester) async {
+  testWidgets('selector switches between both implemented histories', (
+    tester,
+  ) async {
     await tester.pumpWidget(history(HistoryFeature.networkScans));
     await tester.pumpAndSettle();
     expect(find.text('Escaneos'), findsOneWidget);
@@ -96,6 +94,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('1 captura'), findsOneWidget);
     expect(detail, isFalse);
-    expect(IoCManager.get<HandshakeHistoryCubit>(), isA<HandshakeHistoryCubit>());
+    expect(
+      IoCManager.get<HandshakeHistoryCubit>(),
+      isA<HandshakeHistoryCubit>(),
+    );
   });
 }

@@ -8,6 +8,8 @@ import 'package:dry_devil/core/constants/app_constants.dart';
 import 'package:dry_devil/core/formatters/format.dart';
 import 'package:dry_devil/core/widgets/dd_button.dart';
 import 'package:dry_devil/core/widgets/dd_icon_button.dart';
+import 'package:dry_devil/core/widgets/dd_info_row.dart';
+import 'package:dry_devil/core/widgets/dd_panel.dart';
 import 'package:dry_devil/core/widgets/dd_scaffold.dart';
 import 'package:dry_devil/core/widgets/dd_speed_dial.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
@@ -18,6 +20,7 @@ import 'package:dry_devil/modules/bettercap/components/bettercap_panel/cubit/bet
 import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_cubit.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_state.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/handshake_panel.dart';
+import 'package:dry_devil/modules/handshake/components/handshake_panel/widgets/handshake_metrics.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_record.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_step.dart';
 import 'package:dry_devil/modules/handshake/entities/wireless_interface.dart';
@@ -70,6 +73,9 @@ class _AppShellState extends State<AppShell> {
   late final AppShellCubit _cubit =
       widget.cubit ?? IoCManager.get<AppShellCubit>();
   final ValueNotifier<bool> _speedDialOpen = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> _handshakeStatsDialOpen = ValueNotifier<bool>(
+    false,
+  );
   NmapCubit? _nmapCubit;
   HandshakeCubit? _handshakeCubit;
   HashcatCubit? _hashcatCubit;
@@ -83,6 +89,7 @@ class _AppShellState extends State<AppShell> {
   @override
   void dispose() {
     _speedDialOpen.dispose();
+    _handshakeStatsDialOpen.dispose();
     _disposeNmapCubit();
     _disposeHandshakeCubit();
     _disposeHashcatCubit();
@@ -213,13 +220,6 @@ class _AppShellState extends State<AppShell> {
               ? cubit.showEvents
               : cubit.showSummary,
         ),
-      if (state.phase == HandshakePhase.capturing)
-        DdSpeedDialAction(
-          icon: Icons.stop,
-          label: 'Detener captura',
-          danger: true,
-          onPressed: cubit.stop,
-        ),
       if (state.scanning)
         DdSpeedDialAction(
           icon: Icons.stop,
@@ -314,6 +314,7 @@ class _AppShellState extends State<AppShell> {
             _disposeVulnerabilitiesCubit();
           }
           _speedDialOpen.value = false;
+          _handshakeStatsDialOpen.value = false;
           _historyDetailOpen = false;
         },
         builder: (context, state) {
@@ -637,6 +638,37 @@ class _AppShellState extends State<AppShell> {
               ),
             ),
           ],
+          if (handshakeState.phase == HandshakePhase.capturing) ...[
+            Semantics(
+              button: true,
+              label: 'Terminar captura',
+              child: DdIconButton(
+                key: const ValueKey<String>('handshake-appbar-stop'),
+                icon: Icons.stop_circle_outlined,
+                size: controlSize,
+                danger: true,
+                onPressed: cubit.stop,
+              ),
+            ),
+            const SizedBox(width: DdSpacing.xs),
+          ],
+          if (handshakeState.phase != HandshakePhase.configuring) ...[
+            DdSpeedDial(
+              key: const ValueKey<String>('handshake-stats-dial'),
+              actions: [
+                DdSpeedDialAction(
+                  icon: Icons.insights_outlined,
+                  label: 'Estadísticas de captura',
+                  onPressed: () => _openHandshakeStatsDialog(cubit),
+                ),
+              ],
+              icon: Icons.bar_chart,
+              size: controlSize,
+              semanticsLabel: 'Abrir estadísticas de captura',
+              openCloseDial: _handshakeStatsDialOpen,
+            ),
+            const SizedBox(width: DdSpacing.xs),
+          ],
           SizedBox(width: gap),
           DdSpeedDial(
             actions: _handshakeSpeedDialActions(cubit, handshakeState),
@@ -647,6 +679,63 @@ class _AppShellState extends State<AppShell> {
           ),
         ],
       ),
+    );
+  }
+
+  void _openHandshakeStatsDialog(HandshakeCubit cubit) {
+    _handshakeStatsDialOpen.value = false;
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return Dialog(
+          backgroundColor: Colors.transparent,
+          insetPadding: const EdgeInsets.all(DdSpacing.md),
+          child: DdPanel(
+            title: 'Estadísticas de captura',
+            child: BlocBuilder<HandshakeCubit, HandshakeState>(
+              bloc: cubit,
+              buildWhen: (previous, current) =>
+                  previous.stats != current.stats ||
+                  previous.conversion != current.conversion ||
+                  previous.outcome != current.outcome ||
+                  previous.autoStopped != current.autoStopped ||
+                  previous.capturePath != current.capturePath ||
+                  previous.finishing != current.finishing,
+              builder: (context, state) {
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    HandshakeMetrics(stats: state.stats),
+                    const SizedBox(height: DdSpacing.sm),
+                    DdInfoRow(
+                      label: 'Completos',
+                      value: '${state.stats.complete}',
+                    ),
+                    DdInfoRow(label: 'Errores', value: '${state.stats.errors}'),
+                    DdInfoRow(
+                      label: 'Estado',
+                      value: state.autoStopped
+                          ? 'Handshake detectado'
+                          : handshakeOutcomeLabel(state.outcome),
+                    ),
+                    DdInfoRow(
+                      label: 'Captura',
+                      value: state.rawCapturePath ?? '—',
+                      mono: true,
+                    ),
+                    const SizedBox(height: DdSpacing.md),
+                    DdButton(
+                      label: 'Cerrar',
+                      onPressed: () => Navigator.of(dialogContext).pop(),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        );
+      },
     );
   }
 

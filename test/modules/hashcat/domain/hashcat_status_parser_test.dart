@@ -15,7 +15,10 @@ void main() {
         1,
       );
       expect(
-        const HashcatStatusSnapshot(progressDone: -1, progressTotal: 4).fraction,
+        const HashcatStatusSnapshot(
+          progressDone: -1,
+          progressTotal: 4,
+        ).fraction,
         0,
       );
     });
@@ -97,27 +100,19 @@ void main() {
         HashcatStatusParser.parseLine('Speed.#1.........: -- H/s'),
         isNull,
       );
-      expect(
-        HashcatStatusParser.parseLine('Speed.#1.........: . H/s'),
-        isNull,
-      );
+      expect(HashcatStatusParser.parseLine('Speed.#1.........: . H/s'), isNull);
     });
 
     test('parsea Time.Estimated con segundos restantes', () {
       final snapshot = HashcatStatusParser.parseLine(
         'Time.Estimated...: Wed Oct 28 12:00:00 2026 (3600 secs)',
       );
-      expect(
-        snapshot!.estimatedStop,
-        'Wed Oct 28 12:00:00 2026 (3600 secs)',
-      );
+      expect(snapshot!.estimatedStop, 'Wed Oct 28 12:00:00 2026 (3600 secs)');
       expect(snapshot.etaSeconds, 3600);
     });
 
     test('Time.Estimated -- se reconoce pero no aporta texto', () {
-      final snapshot = HashcatStatusParser.parseLine(
-        'Time.Estimated...: --',
-      );
+      final snapshot = HashcatStatusParser.parseLine('Time.Estimated...: --');
       expect(snapshot, isNotNull);
       expect(snapshot!.estimatedStop, isNull);
       expect(snapshot.etaSeconds, isNull);
@@ -195,9 +190,7 @@ void main() {
     });
 
     test('recovered_hashes admite número suelto y listas cortas', () {
-      final single = HashcatStatusParser.parseLine(
-        '{"recovered_hashes":3}',
-      );
+      final single = HashcatStatusParser.parseLine('{"recovered_hashes":3}');
       expect(single!.recoveredHashes, 3);
       expect(single.totalHashes, 0);
 
@@ -210,28 +203,22 @@ void main() {
 
     test('parsea velocidad desde speed_monitor anidado', () {
       expect(
-        HashcatStatusParser.parseLine(
-          '{"speed_monitor":[[1234.5],[2345.6]]}',
-        )!.speedHps,
+        HashcatStatusParser.parseLine('{"speed_monitor":[[1234.5],[2345.6]]}')!
+            .speedHps,
         1234.5,
       );
       expect(
-        HashcatStatusParser.parseLine(
-          '{"speed_monitor":[{"speed":99.5}]}',
-        )!.speedHps,
+        HashcatStatusParser.parseLine('{"speed_monitor":[{"speed":99.5}]}')!
+            .speedHps,
         99.5,
       );
     });
 
     test('tolera tipos distintos en speed, eta y progress', () {
+      expect(HashcatStatusParser.parseLine('{"speed":"1.5"}')!.speedHps, 1.5);
       expect(
-        HashcatStatusParser.parseLine('{"speed":"1.5"}')!.speedHps,
-        1.5,
-      );
-      expect(
-        HashcatStatusParser.parseLine(
-          '{"speed":true,"status":"Running"}',
-        )!.speedHps,
+        HashcatStatusParser.parseLine('{"speed":true,"status":"Running"}')!
+            .speedHps,
         isNull,
       );
       expect(
@@ -239,24 +226,18 @@ void main() {
             .etaSeconds,
         isNull,
       );
-      expect(
-        HashcatStatusParser.parseLine('{"eta":"30"}')!.etaSeconds,
-        30,
-      );
+      expect(HashcatStatusParser.parseLine('{"eta":"30"}')!.etaSeconds, 30);
       expect(
         HashcatStatusParser.parseLine('{"time_estimated":45}')!.etaSeconds,
         45,
       );
       expect(
-        HashcatStatusParser.parseLine(
-          '{"progress":["5","10"],"speed":1000}',
-        )!.progressDone,
+        HashcatStatusParser.parseLine('{"progress":["5","10"],"speed":1000}')!
+            .progressDone,
         5,
       );
       expect(
-        HashcatStatusParser.parseLine(
-          '{"progress":[1.9,2.9]}',
-        )!.progressTotal,
+        HashcatStatusParser.parseLine('{"progress":[1.9,2.9]}')!.progressTotal,
         2,
       );
     });
@@ -275,10 +256,7 @@ void main() {
       expect(HashcatStatusParser.parseLine('{"estimated_stop":"--"}'), isNull);
       expect(HashcatStatusParser.parseLine('{"estimated_stop":0}'), isNull);
       expect(HashcatStatusParser.parseLine('{"speed_monitor":"abc"}'), isNull);
-      expect(
-        HashcatStatusParser.parseLine('{"recovered_hashes":[]}'),
-        isNull,
-      );
+      expect(HashcatStatusParser.parseLine('{"recovered_hashes":[]}'), isNull);
     });
   });
 }

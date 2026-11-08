@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:dry_devil/core/errors/app_error.dart';
+import 'package:dry_devil/core/logging/i_app_logger.dart';
+import 'package:dry_devil/core/logging/noop_app_logger.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_state.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_backend.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_band.dart';
@@ -47,12 +49,14 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
     this.closeTimeout = const Duration(seconds: 10),
     String Function()? captureIdGenerator,
     DateTime Function()? clock,
+    IAppLogger? logger,
   }) : _service = service,
        _historyService = historyService,
        _parser = parser,
        _builders = builders,
        _captureIdGenerator = captureIdGenerator ?? _defaultCaptureId,
        _clock = clock ?? DateTime.now,
+       _logger = logger ?? const NoopAppLogger(),
        super(const HandshakeState.initial());
 
   /// Keeps the event list bounded on the 512 MB target.
@@ -69,6 +73,7 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
   final CaptureCommandBuilderResolver _builders;
   final String Function() _captureIdGenerator;
   final DateTime Function() _clock;
+  final IAppLogger _logger;
 
   /// How often the elapsed counter is refreshed while capturing.
   final Duration elapsedTick;
@@ -85,11 +90,13 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
   StreamSubscription<String>? _stderrSubscription;
   StreamSubscription<String>? _scanStdoutSubscription;
   StreamSubscription<String>? _scanStderrSubscription;
+  StreamSubscription<HandshakeConversion>? _liveHashSubscription;
   Timer? _elapsedTimer;
   Timer? _scanTimer;
   final Set<String> _seenAccessPoints = <String>{};
   final Set<String> _seenClients = <String>{};
   final Set<String> _knownAccessPoints = <String>{};
+  final Set<String> _targetHandshakes = <String>{};
   String? _scanLastError;
   String _activeCaptureId = '';
   bool _initialized = false;
@@ -192,14 +199,21 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
   /// Applies a new configuration and rebuilds the command preview.
   void updateConfig(HandshakeConfig config) {
     if (state.phase != HandshakePhase.configuring) return;
-    final interfaceChanged = config.interfaceName != state.config.interfaceName;
+    // La captura global no tiene un objetivo al que atribuir el handshake, así
+    // que no puede detenerse sola. Si se limpian los objetivos, el toggle se
+    // apaga en vez de quedar activo pero ignorado.
+    final normalized = config.targets.isEmpty
+        ? config.copyWith(stopAfterFirstHandshake: false)
+        : config;
+    final interfaceChanged =
+        normalized.interfaceName != state.config.interfaceName;
     if (interfaceChanged) {
       _stopScanSession();
       _knownAccessPoints.clear();
       emit(
         _withCommand(
           state.copyWith(
-            config: config.copyWith(target: null),
+            config: normalized.copyWith(target: null),
             accessPoints: const [],
             newAccessPointBssids: const {},
             scanError: null,
@@ -210,7 +224,7 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
       );
       return;
     }
-    emit(_withCommand(state.copyWith(config: config)));
+    emit(_withCommand(state.copyWith(config: normalized)));
   }
 
   void selectInterface(String name) {
@@ -457,6 +471,7 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
             conversion: null,
             conversionError: null,
             hashPath: session.hashPath,
+            capturePath: session.pcapngPath,
             finishing: false,
             view: HandshakeResultView.events,
             historySaved: false,
@@ -465,6 +480,7 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
         );
         _seenAccessPoints.clear();
         _seenClients.clear();
+        _targetHandshakes.clear();
         _startElapsedTimer();
         _captureOutputDone = Completer<void>();
         _captureStdoutDone = false;
@@ -484,6 +500,10 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
           },
           onDone: _markCaptureStderrDone,
         );
+        final liveHashes = session.liveHashes;
+        if (liveHashes != null) {
+          _liveHashSubscription = liveHashes.listen(_onLiveHashes);
+        }
         // Wait for the capture process to exit, not for its pipes to close.
         // airodump-ng/hcxdumptool keep stdout/stderr open while capturing; a
         // timeout on the streams would finish the capture after two seconds.
@@ -566,6 +586,7 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
           conversion: null,
           conversionError: null,
           hashPath: null,
+          capturePath: null,
           finishing: false,
           view: HandshakeResultView.events,
           historySaved: false,
@@ -724,11 +745,65 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
     _addEvent(event);
   }
 
+  /// Receives the best-effort probe of the growing airmon `.cap`.
+  ///
+  /// `_addEvent` already triggers the auto-stop; the final emit keeps the
+  /// metrics in sync even when the phase moved to `finishing` because of it.
+  void _onLiveHashes(HandshakeConversion conversion) {
+    if (isClosed || !_captureActive || !conversion.hasHashes) return;
+    final bssid = conversion.networks.isEmpty
+        ? null
+        : conversion.networks.first.bssid;
+    if (conversion.eapolCount > state.stats.eapol) {
+      _addEvent(
+        HandshakeEvent(
+          text: 'Handshake EAPOL detectado en vivo (${conversion.eapolCount})',
+          kind: HandshakeEventKind.complete,
+          timestamp: _clock(),
+          bssid: bssid,
+        ),
+      );
+    }
+    if (conversion.pmkidCount > state.stats.pmkid) {
+      _addEvent(
+        HandshakeEvent(
+          text: 'PMKID detectado en vivo (${conversion.pmkidCount})',
+          kind: HandshakeEventKind.pmkid,
+          timestamp: _clock(),
+          bssid: bssid,
+        ),
+      );
+    }
+    if (isClosed) return;
+    for (final network in conversion.networks) {
+      _registerTargetHandshake(network.bssid);
+    }
+    _maybeAutoStop();
+    if (isClosed) return;
+    emit(
+      state.copyWith(
+        stats: state.stats.copyWith(
+          eapol: conversion.eapolCount,
+          pmkid: conversion.pmkidCount,
+        ),
+      ),
+    );
+  }
+
   void _addEvent(HandshakeEvent event) {
     if (isClosed || state.phase != HandshakePhase.capturing) return;
     final newAccessPoint =
-        event.bssid != null && _seenAccessPoints.add(event.bssid!);
-    final newClient = event.client != null && _seenClients.add(event.client!);
+        event.bssid != null && !_seenAccessPoints.contains(event.bssid);
+    final newClient =
+        event.client != null && !_seenClients.contains(event.client);
+    // airodump-ng redraws the same physical table every second. Inventory
+    // rows that add nothing new would flood the event list and the counters.
+    final isInventory =
+        event.kind == HandshakeEventKind.accessPoint ||
+        event.kind == HandshakeEventKind.client;
+    if (isInventory && !newAccessPoint && !newClient) return;
+    if (event.bssid != null) _seenAccessPoints.add(event.bssid!);
+    if (event.client != null) _seenClients.add(event.client!);
     final events = [...state.events, event];
     final truncated = state.eventsTruncated || events.length > maxEvents;
     if (events.length > maxEvents) {
@@ -745,13 +820,70 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
         ),
       ),
     );
+    if (event.isCapture ||
+        event.kind == HandshakeEventKind.warning ||
+        event.kind == HandshakeEventKind.error) {
+      _logger.info(
+        'handshake.event',
+        event.text,
+        data: <String, Object?>{
+          'kind': event.kind.name,
+          'bssid': event.bssid,
+          'client': event.client,
+        },
+      );
+    }
     final usable =
         event.kind == HandshakeEventKind.complete ||
         event.kind == HandshakeEventKind.pmkid;
-    if (state.config.stopAfterFirstHandshake && usable) {
-      _autoStopped = true;
-      _stopCapture(cancelled: false);
+    if (usable) {
+      _registerTargetHandshake(event.bssid);
+      _maybeAutoStop();
     }
+  }
+
+  /// Records a usable handshake only when its BSSID belongs to the selection.
+  ///
+  /// A global capture has no target to attribute it to, so it never stops by
+  /// itself. With several targets the capture continues until every selected
+  /// network has at least one EAPOL/PMKID.
+  void _registerTargetHandshake(String? bssid) {
+    if (bssid == null || state.config.targets.isEmpty) return;
+    final normalized = _parser.normalizeBssid(bssid);
+    final isSelected = state.config.targets.any(
+      (target) => _parser.normalizeBssid(target.bssid) == normalized,
+    );
+    if (isSelected) _targetHandshakes.add(normalized);
+  }
+
+  bool get _allTargetsCaptured {
+    final targets = state.config.targets;
+    if (targets.isEmpty) return false;
+    return targets.every(
+      (target) =>
+          _targetHandshakes.contains(_parser.normalizeBssid(target.bssid)),
+    );
+  }
+
+  void _maybeAutoStop() {
+    if (_autoStopped || isClosed || state.phase != HandshakePhase.capturing) {
+      return;
+    }
+    if (!state.config.stopAfterFirstHandshake ||
+        state.config.targets.isEmpty ||
+        !_allTargetsCaptured) {
+      return;
+    }
+    _autoStopped = true;
+    _logger.info(
+      'handshake.auto_stop',
+      'Auto-stop: todos los objetivos tienen handshake.',
+      data: <String, Object?>{
+        'targets': state.config.targets.length,
+        'captured': _targetHandshakes.length,
+      },
+    );
+    _stopCapture(cancelled: false);
   }
 
   void _startElapsedTimer() {
@@ -804,6 +936,21 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
     _session = null;
     final finishedAt = _clock();
     final elapsed = _elapsedUntil(finishedAt) ?? Duration.zero;
+    // hcxdumptool with --exitoneapol exits with 0 by itself. The parser also
+    // emits a complete event, but keep this fallback for the race where the
+    // process closes before the line reaches the UI.
+    if (!_autoStopped &&
+        state.config.stopAfterFirstHandshake &&
+        state.config.targets.length == 1 &&
+        !_cancelled &&
+        exitCode == 0) {
+      // `--exitoneapol` only exists for a single target; this covers the race
+      // where the process exits before the M1M2 line reaches the parser.
+      _autoStopped = true;
+      _targetHandshakes.add(
+        _parser.normalizeBssid(state.config.targets.first.bssid),
+      );
+    }
     var outcome = _cancelled
         ? HandshakeOutcome.cancelled
         : _autoStopped
@@ -835,6 +982,7 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
         monitorInterface: session.monitorInterface,
         targetBssid: singleTarget?.bssid,
         canConvert: state.toolInfo?.convertToolVersion != null,
+        keepRawCapture: _cancelled || outcome == HandshakeOutcome.failed,
       ),
     );
     if (isClosed) return;
@@ -876,7 +1024,14 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
       hashPath: conversion != null && conversion.hasHashes
           ? session.hashPath
           : null,
-      capturePath: conversion?.capturePath,
+      capturePath:
+          conversion?.capturePath ??
+          (outcome == HandshakeOutcome.cancelled ||
+                  outcome == HandshakeOutcome.failed ||
+                  conversion == null ||
+                  !conversion.hasHashes
+              ? session.pcapngPath
+              : null),
       hashCount: conversion?.hashCount ?? 0,
       eapolCount: conversion?.eapolCount ?? 0,
       pmkidCount: conversion?.pmkidCount ?? 0,
@@ -931,8 +1086,10 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
   void _cleanupCaptureSubscriptions() {
     unawaited(_stdoutSubscription?.cancel());
     unawaited(_stderrSubscription?.cancel());
+    unawaited(_liveHashSubscription?.cancel());
     _stdoutSubscription = null;
     _stderrSubscription = null;
+    _liveHashSubscription = null;
   }
 
   void _stopScanSubscriptions() {
@@ -1014,8 +1171,8 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
           'No se pudo escanear con iw. ¿Está el adaptador disponible?',
       'airmon_capture_start_failed':
           'No se pudo poner el adaptador en modo monitor con airmon-ng. '
-              'Reintentá; si persiste, reiniciá la Pi para liberar el monitor '
-              'colgado del driver.',
+          'Reintentá; si persiste, reiniciá la Pi para liberar el monitor '
+          'colgado del driver.',
       'airmon_conversion_failed':
           'La captura airmon terminó, pero no se pudo convertir a .22000.',
       'handshake_history_save_failed':

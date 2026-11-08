@@ -362,7 +362,10 @@ void main() {
       final repository = FieldControlRepository(processRunner: runner);
 
       final result = await repository.run(
-        const RunFieldActionQuery(service: FieldService.autostart, action: 'on'),
+        const RunFieldActionQuery(
+          service: FieldService.autostart,
+          action: 'on',
+        ),
       );
 
       final error = result.errorOrNull! as CouldNotExecute;
@@ -389,7 +392,10 @@ void main() {
       final repository = FieldControlRepository(processRunner: runner);
 
       final result = await repository.run(
-        const RunFieldActionQuery(service: FieldService.autostart, action: 'on'),
+        const RunFieldActionQuery(
+          service: FieldService.autostart,
+          action: 'on',
+        ),
       );
 
       final error = result.errorOrNull! as CouldNotExecute;
@@ -402,7 +408,10 @@ void main() {
       final repository = FieldControlRepository(processRunner: runner);
 
       final result = await repository.run(
-        const RunFieldActionQuery(service: FieldService.autostart, action: 'on'),
+        const RunFieldActionQuery(
+          service: FieldService.autostart,
+          action: 'on',
+        ),
       );
 
       final error = result.errorOrNull! as CouldNotExecute;

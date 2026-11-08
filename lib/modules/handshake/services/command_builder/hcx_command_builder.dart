@@ -43,7 +43,10 @@ final class HcxCommandBuilderV63 implements ICaptureCommandBuilder {
       '-w',
       pcapngPath,
       '--rds=4',
-      '--errormax=10',
+      // 10 was too low for a global capture that hops channels on brcmfmac:
+      // a burst of channel-switch errors made hcxdumptool exit before any
+      // handshake. Keep the upstream default (100) and dwell longer.
+      '--errormax=100',
     ];
     final target = config.target;
     if (target != null) {
@@ -55,11 +58,10 @@ final class HcxCommandBuilderV63 implements ICaptureCommandBuilder {
         case HandshakeBand.only24:
           arguments.addAll(['-c', '1a,6a,11a']);
         case HandshakeBand.only5:
-          arguments.addAll([
-            '-c',
-            '36b,40b,44b,48b,149b,153b,157b,161b,165b',
-          ]);
+          arguments.addAll(['-c', '36b,40b,44b,48b,149b,153b,157b,161b,165b']);
       }
+      // Give the adapter time to hear a full exchange before hopping again.
+      arguments.addAll(['-t', '10']);
     }
     if (config.passive) {
       // attemptapmax=0 also disables deauth/probe-request/association, and
@@ -127,7 +129,7 @@ final class HcxCommandBuilderV7 implements ICaptureCommandBuilder {
       pcapngPath,
       '--rds=4',
       '--rdt',
-      '--errormax=10',
+      '--errormax=100',
     ];
     final target = config.target;
     if (target != null) {
@@ -141,6 +143,17 @@ final class HcxCommandBuilderV7 implements ICaptureCommandBuilder {
         case HandshakeBand.only5:
           arguments.addAll(['-c', '36b,40b,44b,48b,149b,153b,157b,161b,165b']);
       }
+      arguments.addAll(['-t', '10']);
+    }
+    if (config.stopAfterFirstHandshake && config.targets.length == 1) {
+      // 1 = PMKID, 2 = M1M2M3, 4 = M1M2. hcxdumptool exits by itself as
+      // soon as a usable handshake/PMKID is seen, even if the live console
+      // cannot parse the line in time. 7.x supports this bitmask.
+      //
+      // Only a single target can use this shortcut: for a global capture or
+      // several targets, exiting on the first hash would stop before the
+      // selection is complete.
+      arguments.addAll(['--exitoneapol=7']);
     }
     if (config.passive) {
       arguments.addAll([

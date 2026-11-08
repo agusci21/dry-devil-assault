@@ -22,6 +22,24 @@ final class HandshakeStats extends Equatable {
 
   bool get hasCapture => eapol > 0 || pmkid > 0;
 
+  HandshakeStats copyWith({
+    int? accessPoints,
+    int? clients,
+    int? eapol,
+    int? complete,
+    int? pmkid,
+    int? errors,
+  }) {
+    return HandshakeStats(
+      accessPoints: accessPoints ?? this.accessPoints,
+      clients: clients ?? this.clients,
+      eapol: eapol ?? this.eapol,
+      complete: complete ?? this.complete,
+      pmkid: pmkid ?? this.pmkid,
+      errors: errors ?? this.errors,
+    );
+  }
+
   /// Adds one parsed event. [newAccessPoint] and [newClient] are computed by
   /// the cubit from its deduplication sets, so the stats object stays pure.
   HandshakeStats add(

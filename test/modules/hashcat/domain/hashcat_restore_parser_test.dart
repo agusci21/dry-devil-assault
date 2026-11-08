@@ -12,7 +12,10 @@ void main() {
   test('true para un restore con cabecera y sesión', () {
     expect(
       HashcatRestoreParser.isResumable(
-        r'#$# hashcat restore file' '\n' r'--session job-1' '\n',
+        r'#$# hashcat restore file'
+        '\n'
+        r'--session job-1'
+        '\n',
       ),
       isTrue,
     );
@@ -20,7 +23,10 @@ void main() {
 
   test('tolera la palabra session en mayúsculas', () {
     expect(
-      HashcatRestoreParser.isResumable(r'#$#' ' SESSION=job-1'),
+      HashcatRestoreParser.isResumable(
+        r'#$#'
+        ' SESSION=job-1',
+      ),
       isTrue,
     );
   });

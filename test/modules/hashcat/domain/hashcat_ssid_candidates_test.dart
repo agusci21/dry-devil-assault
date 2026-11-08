@@ -45,10 +45,13 @@ void main() {
   });
 
   test('respeta maxCandidates desde el principio', () {
-    expect(
-      HashcatSsidCandidates.generate(['Home'], maxCandidates: 5),
-      ['Home', 'Home1', 'Home12', 'Home123', 'Home1234'],
-    );
+    expect(HashcatSsidCandidates.generate(['Home'], maxCandidates: 5), [
+      'Home',
+      'Home1',
+      'Home12',
+      'Home123',
+      'Home1234',
+    ]);
     expect(HashcatSsidCandidates.generate(['Home'], maxCandidates: 0), isEmpty);
     expect(
       HashcatSsidCandidates.generate(['Home'], maxCandidates: -1),

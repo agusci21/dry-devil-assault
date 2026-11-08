@@ -13,6 +13,7 @@ final class HandshakeSession {
     required this.exitCode,
     required this.stop,
     this.monitorInterface,
+    this.liveHashes,
   });
 
   final String pcapngPath;
@@ -24,6 +25,12 @@ final class HandshakeSession {
 
   /// Monitor interface created by `airmon-ng`, or `null` for hcx backends.
   final String? monitorInterface;
+
+  /// Best-effort live hash probe while the capture grows.
+  ///
+  /// Only the airmon backend exposes it; it is `null` for hcx backends or when
+  /// `hcxpcapngtool` is not installed. The final conversion stays authoritative.
+  final Stream<HandshakeConversion>? liveHashes;
 }
 
 /// A running discovery phase.
@@ -80,6 +87,17 @@ final class HandshakeConversion extends Equatable {
   final String? capturePath;
 
   bool get hasHashes => hashCount > 0;
+
+  HandshakeConversion copyWith({String? capturePath}) {
+    return HandshakeConversion(
+      hashCount: hashCount,
+      eapolCount: eapolCount,
+      pmkidCount: pmkidCount,
+      essidCount: essidCount,
+      networks: networks,
+      capturePath: capturePath ?? this.capturePath,
+    );
+  }
 
   @override
   List<Object?> get props => [

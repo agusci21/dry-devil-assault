@@ -97,13 +97,10 @@ FROM debian:bookworm-slim AS package
 ARG VERSION=0.1.2
 ARG TARGETARCH
 
-# `hashcat` y `hcxtools` se instalan aquí solo para validar que existen en
-# bookworm al construir el .deb (no se copian al paquete: el runtime los trae
-# como Depends/Recommends de Debian). Versiones verificadas en bookworm:
-# hashcat 6.2.6+ds1-1 y hcxtools 6.2.7-2.
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      dpkg-dev hashcat hcxtools \
-    && rm -rf /var/lib/apt/lists/*
+# `dpkg-deb` viene en la imagen base; el empaquetado no necesita red. Las
+# dependencias runtime (hashcat/hcxtools) se declaran en packaging/DEBIAN/control
+# y se validan en los tests/documentación, no instalándolas en esta etapa.
+RUN command -v dpkg-deb
 
 WORKDIR /pkg
 COPY packaging/ /pkg/

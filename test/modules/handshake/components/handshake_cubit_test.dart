@@ -71,6 +71,7 @@ Future<HandshakeCubit> initializedCubit({
 
 const scanLine = ' 6|08:43:02|08:43:02| -45|aabbccddeeff|MiRed';
 const captureLine = '14:22:01 M12   aabbccddeeff 112233445566 MiRed';
+const targetCaptureLine = '14:22:01 M12   112233445566 aabbccddeeff MiRed';
 const completeLine = '14:22:02 M123  aabbccddeeff 112233445566 MiRed';
 const pmkidLine = '14:22:03 PMKID aabbccddeeff 112233445566 MiRed';
 
@@ -433,6 +434,46 @@ void main() {
       expect(handle.killCalls, 1);
     });
 
+    test('deduplicates repeated airodump AP and client rows', () async {
+      final handle = FakeProcessHandle();
+      final service = FakeHandshakeService()
+        ..captureOutput = StartHandshakeCaptureSuccess(
+          captureSessionFrom(handle, monitorInterface: 'wlan1mon'),
+        );
+      final cubit = await initializedCubit(service: service);
+      cubit.selectBackend(HandshakeBackend.airmon);
+      cubit.selectAccessPoint(targetAccessPoint);
+      cubit.goToStep(HandshakeStep.confirm);
+      await cubit.start();
+      const apRow =
+          'AA:BB:CC:DD:EE:FF  -45       10        0    0   6  130   '
+          'WPA2 CCMP   PSK  MiRed';
+      const clientRow =
+          'AA:BB:CC:DD:EE:FF  11:22:33:44:55:66  -45    1e- 54      0       10';
+      handle.emitStdout(apRow);
+      handle.emitStdout(apRow);
+      handle.emitStdout(clientRow);
+      handle.emitStdout(clientRow);
+      await pumpEventQueue();
+      expect(
+        cubit.state.events.where(
+          (event) => event.kind == HandshakeEventKind.accessPoint,
+        ),
+        hasLength(1),
+      );
+      expect(
+        cubit.state.events.where(
+          (event) => event.kind == HandshakeEventKind.client,
+        ),
+        hasLength(1),
+      );
+      expect(cubit.state.stats.accessPoints, 1);
+      expect(cubit.state.stats.clients, 1);
+      await handle.finish(0);
+      await pumpEventQueue();
+      await cubit.close();
+    });
+
     test('parses an airmon handshake event during capture', () async {
       final handle = FakeProcessHandle();
       final service = FakeHandshakeService()
@@ -730,7 +771,6 @@ void main() {
           service: service,
           history: history,
         );
-        cubit.setStopAfterFirstHandshake(true);
         cubit.selectAccessPoint(
           const WifiAccessPoint(
             bssid: 'aa:bb:cc:dd:ee:ff',
@@ -740,6 +780,7 @@ void main() {
             signalDbm: -45,
           ),
         );
+        cubit.setStopAfterFirstHandshake(true);
         cubit.nextStep();
         await pumpEventQueue();
         cubit.nextStep();
@@ -752,12 +793,14 @@ void main() {
         await cubit.start();
         expect(cubit.state.phase, HandshakePhase.capturing);
         expect(cubit.state.hashPath, '/tmp/capture.hc22000');
-        handle.emitStdout(captureLine);
-        handle.emitStdout(completeLine);
+        expect(cubit.state.capturePath, '/tmp/capture.pcapng');
+        // M1+M2 is already a usable handshake; it must stop the session
+        // without waiting for M3, but only because it belongs to the target.
+        handle.emitStdout(targetCaptureLine);
         await pumpEventQueue();
         expect(cubit.state.phase, HandshakePhase.finishing);
-        expect(cubit.state.events, hasLength(2));
-        expect(cubit.state.stats.eapol, 2);
+        expect(cubit.state.events, hasLength(1));
+        expect(cubit.state.stats.eapol, 1);
         expect(cubit.state.stats.complete, 1);
         expect(handle.killCalls, 1);
 
@@ -789,6 +832,136 @@ void main() {
         expect(record.targetSsid, 'MiRed');
         expect(record.hashCount, 1);
         expect(record.hashPath, '/tmp/capture.hc22000');
+      },
+    );
+
+    test('notifies a live airmon hash and auto-stops the capture', () async {
+      final handle = FakeProcessHandle();
+      final live = StreamController<HandshakeConversion>();
+      addTearDown(() async {
+        if (!live.isClosed) await live.close();
+      });
+      final service = FakeHandshakeService()
+        ..captureOutput = StartHandshakeCaptureSuccess(
+          captureSessionFrom(handle, liveHashes: live.stream),
+        );
+      final cubit = await initializedCubit(service: service);
+      cubit.selectAccessPoint(targetAccessPoint);
+      cubit.setStopAfterFirstHandshake(true);
+      cubit.goToStep(HandshakeStep.confirm);
+      await cubit.start();
+      expect(cubit.state.phase, HandshakePhase.capturing);
+
+      live.add(
+        const HandshakeConversion(
+          hashCount: 1,
+          eapolCount: 1,
+          pmkidCount: 0,
+          essidCount: 1,
+          networks: [
+            HandshakeNetwork(
+              bssid: 'aa:bb:cc:dd:ee:ff',
+              ssid: 'MiRed',
+              eapolCount: 1,
+              pmkidCount: 0,
+            ),
+          ],
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(
+        cubit.state.events.any((event) => event.text.contains('en vivo')),
+        isTrue,
+      );
+      expect(cubit.state.stats.eapol, 1);
+      expect(cubit.state.autoStopped, isTrue);
+      expect(cubit.state.phase, HandshakePhase.finishing);
+      expect(handle.killCalls, 1);
+
+      await live.close();
+      await handle.finish(0);
+      await pumpEventQueue();
+      expect(cubit.state.phase, HandshakePhase.finished);
+    });
+
+    test('a global capture never auto-stops on a live hash', () async {
+      final handle = FakeProcessHandle();
+      final live = StreamController<HandshakeConversion>();
+      addTearDown(() async {
+        if (!live.isClosed) await live.close();
+      });
+      final service = FakeHandshakeService()
+        ..captureOutput = StartHandshakeCaptureSuccess(
+          captureSessionFrom(handle, liveHashes: live.stream),
+        );
+      final cubit = await initializedCubit(service: service);
+      cubit.setStopAfterFirstHandshake(true);
+      expect(cubit.state.config.stopAfterFirstHandshake, isFalse);
+      cubit.goToStep(HandshakeStep.confirm);
+      await cubit.start();
+      expect(cubit.state.phase, HandshakePhase.capturing);
+
+      live.add(
+        const HandshakeConversion(
+          hashCount: 1,
+          eapolCount: 1,
+          pmkidCount: 0,
+          essidCount: 1,
+          networks: [
+            HandshakeNetwork(
+              bssid: 'aa:bb:cc:dd:ee:ff',
+              ssid: 'MiRed',
+              eapolCount: 1,
+              pmkidCount: 0,
+            ),
+          ],
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(cubit.state.phase, HandshakePhase.capturing);
+      expect(cubit.state.autoStopped, isFalse);
+      expect(cubit.state.stats.eapol, 1);
+      expect(handle.killCalls, 0);
+
+      cubit.stop();
+      expect(handle.killCalls, 1);
+      await live.close();
+      await handle.finish(0);
+      await pumpEventQueue();
+    });
+
+    test(
+      'a multi-target capture waits until every target has a handshake',
+      () async {
+        final handle = FakeProcessHandle();
+        final service = FakeHandshakeService()
+          ..captureOutput = StartHandshakeCaptureSuccess(
+            captureSessionFrom(handle),
+          );
+        final cubit = await initializedCubit(service: service);
+        cubit.selectAccessPoint(targetAccessPoint);
+        cubit.selectAccessPoint(secondTargetAccessPoint);
+        cubit.setStopAfterFirstHandshake(true);
+        cubit.goToStep(HandshakeStep.confirm);
+        await cubit.start();
+        expect(cubit.state.phase, HandshakePhase.capturing);
+
+        handle.emitStdout(targetCaptureLine);
+        await pumpEventQueue();
+        expect(cubit.state.phase, HandshakePhase.capturing);
+        expect(cubit.state.autoStopped, isFalse);
+        expect(handle.killCalls, 0);
+
+        handle.emitStdout('14:22:02 M12   112233445566 aabbccddee02 MiRed 5G');
+        await pumpEventQueue();
+        expect(cubit.state.phase, HandshakePhase.finishing);
+        expect(cubit.state.autoStopped, isTrue);
+        expect(handle.killCalls, 1);
+
+        await handle.finish(0);
+        await pumpEventQueue();
       },
     );
 
@@ -884,7 +1057,6 @@ void main() {
           service: service,
           history: history,
         );
-        cubit.setStopAfterFirstHandshake(true);
         cubit.selectAccessPoint(
           const WifiAccessPoint(
             bssid: 'aa:bb:cc:dd:ee:ff',
@@ -894,6 +1066,7 @@ void main() {
             signalDbm: -45,
           ),
         );
+        cubit.setStopAfterFirstHandshake(true);
         cubit.nextStep();
         await pumpEventQueue();
         cubit.nextStep();

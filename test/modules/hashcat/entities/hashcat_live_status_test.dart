@@ -8,7 +8,10 @@ import 'package:dry_devil/modules/hashcat/entities/hashcat_live_status.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_wordlist.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_wordlist_catalog.dart';
 
-const _line = HashcatConsoleLine(text: 'Status...........: Running', isError: false);
+const _line = HashcatConsoleLine(
+  text: 'Status...........: Running',
+  isError: false,
+);
 const _error = HashcatConsoleLine(text: 'warning', isError: true);
 const _finding = HashcatFinding(hash: 'abc', password: 'secreto');
 
@@ -25,10 +28,13 @@ void main() {
       expect(_line.text, 'Status...........: Running');
       expect(_line.isError, isFalse);
       expect(_error.isError, isTrue);
-      expect(_line, const HashcatConsoleLine(
-        text: 'Status...........: Running',
-        isError: false,
-      ));
+      expect(
+        _line,
+        const HashcatConsoleLine(
+          text: 'Status...........: Running',
+          isError: false,
+        ),
+      );
       expect(_line, isNot(_error));
       expect(_line.props, <Object?>['Status...........: Running', false]);
     });
@@ -117,14 +123,19 @@ void main() {
           paused: true,
         ),
       );
-      expect(status, isNot(const HashcatLiveStatus(
-        jobId: 'job-2',
-        status: HashcatJobStatus.completed,
-        lines: [],
-        fromLine: 0,
-        nextLine: 0,
-        truncated: false,
-      )));
+      expect(
+        status,
+        isNot(
+          const HashcatLiveStatus(
+            jobId: 'job-2',
+            status: HashcatJobStatus.completed,
+            lines: [],
+            fromLine: 0,
+            nextLine: 0,
+            truncated: false,
+          ),
+        ),
+      );
     });
   });
 }

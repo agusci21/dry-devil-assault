@@ -22,7 +22,7 @@ void main() {
     addTearDown(() => base.delete(recursive: true));
     final files = HcxCaptureFiles(directoryResolver: () async => base);
     final paths = await files.prepare('capture/1');
-    expect(paths.pcapngPath, endsWith('/tmp/capture_1.pcapng'));
+    expect(paths.pcapngPath, endsWith('/captures/capture_1.pcapng'));
     expect(paths.hashPath, endsWith('/capture_1.hc22000'));
     expect(await files.exists(paths.hashPath), isFalse);
     expect(await files.readLines(paths.hashPath), isEmpty);

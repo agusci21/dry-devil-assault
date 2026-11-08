@@ -35,6 +35,7 @@ final class FinishHandshakeCaptureQuery {
     this.monitorInterface,
     this.targetBssid,
     this.canConvert = true,
+    this.keepRawCapture = false,
   });
 
   final HandshakeBackend backend;
@@ -46,6 +47,12 @@ final class FinishHandshakeCaptureQuery {
 
   /// `false` when `hcxpcapngtool` is missing; the raw `.cap` must be kept.
   final bool canConvert;
+
+  /// Keeps the raw dump even when conversion produced hashes.
+  ///
+  /// The cubit sets this for cancelled/failed captures so a power cut or an
+  /// early stop never loses the only copy of the capture.
+  final bool keepRawCapture;
 }
 
 /// Restores a monitor-mode interface to managed mode and asks the network

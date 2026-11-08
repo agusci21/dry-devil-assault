@@ -17,11 +17,13 @@ final class HcxCaptureFiles implements IHcxCaptureFiles {
   @override
   Future<HcxCaptureFilesPaths> prepare(String captureId) async {
     final root = await _root();
-    final tmp = Directory('${root.path}/tmp');
-    await tmp.create(recursive: true);
+    // Raw dumps live in a persistent directory from the first packet, not in
+    // a temp folder that can be cleaned by the OS after a crash or power cut.
+    final captures = Directory('${root.path}/captures');
+    await captures.create(recursive: true);
     final safeId = _safeId(captureId);
     return HcxCaptureFilesPaths(
-      pcapngPath: '${tmp.path}/$safeId.pcapng',
+      pcapngPath: '${captures.path}/$safeId.pcapng',
       hashPath: '${root.path}/$safeId.hc22000',
     );
   }

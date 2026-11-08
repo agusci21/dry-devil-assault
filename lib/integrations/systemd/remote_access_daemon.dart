@@ -69,10 +69,7 @@ final class RemoteAccessDaemon implements IRemoteAccessDaemon {
       ]);
       if (result.isSuccess) return const Success<void>(null);
       return Failure<void>(
-        CouldNotExecute(
-          restartErrorCode,
-          details: _details(result),
-        ),
+        CouldNotExecute(restartErrorCode, details: _details(result)),
       );
     } catch (error) {
       return Failure<void>(

@@ -568,28 +568,29 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('fits the Bettercap section on the compact screen without scrolling', (
-    tester,
-  ) async {
-    setViewport(tester, const Size(480, 320));
-    final cubit = _buildCubit(_FakeSettingsService());
+  testWidgets(
+    'fits the Bettercap section on the compact screen without scrolling',
+    (tester) async {
+      setViewport(tester, const Size(480, 320));
+      final cubit = _buildCubit(_FakeSettingsService());
 
-    await _pump(tester, cubit);
-    cubit.selectSection(SettingsSection.bettercap);
-    await tester.pumpAndSettle();
+      await _pump(tester, cubit);
+      cubit.selectSection(SettingsSection.bettercap);
+      await tester.pumpAndSettle();
 
-    final position = tester
-        .state<ScrollableState>(find.byType(Scrollable))
-        .position;
-    expect(position.maxScrollExtent, 0);
-    expect(find.byIcon(Icons.keyboard_arrow_down), findsNothing);
-    expect(find.byIcon(Icons.keyboard_arrow_up), findsNothing);
+      final position = tester
+          .state<ScrollableState>(find.byType(Scrollable))
+          .position;
+      expect(position.maxScrollExtent, 0);
+      expect(find.byIcon(Icons.keyboard_arrow_down), findsNothing);
+      expect(find.byIcon(Icons.keyboard_arrow_up), findsNothing);
 
-    await _tapKey(tester, const Key('settings-nmap-assist-2'));
+      await _tapKey(tester, const Key('settings-nmap-assist-2'));
 
-    expect(find.text(NmapAssistLevel.deepNames.description), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+      expect(find.text(NmapAssistLevel.deepNames.description), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('shows the empty directory state', (tester) async {
     setViewport(tester, const Size(480, 320));

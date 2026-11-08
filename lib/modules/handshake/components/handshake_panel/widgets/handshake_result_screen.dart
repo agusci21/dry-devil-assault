@@ -95,30 +95,6 @@ final class HandshakeResultScreen extends StatelessWidget {
                 ],
                 if (conversion == null || !conversion.hasHashes) ...[
                   _NoHashesPanel(stats: stats),
-                  if (capturePath != null) ...[
-                    const SizedBox(height: DdSpacing.sm),
-                    DdPanel(
-                      title: 'Captura guardada (.cap)',
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          DdText(
-                            capturePath!,
-                            variant: DdTextVariant.mono,
-                            color: AppColors.textSecondary,
-                          ),
-                          const SizedBox(height: DdSpacing.xs),
-                          const DdText(
-                            'No hay hcxpcapngtool instalado, así que no se '
-                            'generó el .22000. El volcado .cap se conserva y '
-                            'puede convertirse cuando instales hcxtools.',
-                            variant: DdTextVariant.caption,
-                            color: AppColors.textSecondary,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
                 ] else ...[
                   DdExpansionPanel(
                     title: 'Redes capturadas',
@@ -150,15 +126,25 @@ final class HandshakeResultScreen extends StatelessWidget {
                             color: AppColors.textSecondary,
                           ),
                           const SizedBox(height: DdSpacing.xs),
-                          const DdText(
-                            'Listo para hashcat -m 22000. El pcapng temporal se '
-                            'eliminó para ahorrar espacio.',
+                          DdText(
+                            capturePath == null
+                                ? 'Listo para hashcat -m 22000. El pcapng '
+                                      'temporal se eliminó para ahorrar espacio.'
+                                : 'Listo para hashcat -m 22000. El volcado '
+                                      'crudo también se conserva.',
                             variant: DdTextVariant.caption,
                             color: AppColors.textSecondary,
                           ),
                         ],
                       ),
                     ),
+                  const SizedBox(height: DdSpacing.sm),
+                ],
+                if (capturePath != null) ...[
+                  _RawCapturePanel(
+                    path: capturePath!,
+                    hasHashes: conversion?.hasHashes ?? false,
+                  ),
                   const SizedBox(height: DdSpacing.sm),
                 ],
                 if (saved)
@@ -190,6 +176,47 @@ final class HandshakeResultScreen extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _RawCapturePanel extends StatelessWidget {
+  const _RawCapturePanel({required this.path, required this.hasHashes});
+
+  final String path;
+  final bool hasHashes;
+
+  @override
+  Widget build(BuildContext context) {
+    final isPcapng = path.toLowerCase().endsWith('.pcapng');
+    final message = isPcapng
+        ? hasHashes
+              ? 'El volcado .pcapng se conserva además del .22000. Se escribe '
+                    'desde el inicio de la captura.'
+              : 'El volcado .pcapng se conserva aunque la captura se haya '
+                    'detenido o el equipo se haya apagado. hcxpcapngtool puede '
+                    'convertirlo más tarde.'
+        : 'No hay hcxpcapngtool instalado, así que no se generó el .22000. El '
+              'volcado .cap se conserva y puede convertirse cuando instales '
+              'hcxtools.';
+    return DdPanel(
+      title: isPcapng ? 'Captura cruda (.pcapng)' : 'Captura guardada (.cap)',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          DdText(
+            path,
+            variant: DdTextVariant.mono,
+            color: AppColors.textSecondary,
+          ),
+          const SizedBox(height: DdSpacing.xs),
+          DdText(
+            message,
+            variant: DdTextVariant.caption,
+            color: AppColors.textSecondary,
+          ),
+        ],
+      ),
     );
   }
 }

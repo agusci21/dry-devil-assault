@@ -57,9 +57,8 @@ void main() {
       final repository = FakeHashcatRepository()
         ..devicesResult = const Success([defaultDevice]);
 
-      final output = await buildService(
-        repository: repository,
-      ).detectDevices(const DetectHashcatDevicesInput());
+      final output = await buildService(repository: repository)
+          .detectDevices(const DetectHashcatDevicesInput());
 
       expect(output, isA<HashcatDevicesSuccess>());
       expect((output as HashcatDevicesSuccess).devices, hasLength(1));
@@ -70,12 +69,14 @@ void main() {
       final repository = FakeHashcatRepository()
         ..devicesResult = const Failure(NotFound('hashcat_unavailable'));
 
-      final output = await buildService(
-        repository: repository,
-      ).detectDevices(const DetectHashcatDevicesInput());
+      final output = await buildService(repository: repository)
+          .detectDevices(const DetectHashcatDevicesInput());
 
       expect(output, isA<HashcatDevicesFailed>());
-      expect((output as HashcatDevicesFailed).error.code, 'hashcat_unavailable');
+      expect(
+        (output as HashcatDevicesFailed).error.code,
+        'hashcat_unavailable',
+      );
     });
   });
 
@@ -94,9 +95,7 @@ void main() {
       final repository = FakeHashcatRepository()
         ..wordlistsResult = const Success(catalog);
 
-      final output = await buildService(
-        repository: repository,
-      ).listWordlists(
+      final output = await buildService(repository: repository).listWordlists(
         const ListHashcatWordlistsInput(
           customDirectory: '/custom',
           ssids: ['Casa'],
@@ -115,9 +114,8 @@ void main() {
           CouldNotExecute('hashcat_wordlist_list_failed'),
         );
 
-      final output = await buildService(
-        repository: repository,
-      ).listWordlists(const ListHashcatWordlistsInput());
+      final output = await buildService(repository: repository)
+          .listWordlists(const ListHashcatWordlistsInput());
 
       expect(output, isA<HashcatWordlistsFailed>());
       expect(
@@ -131,14 +129,10 @@ void main() {
     test('devuelve la ruta escrita', () async {
       final repository = FakeHashcatRepository();
 
-      final output = await buildService(
-        repository: repository,
-      ).writeSsidWordlist(
-        const WriteSsidWordlistInput(
-          jobId: 'job-1',
-          candidates: ['Casa'],
-        ),
-      );
+      final output = await buildService(repository: repository)
+          .writeSsidWordlist(
+            const WriteSsidWordlistInput(jobId: 'job-1', candidates: ['Casa']),
+          );
 
       expect(output, isA<HashcatWordlistWriteSuccess>());
       expect(
@@ -155,11 +149,10 @@ void main() {
           CouldNotExecute('hashcat_ssid_wordlist_failed'),
         );
 
-      final output = await buildService(
-        repository: repository,
-      ).writeSsidWordlist(
-        const WriteSsidWordlistInput(jobId: 'job-1', candidates: ['Casa']),
-      );
+      final output = await buildService(repository: repository)
+          .writeSsidWordlist(
+            const WriteSsidWordlistInput(jobId: 'job-1', candidates: ['Casa']),
+          );
 
       expect(output, isA<HashcatWordlistWriteFailed>());
     });
@@ -177,19 +170,15 @@ void main() {
 
       expect(output, isA<HashcatStartSuccess>());
       expect(repository.lastStartCommand!.config.jobId, 'dd_test_1');
-      expect(
-        (output as HashcatStartSuccess).job.id,
-        'job-1',
-      );
+      expect((output as HashcatStartSuccess).job.id, 'job-1');
     });
 
     test('usa un id por defecto sano', () async {
       final repository = FakeHashcatRepository()
         ..startResult = Success(buildJob(status: HashcatJobStatus.running));
 
-      await buildService(
-        repository: repository,
-      ).startJob(StartHashcatJobInput(config: buildConfig(jobId: '')));
+      await buildService(repository: repository)
+          .startJob(StartHashcatJobInput(config: buildConfig(jobId: '')));
 
       final jobId = repository.lastStartCommand!.config.jobId;
       expect(jobId, startsWith('dd_'));
@@ -200,15 +189,11 @@ void main() {
       final repository = FakeHashcatRepository()
         ..startResult = const Failure(InvalidOperation('hashcat_job_active'));
 
-      final output = await buildService(
-        repository: repository,
-      ).startJob(StartHashcatJobInput(config: buildConfig()));
+      final output = await buildService(repository: repository)
+          .startJob(StartHashcatJobInput(config: buildConfig()));
 
       expect(output, isA<HashcatStartFailed>());
-      expect(
-        (output as HashcatStartFailed).error.code,
-        'hashcat_job_active',
-      );
+      expect((output as HashcatStartFailed).error.code, 'hashcat_job_active');
     });
   });
 
@@ -217,9 +202,8 @@ void main() {
       final repository = FakeHashcatRepository()
         ..restoreResult = Success(buildJob(status: HashcatJobStatus.running));
 
-      final output = await buildService(
-        repository: repository,
-      ).restoreJob(const RestoreHashcatJobInput(jobId: 'job-1'));
+      final output = await buildService(repository: repository)
+          .restoreJob(const RestoreHashcatJobInput(jobId: 'job-1'));
 
       expect(output, isA<HashcatRestoreSuccess>());
       expect(repository.lastRestoreCommand!.jobId, 'job-1');
@@ -229,12 +213,14 @@ void main() {
       final repository = FakeHashcatRepository()
         ..restoreResult = const Failure(NotFound('hashcat_job_missing'));
 
-      final output = await buildService(
-        repository: repository,
-      ).restoreJob(const RestoreHashcatJobInput(jobId: 'nope'));
+      final output = await buildService(repository: repository)
+          .restoreJob(const RestoreHashcatJobInput(jobId: 'nope'));
 
       expect(output, isA<HashcatRestoreFailed>());
-      expect((output as HashcatRestoreFailed).error.code, 'hashcat_job_missing');
+      expect(
+        (output as HashcatRestoreFailed).error.code,
+        'hashcat_job_missing',
+      );
     });
   });
 
@@ -259,9 +245,7 @@ void main() {
 
     test('mapea el error del repositorio', () async {
       final repository = FakeHashcatRepository()
-        ..controlResult = const Failure(
-          NotFound('hashcat_job_not_active'),
-        );
+        ..controlResult = const Failure(NotFound('hashcat_job_not_active'));
 
       final output = await buildService(repository: repository).controlJob(
         const ControlHashcatJobInput(
@@ -287,9 +271,7 @@ void main() {
       final output = await buildService(
         repository: repository,
         systemInfo: systemInfo,
-      ).readStatus(
-        const ReadHashcatStatusInput(jobId: 'job-1', fromLine: 3),
-      );
+      ).readStatus(const ReadHashcatStatusInput(jobId: 'job-1', fromLine: 3));
 
       expect(output, isA<HashcatStatusSuccess>());
       final success = output as HashcatStatusSuccess;
@@ -331,9 +313,8 @@ void main() {
       final repository = FakeHashcatRepository()
         ..statusResult = const Failure(NotFound('hashcat_job_missing'));
 
-      final output = await buildService(
-        repository: repository,
-      ).readStatus(const ReadHashcatStatusInput(jobId: 'nope'));
+      final output = await buildService(repository: repository)
+          .readStatus(const ReadHashcatStatusInput(jobId: 'nope'));
 
       expect(output, isA<HashcatStatusFailed>());
       expect((output as HashcatStatusFailed).error.code, 'hashcat_job_missing');
@@ -343,12 +324,10 @@ void main() {
   group('loadJobs', () {
     test('devuelve el historial', () async {
       final job = buildJob();
-      final repository = FakeHashcatRepository()
-        ..jobsResult = Success([job]);
+      final repository = FakeHashcatRepository()..jobsResult = Success([job]);
 
-      final output = await buildService(
-        repository: repository,
-      ).loadJobs(const LoadHashcatJobsInput());
+      final output = await buildService(repository: repository)
+          .loadJobs(const LoadHashcatJobsInput());
 
       expect(output, isA<HashcatJobsSuccess>());
       expect((output as HashcatJobsSuccess).jobs.single.id, 'job-1');
@@ -359,9 +338,8 @@ void main() {
       final repository = FakeHashcatRepository()
         ..jobsResult = const Failure(GenericError());
 
-      final output = await buildService(
-        repository: repository,
-      ).loadJobs(const LoadHashcatJobsInput());
+      final output = await buildService(repository: repository)
+          .loadJobs(const LoadHashcatJobsInput());
 
       expect(output, isA<HashcatJobsFailed>());
     });
@@ -371,9 +349,8 @@ void main() {
     test('borra y devuelve éxito', () async {
       final repository = FakeHashcatRepository();
 
-      final output = await buildService(
-        repository: repository,
-      ).deleteJob(const DeleteHashcatJobInput(jobId: 'job-1'));
+      final output = await buildService(repository: repository)
+          .deleteJob(const DeleteHashcatJobInput(jobId: 'job-1'));
 
       expect(output, isA<HashcatDeleteSuccess>());
       expect(repository.lastDeleteCommand!.jobId, 'job-1');
@@ -383,9 +360,8 @@ void main() {
       final repository = FakeHashcatRepository()
         ..deleteResult = const Failure(GenericError());
 
-      final output = await buildService(
-        repository: repository,
-      ).deleteJob(const DeleteHashcatJobInput(jobId: 'job-1'));
+      final output = await buildService(repository: repository)
+          .deleteJob(const DeleteHashcatJobInput(jobId: 'job-1'));
 
       expect(output, isA<HashcatDeleteFailed>());
     });

@@ -25,7 +25,10 @@ void main() {
         HashcatWordlistSource.fromName('desconocido'),
         HashcatWordlistSource.system,
       );
-      expect(HashcatWordlistSource.fromName(null), HashcatWordlistSource.system);
+      expect(
+        HashcatWordlistSource.fromName(null),
+        HashcatWordlistSource.system,
+      );
     });
   });
 
@@ -103,10 +106,7 @@ void main() {
       expect(copy.source, HashcatWordlistSource.custom);
       expect(copy.sizeBytes, 1000);
 
-      final minimal = HashcatWordlist.fromMap({
-        'name': 'x',
-        'path': '/x',
-      });
+      final minimal = HashcatWordlist.fromMap({'name': 'x', 'path': '/x'});
       expect(minimal!.source, HashcatWordlistSource.system);
       expect(minimal.sizeBytes, isNull);
       expect(minimal.approxLines, isNull);
@@ -140,11 +140,16 @@ void main() {
       );
       expect(a, b);
       expect(a.hashCode, b.hashCode);
-      expect(a, isNot(const HashcatWordlist(
-        name: 'a',
-        path: '/b',
-        source: HashcatWordlistSource.system,
-      )));
+      expect(
+        a,
+        isNot(
+          const HashcatWordlist(
+            name: 'a',
+            path: '/b',
+            source: HashcatWordlistSource.system,
+          ),
+        ),
+      );
     });
   });
 }

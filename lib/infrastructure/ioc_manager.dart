@@ -629,6 +629,7 @@ abstract final class IoCManager {
           service: i.resolve<IHandshakeService>(),
           historyService: i.resolve<IHandshakeHistoryService>(),
           parser: i.resolve<IHandshakeParser>(),
+          logger: i.resolve<IAppLogger>(),
         ),
       )
       ..registerFactory<HandshakeHistoryCubit>(

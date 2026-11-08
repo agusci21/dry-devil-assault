@@ -4,17 +4,18 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:dry_devil/application/theme/app_theme.dart';
 import 'package:dry_devil/core/formatters/format.dart';
 import 'package:dry_devil/core/widgets/dd_alert.dart';
+import 'package:dry_devil/core/widgets/dd_text.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_cubit.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_state.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/widgets/handshake_event_view.dart';
-import 'package:dry_devil/modules/handshake/components/handshake_panel/widgets/handshake_metrics.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/widgets/handshake_result_screen.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_record.dart';
 
 /// Live capture screen and final summary.
 ///
 /// The status and elapsed time live in the shell's single app bar; this view
-/// never paints a second header. Stop/new/edit are grouped in the speed dial.
+/// never paints a second header. Stop/new/edit are grouped in the app bar and
+/// its speed dials.
 final class HandshakeExecutionView extends StatelessWidget {
   const HandshakeExecutionView({super.key, required this.cubit});
 
@@ -37,6 +38,7 @@ final class HandshakeExecutionView extends StatelessWidget {
           previous.conversion != current.conversion ||
           previous.conversionError != current.conversionError ||
           previous.hashPath != current.hashPath ||
+          previous.capturePath != current.capturePath ||
           previous.finishing != current.finishing ||
           previous.historySaved != current.historySaved ||
           previous.historyError != current.historyError,
@@ -50,7 +52,7 @@ final class HandshakeExecutionView extends StatelessWidget {
             conversion: state.conversion,
             hashPath: state.hashPath,
             conversionError: state.conversionError,
-            capturePath: state.conversion?.capturePath,
+            capturePath: state.rawCapturePath,
             saved: state.historySaved,
             warning: state.historyError,
             onNew: cubit.newCapture,
@@ -92,8 +94,16 @@ class _LivePane extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        HandshakeMetrics(stats: state.stats),
-        const SizedBox(height: DdSpacing.sm),
+        if (state.capturePath != null) ...[
+          DdText(
+            'Guardando en ${state.capturePath}',
+            variant: DdTextVariant.caption,
+            color: AppColors.textSecondary,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: DdSpacing.xs),
+        ],
         if (state.conversionError != null) ...[
           DdAlert(message: state.conversionError!),
           const SizedBox(height: DdSpacing.sm),

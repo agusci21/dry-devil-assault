@@ -96,6 +96,7 @@ final class HandshakeService implements IHandshakeService {
         monitorInterface: input.monitorInterface,
         targetBssid: input.targetBssid,
         canConvert: input.canConvert,
+        keepRawCapture: input.keepRawCapture,
       ),
     );
     return result.fold(

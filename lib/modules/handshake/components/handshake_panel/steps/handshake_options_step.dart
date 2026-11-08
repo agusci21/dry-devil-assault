@@ -53,28 +53,37 @@ final class HandshakeOptionsStep extends StatelessWidget {
                     ? 'Escucha y salta de canal. No asocia, no desautentica y '
                           'no responde a clientes.'
                     : targets.isEmpty
-                    ? 'Modo activo sin red seleccionada: no se enviarán '
-                          'desautenticaciones; solo se capturará el tráfico '
-                          'visible.'
+                    ? 'Modo activo global: hcxdumptool puede asociarse o '
+                          'desautenticar clientes de cualquier AP visible para '
+                          'forzar el handshake. Puede generar más tráfico.'
                     : 'Puede desautenticar clientes de las redes seleccionadas '
                           'para forzar el handshake.',
                 variant: DdTextVariant.caption,
                 color: AppColors.textSecondary,
               ),
               const SizedBox(height: DdSpacing.sm),
-              DdButton(
-                label: config.stopAfterFirstHandshake
-                    ? 'Detener al primer handshake'
-                    : 'Seguir capturando',
-                icon: config.stopAfterFirstHandshake
-                    ? Icons.check_box
-                    : Icons.check_box_outline_blank,
-                dense: true,
-                selected: config.stopAfterFirstHandshake,
-                onPressed: () => cubit.setStopAfterFirstHandshake(
-                  !config.stopAfterFirstHandshake,
+              if (targets.isEmpty)
+                DdText(
+                  'Con «Todas las redes» no hay auto-stop por handshake: la '
+                  'captura sigue hasta que la detengas o venza la duración. '
+                  'Seleccioná una o más redes para habilitarlo.',
+                  variant: DdTextVariant.caption,
+                  color: AppColors.textSecondary,
+                )
+              else
+                DdButton(
+                  label: config.stopAfterFirstHandshake
+                      ? 'Detener al primer handshake'
+                      : 'Seguir capturando',
+                  icon: config.stopAfterFirstHandshake
+                      ? Icons.check_box
+                      : Icons.check_box_outline_blank,
+                  dense: true,
+                  selected: config.stopAfterFirstHandshake,
+                  onPressed: () => cubit.setStopAfterFirstHandshake(
+                    !config.stopAfterFirstHandshake,
+                  ),
                 ),
-              ),
               const SizedBox(height: DdSpacing.sm),
               DdNumberStepper(
                 label: 'Duración máxima',

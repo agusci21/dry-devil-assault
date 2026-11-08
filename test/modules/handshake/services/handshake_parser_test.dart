@@ -350,6 +350,56 @@ BSS aa:bb:cc:dd:ee:04(on wlan0)
       expect(lower!.bssid, 'aa:bb:cc:dd:ee:01');
     });
 
+    test('detects AP and client rows from the airodump tables', () {
+      final ap = parser.parseAirmonCaptureLine(
+        'AA:BB:CC:DD:EE:FF  -45       10        0    0   6  130   '
+        'WPA2 CCMP   PSK  MiRed',
+        now,
+      );
+      expect(ap, isNotNull);
+      expect(ap!.kind, HandshakeEventKind.accessPoint);
+      expect(ap.bssid, 'aa:bb:cc:dd:ee:ff');
+      expect(ap.ssid, 'MiRed');
+      expect(ap.client, isNull);
+
+      final associated = parser.parseAirmonCaptureLine(
+        'AA:BB:CC:DD:EE:FF  11:22:33:44:55:66  -45    1e- 54      0       10',
+        now,
+      );
+      expect(associated, isNotNull);
+      expect(associated!.kind, HandshakeEventKind.client);
+      expect(associated.bssid, 'aa:bb:cc:dd:ee:ff');
+      expect(associated.client, '11:22:33:44:55:66');
+
+      final unassociated = parser.parseAirmonCaptureLine(
+        '(not associated)   11:22:33:44:55:77  -60    0 -  1      0        4',
+        now,
+      );
+      expect(unassociated, isNotNull);
+      expect(unassociated!.kind, HandshakeEventKind.client);
+      expect(unassociated.bssid, isNull);
+      expect(unassociated.client, '11:22:33:44:55:77');
+    });
+
+    test('ignores the airodump table headers', () {
+      expect(
+        parser.parseAirmonCaptureLine(
+          'BSSID              PWR  Beacons    #Data, #/s  CH   MB   '
+          'ENC  CIPHER  AUTH ESSID',
+          now,
+        ),
+        isNull,
+      );
+      expect(
+        parser.parseAirmonCaptureLine(
+          'BSSID              STATION            PWR   Rate    Lost    '
+          'Frames  Notes  Probes',
+          now,
+        ),
+        isNull,
+      );
+    });
+
     test('surfaces errors and warnings, ignores noise', () {
       final error = parser.parseAirmonCaptureLine(
         'ERROR: failed to set channel',
@@ -392,7 +442,10 @@ BSS aa:bb:cc:dd:ee:04(on wlan0)
         HcxVersion.v7,
         now,
       );
-      expect(challenge!.kind, HandshakeEventKind.eapol);
+      // M1+M2 already contains both nonces and the MIC, so it is a usable
+      // handshake and must trigger "detener al primer handshake".
+      expect(challenge!.kind, HandshakeEventKind.complete);
+      expect(challenge.text, contains('M1+M2'));
 
       final rogue = parser.parseCaptureLine(
         '14:22:01 M12RG aabbccddeeff 112233445566',
@@ -402,6 +455,13 @@ BSS aa:bb:cc:dd:ee:04(on wlan0)
       expect(rogue!.kind, HandshakeEventKind.eapol);
       expect(rogue.ssid, isNull);
       expect(rogue.text, contains('red oculta'));
+
+      final rogueLong = parser.parseCaptureLine(
+        '14:22:01 M12ROGUE aabbccddeeff 112233445566 MiRed',
+        HcxVersion.v7,
+        now,
+      );
+      expect(rogueLong!.kind, HandshakeEventKind.eapol);
 
       final pmkid = parser.parseCaptureLine(
         '14:22:01 PMKID aabbccddeeff 112233445566 MiRed',
@@ -413,6 +473,33 @@ BSS aa:bb:cc:dd:ee:04(on wlan0)
       expect(parser.parseCaptureLine('basura', HcxVersion.v7, now), isNull);
     });
 
+    test('parses the fixed-width 6.3.x AP table', () {
+      final complete = parser.parseCaptureLine(
+        ' [  6] 14:22:01 + + + + + aabbccddeeff MiRed',
+        HcxVersion.v63,
+        now,
+      );
+      expect(complete!.kind, HandshakeEventKind.complete);
+      expect(complete.bssid, 'aa:bb:cc:dd:ee:ff');
+      expect(complete.ssid, 'MiRed');
+
+      final pmkid = parser.parseCaptureLine(
+        ' [  6] 14:22:01 + +   + + aabbccddeeff MiRed',
+        HcxVersion.v63,
+        now,
+      );
+      expect(pmkid!.kind, HandshakeEventKind.pmkid);
+
+      expect(
+        parser.parseCaptureLine(
+          ' [  6] 14:22:01           aabbccddeeff MiRed',
+          HcxVersion.v63,
+          now,
+        ),
+        isNull,
+      );
+    });
+
     test('parses v6 EAPOL, complete, PMKID and unknown ESSID', () {
       final challenge = parser.parseCaptureLine(
         '14:22:01 2437/6  aabbccddeeff 112233445566 MiRed '
@@ -420,7 +507,7 @@ BSS aa:bb:cc:dd:ee:04(on wlan0)
         HcxVersion.v6,
         now,
       );
-      expect(challenge!.kind, HandshakeEventKind.eapol);
+      expect(challenge!.kind, HandshakeEventKind.complete);
       expect(challenge.ssid, 'MiRed');
 
       final complete = parser.parseCaptureLine(

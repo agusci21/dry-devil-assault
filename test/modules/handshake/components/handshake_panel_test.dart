@@ -143,6 +143,20 @@ void main() {
     expect(service.startCalls, 1);
   });
 
+  testWidgets('global capture hides the auto-stop toggle', (tester) async {
+    final service = FakeHandshakeService();
+    final cubit = cubitWith(service);
+    await cubit.initialize();
+    cubit.goToStep(HandshakeStep.options);
+    await tester.pumpWidget(panel(cubit));
+    await tester.pump();
+
+    expect(cubit.state.config.stopAfterFirstHandshake, isFalse);
+    expect(find.text('Seguir capturando'), findsNothing);
+    expect(find.text('Detener al primer handshake'), findsNothing);
+    expect(find.textContaining('no hay auto-stop'), findsOneWidget);
+  });
+
   testWidgets('shows empty and error states', (tester) async {
     final service = FakeHandshakeService()
       ..environmentOutput = const CheckHandshakeEnvironmentFailed(

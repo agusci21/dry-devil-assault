@@ -505,6 +505,7 @@ HandshakeSession captureSessionFrom(
   String pcapngPath = '/tmp/capture.pcapng',
   String hashPath = '/tmp/capture.hc22000',
   String? monitorInterface,
+  Stream<HandshakeConversion>? liveHashes,
 }) => HandshakeSession(
   pcapngPath: pcapngPath,
   hashPath: hashPath,
@@ -513,6 +514,7 @@ HandshakeSession captureSessionFrom(
   exitCode: handle.exitCode,
   stop: handle.kill,
   monitorInterface: monitorInterface,
+  liveHashes: liveHashes,
 );
 
 const WifiAccessPoint targetAccessPoint = WifiAccessPoint(

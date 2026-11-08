@@ -141,15 +141,88 @@ void main() {
 
     await selectHandshake(tester, shellCubit);
     expect(find.textContaining('Capturando · 0s · MiRed'), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.portable_wifi_off));
-    await tester.pumpAndSettle();
-    expect(find.text('Detener captura'), findsOneWidget);
-    await tester.tap(find.text('Detener captura'));
+    await tester.tap(
+      find.byKey(const ValueKey<String>('handshake-appbar-stop')),
+    );
     await tester.pumpAndSettle();
     expect(handle.killCalls, 1);
     await handle.finish(0);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
+  });
+
+  testWidgets('capturing header opens the live capture stats dialog', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(1024, 768));
+    final handle = FakeProcessHandle();
+    final service = FakeHandshakeService()
+      ..captureOutput = StartHandshakeCaptureSuccess(
+        captureSessionFrom(handle),
+      );
+    final cubit = makeCubit(service);
+    await cubit.initialize();
+    cubit.selectAccessPoint(target);
+    cubit.goToStep(HandshakeStep.confirm);
+    await cubit.start();
+    registerIoc(cubit);
+    final shellCubit = AppShellCubit(appLifecycle: FakeAppLifecycle());
+
+    await selectHandshake(tester, shellCubit);
+    await tester.tap(find.byIcon(Icons.bar_chart));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Estadísticas de captura'));
+    await tester.pumpAndSettle();
+
+    final dialog = find.byType(Dialog);
+    expect(dialog, findsOneWidget);
+    expect(
+      find.descendant(
+        of: dialog,
+        matching: find.text('Estadísticas de captura'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: dialog, matching: find.text('APs')),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Cerrar'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+
+    await handle.finish(0);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+  });
+
+  testWidgets('capturing header fits the 480x320 LCD', (tester) async {
+    setViewport(tester, const Size(480, 320));
+    final handle = FakeProcessHandle();
+    final service = FakeHandshakeService()
+      ..captureOutput = StartHandshakeCaptureSuccess(
+        captureSessionFrom(handle),
+      );
+    final cubit = makeCubit(service);
+    await cubit.initialize();
+    cubit.selectAccessPoint(target);
+    cubit.goToStep(HandshakeStep.confirm);
+    await cubit.start();
+    registerIoc(cubit);
+    final shellCubit = AppShellCubit(appLifecycle: FakeAppLifecycle());
+
+    await selectHandshake(tester, shellCubit);
+    expect(
+      find.byKey(const ValueKey<String>('handshake-appbar-stop')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('handshake-stats-dial')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    await handle.finish(0);
+    await tester.pump();
   });
 
   testWidgets('capturing header summarizes multiple targets', (tester) async {

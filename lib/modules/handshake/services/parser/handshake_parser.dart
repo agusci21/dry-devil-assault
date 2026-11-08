@@ -78,7 +78,14 @@ final class HandshakeParser implements IHandshakeParser {
     r'^\s*(\d+)\s+(\d+)\s+.+?\s([0-9a-fA-F]{12})\s+(.*?)\s*(?:\[\d+\])?\s*$',
   );
   static final RegExp _v7Capture = RegExp(
-    r'^(\d{2}:\d{2}:\d{2})\s+(M123|M12RG|M12|PMKID)\s+([0-9a-fA-F]{12})\s+([0-9a-fA-F]{12})\s*(.*)$',
+    r'^(\d{2}:\d{2}:\d{2})\s+(M123|M12ROGUE|M12RG|M12|PMKID)\s+([0-9a-fA-F]{12})\s+([0-9a-fA-F]{12})\s*(.*)$',
+  );
+  // 6.3.x prints a fixed-width AP table instead of the 7.x `M123` lines:
+  //   [  6] 14:22:01 + + + + aabbccddeeff MiRed
+  // Columns after the time are R, M1, M1M2M3, PMKID and AKM, each one
+  // character (`+` or space) and separated by a literal space.
+  static final RegExp _v63CaptureRow = RegExp(
+    r'^\s*\[\s*\d+\]\s+(\d{2}:\d{2}:\d{2}) (.) (.) (.) (.) (.) ([0-9a-fA-F]{12}) ?(.*)$',
   );
   static final RegExp _v6Capture = RegExp(
     r'^(\d{2}:\d{2}:\d{2})\s+\d+/\d+\s+([0-9a-fA-F]{12})\s+([0-9a-fA-F]{12})\s+(.*?)\s*\[(EAPOL|PMKID|PMKIDROGUE):([^\]]+)\]',
@@ -98,6 +105,18 @@ final class HandshakeParser implements IHandshakeParser {
     r'WPA handshake:\s*([0-9a-fA-F]{2}(?:[:-][0-9a-fA-F]{2}){5})',
     caseSensitive: false,
   );
+  static final RegExp _airmonApRow = RegExp(
+    r'^([0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5})\s+(-?\d+)(?:\s|$)',
+  );
+  static final RegExp _airmonClientRow = RegExp(
+    r'^([0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5})\s+'
+    r'([0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5})\s+(-?\d+)(?:\s|$)',
+  );
+  static final RegExp _airmonUnassociatedRow = RegExp(
+    r'^\(not associated\)\s+([0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5})'
+    r'\s+(-?\d+)(?:\s|$)',
+  );
+  static final RegExp _airmonColumnSplit = RegExp(r'\s{2,}');
 
   @override
   HcxVersion? parseVersion(String output) {
@@ -355,7 +374,54 @@ final class HandshakeParser implements IHandshakeParser {
         bssid: bssid,
       );
     }
+    final inventory = _parseAirmonInventoryRow(clean, timestamp);
+    if (inventory != null) return inventory;
     return parseStderrLine(clean, timestamp);
+  }
+
+  /// Classifies one row of the two `airodump-ng` tables by shape.
+  ///
+  /// airodump-ng redraws the AP and client tables separated by `\r`, so the
+  /// parser keeps no section state: an AP row has a numeric PWR as its second
+  /// column, an associated client has a station MAC there, and an
+  /// unassociated client starts with `(not associated)`.
+  HandshakeEvent? _parseAirmonInventoryRow(String line, DateTime timestamp) {
+    if (line.startsWith('BSSID')) return null;
+    final unassociated = _airmonUnassociatedRow.firstMatch(line);
+    if (unassociated != null) {
+      final client = normalizeBssid(unassociated.group(1)!);
+      return HandshakeEvent(
+        text: 'Cliente $client no asociado',
+        kind: HandshakeEventKind.client,
+        timestamp: timestamp,
+        client: client,
+      );
+    }
+    final clientRow = _airmonClientRow.firstMatch(line);
+    if (clientRow != null) {
+      final bssid = normalizeBssid(clientRow.group(1)!);
+      final client = normalizeBssid(clientRow.group(2)!);
+      return HandshakeEvent(
+        text: 'Cliente $client asociado a $bssid',
+        kind: HandshakeEventKind.client,
+        timestamp: timestamp,
+        bssid: bssid,
+        client: client,
+      );
+    }
+    final apRow = _airmonApRow.firstMatch(line);
+    if (apRow == null) return null;
+    final bssid = normalizeBssid(apRow.group(1)!);
+    final columns = line.split(_airmonColumnSplit);
+    final ssidRaw = columns.length < 2 ? '' : columns.last.trim();
+    if (ssidRaw.isEmpty) return null;
+    return HandshakeEvent(
+      text: 'AP «$ssidRaw» ($bssid)',
+      kind: HandshakeEventKind.accessPoint,
+      timestamp: timestamp,
+      bssid: bssid,
+      ssid: ssidRaw,
+    );
   }
 
   @override
@@ -381,9 +447,26 @@ final class HandshakeParser implements IHandshakeParser {
         timestamp: timestamp,
       );
     }
+    // `--exitoneapol` makes hcxdumptool finish by itself. The process may
+    // close the pipe before the M1M2 line reaches the UI, so treat the final
+    // message as the handshake event too.
+    if (upper.contains('EXIT ON PMKID')) {
+      return HandshakeEvent(
+        text: 'PMKID detectado; captura finalizada.',
+        kind: HandshakeEventKind.pmkid,
+        timestamp: timestamp,
+      );
+    }
+    if (upper.contains('EXIT ON EAPOL')) {
+      return HandshakeEvent(
+        text: 'Handshake detectado; captura finalizada.',
+        kind: HandshakeEventKind.complete,
+        timestamp: timestamp,
+      );
+    }
     return switch (version) {
       HcxVersion.v7 => _parseV7Capture(clean, timestamp),
-      HcxVersion.v63 => _parseV7Capture(clean, timestamp),
+      HcxVersion.v63 => _parseV63Capture(clean, timestamp),
       HcxVersion.v6 => _parseV6Capture(clean, timestamp),
     };
   }
@@ -544,13 +627,21 @@ final class HandshakeParser implements IHandshakeParser {
         HandshakeEventKind.pmkid,
         'PMKID capturado en «$name» ($bssid)',
       ),
-      'M12RG' => (
+      // M1+M2 contains both nonces and the MIC, so hcxpcapngtool can build a
+      // usable EAPOL hash with it. Treat it as complete: waiting for M3 made
+      // "detener al primer handshake" run until the time limit on networks
+      // that never send M3.
+      'M12' => (
+        HandshakeEventKind.complete,
+        'Handshake M1+M2 capturado en «$name» ($bssid)',
+      ),
+      'M12RG' || 'M12ROGUE' => (
         HandshakeEventKind.eapol,
-        'M1+M2 de cliente en «$name» ($bssid) — reto',
+        'M1+M2 de AP simulado en «$name» ($bssid)',
       ),
       _ => (
         HandshakeEventKind.eapol,
-        'M1+M2 en «$name» ($bssid) — reto, pendiente de confirmar',
+        'M1+M2 en «$name» ($bssid) — pendiente de confirmar',
       ),
     };
     return HandshakeEvent(
@@ -559,6 +650,37 @@ final class HandshakeParser implements IHandshakeParser {
       timestamp: timestamp,
       bssid: bssid,
       client: client,
+      ssid: ssid.isEmpty ? null : ssid,
+    );
+  }
+
+  HandshakeEvent? _parseV63Capture(String line, DateTime timestamp) {
+    // Some 6.3.x builds can print the newer line format; accept it first.
+    final modern = _parseV7Capture(line, timestamp);
+    if (modern != null) return modern;
+
+    final match = _v63CaptureRow.firstMatch(line);
+    if (match == null) return null;
+    final bssid = normalizeBssid(match.group(7)!);
+    final ssid = match.group(8)!.trim();
+    final name = ssid.isEmpty ? '(red oculta)' : ssid;
+    final hasM3 = match.group(4) == '+';
+    final hasPmkid = match.group(5) == '+';
+    if (!hasM3 && !hasPmkid) return null;
+    if (hasPmkid && !hasM3) {
+      return HandshakeEvent(
+        text: 'PMKID capturado en «$name» ($bssid)',
+        kind: HandshakeEventKind.pmkid,
+        timestamp: timestamp,
+        bssid: bssid,
+        ssid: ssid.isEmpty ? null : ssid,
+      );
+    }
+    return HandshakeEvent(
+      text: 'Handshake completo en «$name» ($bssid)',
+      kind: HandshakeEventKind.complete,
+      timestamp: timestamp,
+      bssid: bssid,
       ssid: ssid.isEmpty ? null : ssid,
     );
   }
@@ -577,7 +699,8 @@ final class HandshakeParser implements IHandshakeParser {
     final source = match.group(5)!;
     final detail = match.group(6)!;
     final isPmkid = source != 'EAPOL' || detail.toUpperCase().contains('PMKID');
-    final complete = detail.contains('M1M2M3') || detail.contains('M3M4');
+    // M1+M2 is enough to build an EAPOL hash, so do not wait for M3.
+    final complete = detail.contains('M1M2') || detail.contains('M3M4');
     final kind = isPmkid
         ? HandshakeEventKind.pmkid
         : complete

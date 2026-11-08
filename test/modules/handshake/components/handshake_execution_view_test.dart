@@ -50,7 +50,7 @@ Future<HandshakeCubit> capturing(
 }
 
 void main() {
-  testWidgets('shows live metrics/events, stops and renders the result', (
+  testWidgets('shows live events, stops and renders the result', (
     tester,
   ) async {
     final handle = FakeProcessHandle();
@@ -63,10 +63,12 @@ void main() {
     handle.emitStdout('14:22:01 M12   aabbccddeeff 112233445566 MiRed');
     handle.emitStdout('14:22:02 PMKID aabbccddeeff 112233445566 MiRed');
     await tester.pump();
-    expect(find.textContaining('M1+M2 en «MiRed»'), findsOneWidget);
+    expect(find.textContaining('Handshake M1+M2 capturado'), findsOneWidget);
     expect(find.textContaining('PMKID capturado'), findsOneWidget);
-    expect(find.text('APs'), findsOneWidget);
-    expect(find.text('Clientes'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('handshake-appbar-stop')),
+      findsNothing,
+    );
 
     cubit.stop();
     await tester.pump();
@@ -192,14 +194,14 @@ void main() {
     );
     addTearDown(cubit.close);
     await cubit.initialize();
-    cubit.setStopAfterFirstHandshake(true);
     cubit.selectAccessPoint(target);
+    cubit.setStopAfterFirstHandshake(true);
     cubit.goToStep(HandshakeStep.confirm);
     await cubit.start();
     await tester.pumpWidget(
       wrap(SizedBox(height: 600, child: HandshakeExecutionView(cubit: cubit))),
     );
-    handle.emitStdout('14:22:02 M123  aabbccddeeff 112233445566 MiRed');
+    handle.emitStdout('14:22:02 M123  112233445566 aabbccddeeff MiRed');
     await tester.pump();
     await handle.finish(0);
     await tester.pump();

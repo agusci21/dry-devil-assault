@@ -33,7 +33,7 @@ lee de Hive ni de `AppSettings`.
 | `channel` | int? | Canal solo con un objetivo; `null` en multi/global. |
 | `exitCode` | int? | Código del proceso. |
 | `hashPath` | string? | Ruta del `.22000`; `null` si no hubo hashes. |
-| `capturePath` | string? | `.cap` conservado cuando no hay `hcxpcapngtool`; `null` si se convirtió. |
+| `capturePath` | string? | Volcado crudo conservado (cancelado, fallo, sin hashes o sin `hcxpcapngtool`); `null` si se convirtió y se borró. |
 | `hashCount` | int | Hashes escritos para el objetivo. |
 | `eapolCount` | int | Líneas `WPA*02`. |
 | `pmkidCount` | int | Líneas `WPA*01`. |
@@ -89,25 +89,32 @@ erDiagram
 ```
 <application-support>/dry_devil/handshakes/
   <id>.hc22000                  # hashes persistidos si hay conversión
-  tmp/<id>.pcapng               # HCX: volcado temporal, se borra al convertir
-  tmp/<id>-01.cap               # airmon: se borra tras convertir; se conserva sin hcxpcapngtool
-  tmp/<id>-01.csv               # airmon: auxiliares ignorados (también .kismet.netxml)
+  captures/<id>.pcapng          # HCX: se escribe desde el inicio; se conserva si se cancela/falla
+  captures/<id>-01.cap          # airmon: se conserva si se cancela/falla o falta hcxpcapngtool
+  captures/<id>-01.csv          # airmon: auxiliares ignorados (también .kismet.netxml)
+  <id>.hc22000.live             # airmon: sonda temporal de hashes; se borra al parar
 ```
 
 - El `.hc22000` se genera con `hcxpcapngtool -o` cuando está instalado. Si falta, airmon conserva el `.cap` y `capturePath` lo apunta.
-- **HCX** escribe `tmp/<id>.pcapng` y lo convierte directamente.
+- **HCX** escribe `captures/<id>.pcapng` desde el arranque y lo convierte directamente.
 - **airmon** usa el prefijo `<id>`: `airodump-ng --write` genera
-  `tmp/<id>-01.cap` y auxiliares (`*.csv`, `*.kismet.netxml`) que no se leen ni
-  se persisten. La app convierte el `.cap` con `hcxpcapngtool` si está; si no,
+  `captures/<id>-01.cap` y auxiliares (`*.csv`, `*.kismet.netxml`) que no se leen
+  ni se persisten. La app convierte el `.cap` con `hcxpcapngtool` si está; si no,
   deja el `.cap` y lo registra en `capturePath`.
+- En airmon, mientras el `.cap` crece, una sonda best-effort ejecuta
+  `hcxpcapngtool -o <id>.hc22000.live <id>-01.cap` cada 3 s. Si hay hashes,
+  emite el progreso al cubit (evento, métricas y auto-stop) y borra el archivo
+  `.live` al detener. La conversión final sigue generando el `.hc22000`
+  definitivo.
 - Si hay **un** AP objetivo, el repositorio filtra el `.22000` por su `MAC_AP`.
   Con varios objetivos o captura global no filtra: conserva todos los hashes
   capturados.
 - Si no se capturó ningún hash, se borra el `.22000` y `hashPath` queda `null`.
-- El volcado temporal (`.pcapng` o `.cap`) se borra al terminar la conversión
-  (éxito o error), **salvo** el `.cap` de airmon cuando no hay
-  `hcxpcapngtool`; en ese caso queda como `capturePath`. Los auxiliares de
-  `airodump-ng` no se usan y no forman parte del modelo.
+- El volcado (`.pcapng` o `.cap`) se borra **solo** si la captura terminó
+  normalmente y la conversión produjo hashes. Se conserva y queda como
+  `capturePath` cuando se cancela, falla el proceso/conversión, no hay hashes o
+  falta `hcxpcapngtool`. Así un corte de energía no pierde la captura. Los
+  auxiliares de `airodump-ng` no se usan y no forman parte del modelo.
 
 ## Acceso
 
