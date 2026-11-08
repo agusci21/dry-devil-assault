@@ -169,5 +169,10 @@ ssh "${SSH_OPTS[@]}" "$RASPI_HOST" \
   "sudo ${APT_INSTALL} '${REMOTE_DEB}'; rc=\$?; rm -f '${REMOTE_DEB}'; exit \$rc"
 
 echo "✓ Instalado en /opt/dry_devil/dry_devil"
-echo "  Arrancar: sudo systemctl start dry_devil"
+echo "→ Reactivando API de control y terminal Bluetooth ..."
+ssh "${SSH_OPTS[@]}" "$RASPI_HOST" '
+  sudo systemctl restart dry-devil-control 2>/dev/null || sudo systemctl start dry-devil-control 2>/dev/null || true
+  sudo systemctl restart dry-devil-btshell 2>/dev/null || sudo systemctl start dry-devil-btshell 2>/dev/null || true
+'
+echo "  Arrancar app de escritorio: sudo systemctl start dry_devil"
 echo "status=installed"

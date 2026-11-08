@@ -63,22 +63,21 @@ servicio systemd y un `.desktop`. El nombre incluye timestamp y hash; el glob
 puede expandir a varios paquetes (`dist/` suele acumular builds antiguos), así
 que se elige el más nuevo con `ls -t` para que `dpkg` reciba un solo archivo.
 
-**Instalar no activa el kiosco ni modifica el arranque.** El `postinst` habilita
-las unidades de campo (`dry-devil-control`, `dry-devil-btshell` y
-`dry-devil-firstboot`), pero no toca `config.txt`/`cmdline.txt`, no cambia el
-target por defecto ni la red. En una Raspberry Pi, `dry-devil-firstboot` ejecuta
-`dry-devil-field prepare` en el primer arranque; ese `prepare` fija
-`graphical.target` y activa el kiosco (ver
-[`features/field-ready/remote-bootstrap.md`](features/field-ready/remote-bootstrap.md)).
-Para activar el kiosco en la Pi (solo ahí):
+**Instalar no activa ninguna opción.** El `postinst` deja activos los servicios
+de control remoto y terminal Bluetooth (para que el equipo sea accesible aunque
+no haya UI), pero no habilita el arranque automático de la app, la pantalla ni
+ningún “modo”. Cada opción se activa desde la UI (Ajustes → Servicios del
+equipo) o con sus scripts:
 
 ```bash
-sudo dry-devil-kiosk on
+sudo dry-devil-autostart on    # iniciar la app con el sistema
+sudo dry-devil-display on      # pantalla y screensaver
+sudo dry-devil-terminal on     # terminal Bluetooth
+sudo dry-devil-control on      # API de control
 ```
 
-Fuera de la Pi (por ejemplo, tu portátil) el paquete queda inerte: la app se
-puede lanzar a mano desde el `.desktop`, pero no arranca sola ni se ejecuta como
-root al inicio.
+Fuera de la Pi el paquete también funciona: la app se lanza a mano desde el
+`.desktop` y no arranca sola salvo que se active el autostart.
 
 ### Copiar e instalar desde el portátil
 
@@ -178,44 +177,30 @@ oculta). Detalle: [`features/data-port/overview.md`](features/data-port/overview
 
 ## Arranque: escritorio siempre y apagado por inactividad
 
-El `.deb` instala las piezas de arranque y de campo:
+El `.deb` instala estas piezas. No hay “modo campo” ni preparación conjunta:
 
 | Pieza | Función |
 |---|---|
-| `display-autostart.timer` → `display-autostart.service` | 5 s después del boot: asegura `graphical.target` (idempotente), detecta LCD y táctil, y gestiona el screensaver: tras 60 s sin toques apaga el panel; el siguiente toque lo enciende |
-| `dry_devil.service` | Kiosco: `WantedBy=graphical.target` + `After=display-manager.service`; arranca con el escritorio |
+| `display-autostart.timer` → `display-autostart.service` | Opción de pantalla: detecta LCD/táctil y gestiona el apagado por inactividad. Se habilita con `dry-devil-display on` |
+| `dry_devil.service` | App de escritorio. Se habilita con `dry-devil-autostart on`; no depende de la pantalla para el control remoto |
 | `dry-devil-control.service` | Daemon headless (root): NDJSON en `127.0.0.1:8765` y API HTTP/HTTPS `8766`/`8767` si `remoteApiEnabled` |
 | `dry-devil-btshell.service` | Terminal Bluetooth sobre RFCOMM canal 1 (`Requires=bluetooth.service`) |
 | `bluetooth.service.d/compat.conf` | `bluetoothd --compat` para que `sdptool add SP` funcione con BlueZ ≥ 5.66 |
-| `dry-devil-firstboot.service` | Oneshot de primer arranque: `dry-devil-field prepare` + pareo 300 s; `Before=dry-devil-control.service dry_devil.service` (el screensaver no se ordena contra él) |
-| `/usr/local/sbin/dry-devil-{bluetooth,terminal,control,pairing,btagent,display,poweroff,field,kiosk}` | Scripts idempotentes con acciones `{on,off,status}` y `--json` |
+| `/usr/local/sbin/dry-devil-{bluetooth,terminal,control,autostart,pairing,btagent,display,poweroff}` | Scripts idempotentes con acciones `{on,off,status}` y `--json` |
 | `/usr/local/sbin/dry-devil-data-port` | Elige el rol gadget/host del único puerto USB de datos en Pi Zero; informa `supported` y `reboot_required` |
 | `dry-devil-screen` | Controla solo el panel (`on`/`off`/`status`) vía `xset`/DPMS y fallback `/sys/class/graphics/fb*/blank`; nunca cambia el target |
 | `/usr/local/sbin/dry-devil-btshell` | Copia empaquetada de `scripts/bt/btshell.py` |
 | `/opt/dry_devil/dry_devil_provision` | CLI headless: activa la API por WiFi y gestiona el token en el Hive de root |
-| `/etc/default/dry-devil` | Conffile de autoprovisión (`DRY_DEVIL_AUTOPROVISION`, `DRY_DEVIL_PAIRING_SECONDS`) |
 | `/etc/default/dry-devil-btshell` | Conffile de la terminal (`BTSHELL_USER`, `BTSHELL_CHANNEL`) |
 
-> **Regla de campo:** `graphical.target` es el default; la Pi arranca siempre con
-> escritorio y nunca vuelve a TTY. Ningún script elimina ni deshabilita el
-> `display-autostart.timer` como efecto colateral: solo gestiona el apagado por
-> inactividad. `dry-devil-kiosk off` desactiva app y screensaver, pero no cambia
-> el target ni apaga el panel; `dry-devil-display off` solo apaga la pantalla.
-> Sin uso se apaga la pantalla (blank), no el equipo, y un toque la enciende.
-> Ver [`features/field-ready/overview.md`](features/field-ready/overview.md).
+La ventana detecta el monitor al arrancar: si mide **480x320 o menos**, se abre
+fullscreen y sin decoraciones (sin cerrar, minimizar ni maximizar); en un monitor
+normal se abre como ventana centrada, como máximo al 90 % del tamaño del monitor.
+No es un modo configurable; el autostart sigue siendo una opción aparte.
 
-Las unidades del kiosco no se ejecutan si no existe `/etc/dry_devil/kiosk`.
-`dry-devil-control`, `dry-devil-btshell` y `dry-devil-firstboot` son
-independientes del kiosco; en una Raspberry Pi, firstboot ejecuta el `prepare`
-aunque no haya pantalla. El kiosco se activa con:
-
-```bash
-sudo dry-devil-kiosk on      # crea el marcador, fija graphical.target y habilita las unidades
-sudo dry-devil-kiosk status
-sudo dry-devil-kiosk off     # desactiva app/screensaver; el escritorio sigue
-```
-
-El screensaver se configura en `/etc/default/display-autostart`:
+`graphical.target` es el default del escritorio. Apagar o deshabilitar la app no
+cambia el target ni apaga la pantalla: son opciones independientes. El
+screensaver se configura en `/etc/default/display-autostart`:
 
 ```sh
 CONFIRM_SECONDS=60   # segundos sin toques antes de apagar el panel (0 = nunca)
@@ -224,9 +209,9 @@ FORCE_DESKTOP=0      # 1 = gestionar el apagado aunque no se detecte LCD
 
 Con LCD y táctil detectados, tras 60 s sin toques el servicio ejecuta
 `dry-devil-screen off`; el siguiente toque ejecuta `dry-devil-screen on` y el
-bucle se repite. No cambia el target ni detiene X, lightdm ni el kiosco. Si no
-hay LCD o no hay táctil, no gestiona el apagado y el escritorio sigue. Con el
-overlay comentado no existe el framebuffer del panel, así que tampoco hay
+bucle se repite. No cambia el target ni detiene X/lightdm. Si no hay LCD o no
+hay táctil, no gestiona el apagado y el escritorio sigue. Con el overlay
+comentado no existe el framebuffer del panel, así que tampoco hay
 apagado automático.
 
 ### Detección física del panel (opcional)
@@ -260,12 +245,12 @@ activo:
 
 | Querés… | Hacer |
 |---|---|
-| Arrancar con escritorio (default de campo) | Nada: `graphical.target` es el default |
-| Apagar la pantalla ahora | `sudo dry-devil-screen off` (o el botón “Pantalla” del kiosco) |
+| Arrancar con escritorio | Nada: `graphical.target` es el default |
+| Apagar la pantalla ahora | `sudo dry-devil-screen off` (o el botón “Pantalla” de la UI) |
 | Encender la pantalla | `sudo dry-devil-screen on` |
-| Desactivar app y screensaver (el escritorio sigue) | `sudo dry-devil-kiosk off` |
-| Escritorio sin el kiosco (escritorio normal, sin la app) | `sudo systemctl disable --now dry_devil` |
-| Kiosco a mano (con escritorio activo) | `sudo systemctl start dry_devil` |
+| Deshabilitar app y screensaver | `sudo dry-devil-autostart off` y `sudo dry-devil-display off` |
+| Escritorio sin la app | `sudo systemctl disable --now dry_devil` |
+| Arrancar la app a mano | `sudo systemctl start dry_devil` |
 | Comprobar el screensaver | `systemctl status display-autostart.service` y `journalctl -u display-autostart` |
 
 Diagnóstico rápido:
@@ -477,7 +462,7 @@ sudo /usr/local/sbin/dry-devil-hotspot status
 
 - **Control desde el celular**:
   1. Escaneá el QR WiFi del panel y unite a `DryDevil-XXXXXX`.
-  2. Abrí **Ajustes → API por WiFi** en el kiosco y activala.
+  2. Abrí **Ajustes → API por WiFi** en la UI y activala.
   3. Escaneá el QR de control (`drydevil://pair?...&token=...`): con el AP
      arriba el host es `10.42.0.1`; en LAN es la IP de `wlan0`.
   4. La app móvil habla con `http://10.42.0.1:8766` (o HTTPS `8767`) usando el
@@ -486,9 +471,9 @@ sudo /usr/local/sbin/dry-devil-hotspot status
   El AP **no enruta a Internet**: Android puede pedir si mantener esta WiFi sin
   conectividad; aceptá **mantener esta WiFi** para que no la descarte.
 
-> **Regla de campo:** ni el hotspot, ni su script, ni la API por WiFi tocan
-> `display-autostart.timer` ni el target por defecto de systemd. El único
-> opt-out del kiosco sigue siendo `dry-devil-kiosk off`.
+> **Opciones independientes:** ni el hotspot, ni su script, ni la API por WiFi
+> tocan el autostart de la app, el screensaver ni el target por defecto de
+> systemd.
 
 Detalle de la feature: [`features/wifi-hotspot/overview.md`](features/wifi-hotspot/overview.md),
 [`flow.md`](features/wifi-hotspot/flow.md) y

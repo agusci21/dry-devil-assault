@@ -1,10 +1,8 @@
 [Unit]
-Description=Dry Devil network auditing kiosk
-# Kiosco solo si el operador lo activó en este equipo (dry-devil-kiosk on).
-ConditionPathExists=/etc/dry_devil/kiosk
-# La app es el kiosco: solo tiene sentido con escritorio. No se arranca en
-# headless; `graphical.target` lo inicia `display-autostart.timer` únicamente
-# cuando hay una pantalla local (ver packaging/usr/local/sbin/display-autostart).
+Description=Dry Devil — interfaz de escritorio
+# Opción independiente: se habilita/deshabilita con `dry-devil-autostart on/off`.
+# La app es GUI: solo arranca con escritorio. El control remoto y el terminal
+# Bluetooth son unidades separadas y siguen funcionando sin esta.
 # Ordenar contra display-manager (no contra graphical.target) evita el ciclo
 # `multi-user -> dry_devil -> graphical -> multi-user` que hacía que systemd
 # eliminara el job en cada arranque.
@@ -34,5 +32,5 @@ Restart=always
 RestartSec=2
 
 [Install]
-# Solo con escritorio. En headless no se alcanza y el kiosco no arranca.
+# Solo con escritorio. En headless no se alcanza y la app no arranca.
 WantedBy=graphical.target

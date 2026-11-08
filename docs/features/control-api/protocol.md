@@ -223,7 +223,7 @@ Pi → cliente:
       {"name":"count","label":"Paquetes","type":"int","default":3,"min":1,"max":10}
     ]}
   ]},
-  {"id":"field","label":"Funciones de campo","actions":[
+  {"id":"field","label":"Servicios del equipo","actions":[
     {"id":"data_port","label":"Puerto de datos USB","arguments":[
       {"name":"mode","label":"Modo","type":"enum","required":true,
        "choices":["gadget","host"]}
@@ -390,7 +390,7 @@ En ambos casos el historial registra `origin: "remote"` y el resultado.
 
 El catálogo v1 es un **subconjunto**. La meta de campo es **alcance total**:
 toda función de la app debe estar registrada y aparecer en el catálogo. Ver
-[`../field-ready/overview.md`](../field-ready/overview.md).
+[`../../deployment.md`](../../deployment.md).
 
 | Módulo | Acción | Args |
 |---|---|---|

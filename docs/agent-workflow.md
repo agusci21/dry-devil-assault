@@ -80,7 +80,7 @@ flowchart TD
 Todo cambio de UI o funcionalidad pasa por dos revisores antes del `verifier`:
 
 - **`headless-reviewer`**: comprueba que el camino daemon/CLI funcione sin
-  Flutter, sin X y sin variables del kiosco. Checklist:
+  Flutter, sin X y sin variables de la UI. Checklist:
   [`.opencode/agents/headless-reviewer.md`](../.opencode/agents/headless-reviewer.md).
 - **`sdui-reviewer`**: comprueba que la funcionalidad sea visible y ejecutable
   por la UI remota. Checklist:

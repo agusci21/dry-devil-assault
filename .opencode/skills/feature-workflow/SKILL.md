@@ -8,7 +8,9 @@ license: AGPL-3.0
 
 ## Cuándo cargar
 
-Al implementar una feature nueva de principio a fin.
+Al implementar una feature nueva de principio a fin. Cargá primero
+[`product-vision`](../product-vision/SKILL.md) y
+[`architecture`](../architecture/SKILL.md).
 
 ## Proceso obligatorio
 

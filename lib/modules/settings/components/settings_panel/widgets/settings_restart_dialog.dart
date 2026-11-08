@@ -7,7 +7,7 @@ import 'package:dry_devil/core/widgets/dd_panel.dart';
 /// Compact modal shown right after the settings are persisted.
 ///
 /// It replaces the old inline alert and button so the body keeps its size on
-/// the 480x320 kiosk display. [onRestart] closes the dialog and restarts the
+/// the 480x320 compact display. [onRestart] closes the dialog and restarts the
 /// app; [onLater] only closes it.
 final class SettingsRestartDialog extends StatelessWidget {
   const SettingsRestartDialog({

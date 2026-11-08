@@ -5,20 +5,18 @@ import 'package:dry_devil/modules/field_control/components/field_control_section
 import 'package:dry_devil/modules/field_control/entities/field_service.dart';
 import 'package:dry_devil/modules/field_control/entities/field_service_status.dart';
 import 'package:dry_devil/modules/field_control/services/field_control/i_field_control_service.dart';
-import 'package:dry_devil/modules/field_control/services/field_control/input_output/prepare_field/prepare_field_input.dart';
-import 'package:dry_devil/modules/field_control/services/field_control/input_output/prepare_field/prepare_field_output.dart';
 import 'package:dry_devil/modules/field_control/services/field_control/input_output/read_status/read_field_status_input.dart';
 import 'package:dry_devil/modules/field_control/services/field_control/input_output/read_status/read_field_status_output.dart';
 import 'package:dry_devil/modules/field_control/services/field_control/input_output/run_action/run_field_action_input.dart';
 import 'package:dry_devil/modules/field_control/services/field_control/input_output/run_action/run_field_action_output.dart';
 
-/// Power actions triggered from the field-control section.
+/// Power actions triggered from the device-services section.
 ///
 /// Both are executed by the `dry-devil-poweroff` script: `poweroff` shuts the
 /// device down and `reboot` restarts it.
 enum FieldPowerAction { poweroff, reboot }
 
-/// Coordinates reading and changing the field scripts.
+/// Coordinates reading and changing the device service scripts.
 ///
 /// Every operation ends in a state: failures are normalized into
 /// [FieldControlState.error] and never propagated as exceptions.
@@ -32,7 +30,7 @@ final class FieldControlCubit extends Cubit<FieldControlState> {
     FieldService.bluetooth,
     FieldService.terminal,
     FieldService.control,
-    FieldService.kiosk,
+    FieldService.autostart,
     FieldService.pairing,
     FieldService.display,
     FieldService.dataPort,
@@ -77,7 +75,7 @@ final class FieldControlCubit extends Cubit<FieldControlState> {
   Future<void> toggle(FieldService service, bool enabled) async {
     if (state.isBusy || state.isLoading) return;
 
-    emit(state.copyWith(isBusy: true, error: null, prepared: false));
+    emit(state.copyWith(isBusy: true, error: null));
     try {
       final output = await _service.runAction(
         RunFieldActionInput(service: service, action: enabled ? 'on' : 'off'),
@@ -119,30 +117,11 @@ final class FieldControlCubit extends Cubit<FieldControlState> {
     }
   }
 
-  /// Runs the aggregate prepare action and re-reads the service status.
-  Future<void> prepare() async {
-    if (state.isBusy || state.isLoading) return;
-
-    emit(state.copyWith(isBusy: true, error: null));
-    try {
-      final output = await _service.prepareField(const PrepareFieldInput());
-      switch (output) {
-        case PrepareFieldFailed(:final error):
-          emit(state.copyWith(isBusy: false, error: error));
-        case PrepareFieldSuccess():
-          emit(state.copyWith(isBusy: false, prepared: true));
-          await load();
-      }
-    } catch (error) {
-      emit(state.copyWith(isBusy: false, error: UnexpectedError('$error')));
-    }
-  }
-
   /// Turns the screen mode on or off and re-reads the service status.
   Future<void> setDisplay(bool on) async {
     if (state.isBusy || state.isLoading) return;
 
-    emit(state.copyWith(isBusy: true, error: null, prepared: false));
+    emit(state.copyWith(isBusy: true, error: null));
     try {
       final output = await _service.runAction(
         RunFieldActionInput(
@@ -170,7 +149,7 @@ final class FieldControlCubit extends Cubit<FieldControlState> {
     if (mode != 'gadget' && mode != 'host') return;
     if (state.isBusy || state.isLoading) return;
 
-    emit(state.copyWith(isBusy: true, error: null, prepared: false));
+    emit(state.copyWith(isBusy: true, error: null));
     try {
       final output = await _service.runAction(
         RunFieldActionInput(service: FieldService.dataPort, action: mode),

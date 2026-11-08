@@ -1,17 +1,19 @@
 #!/bin/sh
-# Habilita, deshabilita o informa el servidor de control de Dry Devil.
+# Habilita, deshabilita, informa o imprime el token del servidor de control.
 #
-# Uso: dry-devil-control {on|off|status} [--json]
+# Uso: dry-devil-control {on|off|status|token} [--json]
 #
 # Gestiona dry-devil-control.service (NDJSON headless en 127.0.0.1:8765).
-# Idempotente; no toca display-autostart.timer.
+# Idempotente; no toca display-autostart.timer ni el autostart de la app.
 
 set -eu
 
 UNIT=dry-devil-control.service
+PROVISION=/opt/dry_devil/dry_devil_provision
+DATA_DIR=/root/.local/share/com.example.dry_devil
 
 usage() {
-  echo "uso: $0 {on|off|status} [--json]" >&2
+  echo "uso: $0 {on|off|status|token} [--json]" >&2
   exit 2
 }
 
@@ -86,6 +88,25 @@ case "$ACTION" in
       echo "control: load=${load:-unknown} active=${active_state:-unknown} unitfile=${unit_file_state:-unknown}"
     fi
     [ "$unit_installed" = true ] || exit 3
+    ;;
+  token)
+    if [ ! -x "$PROVISION" ]; then
+      echo "control: falta $PROVISION (actualizá el paquete .deb)" >&2
+      exit 3
+    fi
+    if [ "$installed" = true ]; then
+      systemctl stop "$UNIT" >/dev/null 2>&1 || true
+    fi
+    token="$("$PROVISION" --print-token --data-dir "$DATA_DIR" 2>/dev/null || true)"
+    token_status=$?
+    if [ "$installed" = true ]; then
+      systemctl start "$UNIT" >/dev/null 2>&1 || true
+    fi
+    if [ "$token_status" -ne 0 ] || [ -z "$token" ]; then
+      echo "control: no hay token de API configurado; activá la API por WiFi desde la UI" >&2
+      exit 1
+    fi
+    printf '%s\n' "$token"
     ;;
   *)
     usage

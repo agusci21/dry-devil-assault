@@ -2,7 +2,7 @@ import 'package:equatable/equatable.dart';
 
 import 'package:dry_devil/modules/field_control/entities/field_service.dart';
 
-/// Estado inmutable de una función de campo.
+/// Estado inmutable de un servicio del equipo.
 ///
 /// Refleja el JSON que emite `<script> status --json`:
 /// `{"installed":bool,"enabled":bool,"active":bool,"detail":string,...}`.
@@ -22,16 +22,16 @@ final class FieldServiceStatus extends Equatable {
     this.rebootRequired = false,
   });
 
-  /// Función de campo a la que pertenece este estado.
+  /// Servicio del equipo al que pertenece este estado.
   final FieldService service;
 
   /// El script y sus dependencias están instalados.
   final bool installed;
 
-  /// La función está habilitada (por ejemplo, discoverable + agente).
+  /// El servicio está habilitado (por ejemplo, discoverable + agente).
   final bool enabled;
 
-  /// La función está operativa en este momento.
+  /// El servicio está operativo en este momento.
   final bool active;
 
   /// Detalle legible emitido por el script.

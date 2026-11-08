@@ -146,7 +146,7 @@ class _SettingsPanelState extends State<SettingsPanel> {
                     children: [
                       const DdExpansionPanel(
                         title: 'Bluetooth',
-                        subtitle: 'Pareo, terminal y funciones de campo',
+                        subtitle: 'Terminal, control y servicios del equipo',
                         icon: Icons.bluetooth,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,

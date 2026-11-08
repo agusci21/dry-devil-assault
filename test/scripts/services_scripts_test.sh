@@ -1,11 +1,11 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Smoke test de los scripts de campo de Dry Devil.
+# Smoke test de los scripts de servicios del equipo.
 #
 # Uso (desde la raíz del repo, como usuario normal; no necesita root):
-#   sh ./test/scripts/field_scripts_test.sh
-#   ./test/scripts/field_scripts_test.sh   (si el archivo es ejecutable)
+#   sh ./test/scripts/services_scripts_test.sh
+#   ./test/scripts/services_scripts_test.sh   (si el archivo es ejecutable)
 #
 # No usa el systemd/bluetooth reales: crea stubs de systemctl, bluetoothctl,
 # sdptool, systemd-run y sync en un PATH temporal, copia los scripts de
@@ -98,9 +98,6 @@ export PATH="$BIN:$PATH"
 export STUB_BT_STATE="$BT_STATE"
 export DRY_DEVIL_SBIN="$SBIN"
 export DRY_DEVIL_RUN_DIR="$RUN"
-export DRY_DEVIL_KIOSK_MARKER="$TMP/kiosk"
-export DRY_DEVIL_FIELD_STATE="$TMP/field-configured"
-export DRY_DEVIL_DEFAULTS="$TMP/default-dry-devil"
 export DRY_DEVIL_BTAGENT="$SBIN/dry-devil-btagent"
 export DRY_DEVIL_PROVISION="$TMP/no-provision"
 
@@ -127,7 +124,7 @@ status_json() {
 }
 
 # 1. status --json parseable de cada función.
-for script in bluetooth terminal control kiosk pairing data-port; do
+for script in bluetooth terminal control autostart pairing data-port; do
   check_json "$script status" "$(status_json "$script")"
 done
 
@@ -197,81 +194,19 @@ else
   bad "pairing off borra deadline y pid"
 fi
 
-# 4. firstboot: fuera de Pi (override) y con autoprovisión desactivada no toca
-#    el marcador ni ejecuta servicios.
-rm -f "$TMP/field-configured"
-if DRY_DEVIL_FORCE_PI=0 DRY_DEVIL_AUTOPROVISION=1 \
-  "$SBIN/dry-devil-field" firstboot >/dev/null 2>&1; then
-  if [ ! -e "$TMP/field-configured" ]; then
-    ok "firstboot fuera de Pi no configura"
-  else
-    bad "firstboot fuera de Pi creó el marcador"
-  fi
+# 4. autostart: on/off idempotentes contra systemctl simulado.
+if "$SBIN/dry-devil-autostart" on >/dev/null 2>&1 &&
+  "$SBIN/dry-devil-autostart" on >/dev/null 2>&1 &&
+  "$SBIN/dry-devil-autostart" off >/dev/null 2>&1 &&
+  "$SBIN/dry-devil-autostart" off >/dev/null 2>&1; then
+  ok "autostart on/off idempotente"
 else
-  bad "firstboot fuera de Pi devolvió error"
+  bad "autostart on/off idempotente"
 fi
-
-if DRY_DEVIL_FORCE_PI=1 DRY_DEVIL_AUTOPROVISION=0 \
-  "$SBIN/dry-devil-field" firstboot >/dev/null 2>&1; then
-  if [ ! -e "$TMP/field-configured" ]; then
-    ok "firstboot con AUTOPROVISION=0 no configura"
-  else
-    bad "firstboot con AUTOPROVISION=0 creó el marcador"
-  fi
-else
-  bad "firstboot con AUTOPROVISION=0 devolvió error"
-fi
-
-# 5. firstboot positivo en Pi simulada: prepara servicios, abre pareo y deja
-#    el marcador 0600.
-if DRY_DEVIL_FORCE_PI=1 DRY_DEVIL_AUTOPROVISION=1 DRY_DEVIL_PAIRING_SECONDS=60 \
-  "$SBIN/dry-devil-field" firstboot >/dev/null 2>&1; then
-  ok "firstboot en Pi simulada"
-else
-  bad "firstboot en Pi simulada"
-fi
-if [ -f "$TMP/field-configured" ]; then
-  ok "firstboot crea marcador"
-  mode="$(stat -c %a "$TMP/field-configured" 2>/dev/null || echo '?')"
-  if [ "$mode" = "600" ]; then
-    ok "marcador firstboot 0600"
-  else
-    bad "marcador firstboot con modo $mode (esperado 600)"
-  fi
-else
-  bad "firstboot no crea marcador"
-fi
-"$SBIN/dry-devil-pairing" off >/dev/null 2>&1 || true
-
-# 6. status agregado de field también es JSON válido.
-check_json "field status" "$("$SBIN/dry-devil-field" status --json 2>/dev/null || true)"
-
-# 7. token de la API: se imprime sin secretos de más y falla sin provisionador.
-PROVISION="$TMP/provision"
-cat >"$PROVISION" <<'EOF'
-#!/bin/sh
-case "${1:-}" in
-  --print-token) echo "token-de-prueba" ;;
-esac
-exit 0
-EOF
-chmod +x "$PROVISION"
-TOKEN_OUT="$(DRY_DEVIL_PROVISION="$PROVISION" DRY_DEVIL_DATA_DIR="$TMP/data" \
-  "$SBIN/dry-devil-field" token 2>/dev/null || true)"
-if [ "$TOKEN_OUT" = "token-de-prueba" ]; then
-  ok "field token imprime el token"
-else
-  bad "field token devolvió '$TOKEN_OUT'"
-fi
-if DRY_DEVIL_PROVISION="$TMP/no-provision" \
-  "$SBIN/dry-devil-field" token >/dev/null 2>&1; then
-  bad "field token sin provisionador debió fallar"
-else
-  ok "field token falla sin provisionador"
-fi
+check_json "autostart status" "$(status_json autostart)"
 
 if [ "$FAILS" -ne 0 ]; then
   printf '\n%d fallo(s)\n' "$FAILS" >&2
   exit 1
 fi
-printf '\nOK: smoke test de scripts de campo\n'
+printf '\nOK: smoke test de servicios del equipo\n'

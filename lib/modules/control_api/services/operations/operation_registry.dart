@@ -12,7 +12,7 @@ final class OperationRegistry implements IOperationRegistry {
   static const _moduleLabels = {
     'nmap': 'Nmap',
     'system': 'Sistema',
-    'field': 'Funciones de campo',
+    'field': 'Servicios del equipo',
   };
 
   @override

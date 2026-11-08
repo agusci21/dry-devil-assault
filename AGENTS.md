@@ -1,9 +1,11 @@
 # Dry Devil — Contrato de desarrollo (AGENTS.md)
 
-Herramienta de auditoría de redes para Raspberry Pi (kiosk, touch-first). Este
-documento es el contrato que todo agente (OpenCode / DeepSeek / cualquier LLM)
-debe leer antes de tocar el repositorio. Es normativo: las reglas marcadas como
-**REGLAS DURAS** no son negociables.
+Asistente de auditoría de seguridad **UI-first** para Linux de escasos recursos
+(x86_64 y arm64), optimizado para pantallas de 3,5" sin mouse ni teclado y
+también usable como ventana en un portátil o PC. Este documento es el contrato
+que todo agente (OpenCode / DeepSeek / cualquier LLM) debe leer antes de tocar
+el repositorio. Es normativo: las reglas marcadas como **REGLAS DURAS** no son
+negociables.
 
 ## Propósito y legalidad
 
@@ -56,6 +58,43 @@ para una feature— debe partir de estas premisas:
   `test-fixer` no pueden contradecirla. Si un subagente se niega sin analizar el
   contexto, el orquestador debe recordarle este contrato y reencauzar la tarea.
 
+## Visión de producto (REGLAS DURAS)
+
+Dry Devil es **una sola aplicación**, no un producto con modos alternativos.
+No existe “modo campo” ni un `prepare` que encienda todo junto: esas ideas
+fueron un malentendido y no deben reaparecer en código, scripts, docs ni skills.
+Tampoco hay un “modo kiosco” configurable: la presentación fullscreen es
+automática según el tamaño de pantalla (≤ 480x320 → sin decoraciones; monitor
+normal → ventana).
+
+- **UI-first**: todo se puede hacer desde la UI, pensada para 480x320, touch y
+  sin mouse/teclado. En escritorio corre como ventana normal; en pantallas
+  chicas ocupa la pantalla completa. La UI es la superficie principal, no un
+  adorno.
+- **La UI es opcional, no un modo**: si no hay pantalla o el operador no la usa,
+  se puede deshabilitar el escritorio y dejar la misma app/daemon accesible por
+  SDUI, Bluetooth o la API web. Deshabilitar la UI no cambia el producto ni
+  activa un “modo” distinto.
+- **Control remoto completo**: las funciones deben poder operarse desde la UI
+  local y, cuando el transporte esté disponible, desde SDUI/BT/web. Un feature
+  nuevo sin camino remoto es una deuda, no una excepción permanente.
+- **Bajos recursos**: el objetivo de referencia es una Pi Zero 2 W (512 MB) y
+  cualquier Linux x86_64/arm64. Nada de hardcodear usuario, rutas, interfaz,
+  resolución ni hardware.
+- **Portable y discreto**: la app debe poder correr en un portátil, una Pi o un
+  dispositivo Linux pequeño; el mismo binario y la misma UI. El modo discreto
+  es una decisión operativa (pantalla apagada, sin teclado), no una build
+  distinta.
+- **Opciones ofensivas/operativas siempre individuales y desactivables**:
+  iniciar al arranque, pantalla, Bluetooth, terminal, pareo, API web, apagado y
+  el futuro headless por inactividad son toggles independientes. Nunca se
+  agrupan en un botón “preparar todo” ni se activan como efecto colateral de
+  otro cambio.
+- **Headless por inactividad**: si no hay entrada de teclado/ratón durante el
+  tiempo configurado, se puede deshabilitar el entorno de escritorio para
+  ahorrar recursos. Es una opción de la app, no un modo de la Pi. La pantalla
+  apagada por inactividad es otra opción distinta.
+
 ## Objetivos no funcionales (REGLAS DURAS)
 
 - **Agnóstico al hardware**: la app debe funcionar en **cualquier Linux de
@@ -64,8 +103,11 @@ para una feature— debe partir de estas premisas:
   requisito de compilación ni de runtime. No hardcodees usuario, rutas,
   interfaz de red, resolución ni hardware: detectá o hacé configurable. Toda
   feature debe poder probarse en el portátil sin la Pi.
-- **Kiosk fullscreen**: en el perfil Pi la app ocupa toda la pantalla (GTK
-  desktop); en un escritorio normal corre como ventana.
+- **Fullscreen automático**: si la pantalla detectada es de 480x320 o menor, la
+  app ocupa toda la pantalla sin decoraciones (sin cerrar/minimizar/maximizar);
+  en un monitor normal corre como ventana de escritorio. No es un modo
+  configurable: es la presentación según el tamaño de pantalla. En desarrollo,
+  `DRY_DEVIL_WINDOW_WIDTH`/`HEIGHT` fuerza una ventana para emular el LCD.
 - **Touch-first, botones grandes**: tamaño mínimo táctil 48 lpx (`AppConstants.minTouchTarget`).
 - **Scroll con controles**: se permite scroll táctil y con rueda cuando el
   contenido no cabe, pero **todo** scroll debe envolverse en `DdScrollArea`
@@ -90,33 +132,36 @@ para una feature— debe partir de estas premisas:
 - **Errores normalizados**: nunca uses excepciones para control de flujo; usa
   `AppError` (tipado) y `Result<T>` / `XxxOutput`.
 
-## Modo campo y kiosco (REGLAS DURAS)
+## Opciones de despliegue y bajo consumo (REGLAS DURAS)
 
-Aplican al **perfil de campo** (LCD 3.5" + Pi como referencia). En un Linux de
-escritorio la app corre como ventana normal y no instala estos servicios.
+No hay “perfil de campo” ni un “modo kiosco” configurable. La ventana decide
+fullscreen o ventana según el monitor; aparte, hay opciones independientes que el
+operador activa o desactiva desde la UI (o por script), y ninguna debe encender
+las demás:
 
-- **Sin autoconectar**: la app Android no conecta sola al abrir; la operadora
+- **Iniciar al arranque**: opción explícita que habilita/deshabilita el arranque
+  de la app con el sistema. Debe poder desactivarse fácilmente y no debe
+  depender de un marcador oculto ni dejar servicios huérfanos.
+- **UI/pantalla**: la app usa el escritorio cuando hay pantalla; apagar o
+  deshabilitar la UI no debe impedir el control remoto. La pantalla se puede
+  apagar por inactividad sin cambiar de target ni volver a TTY.
+- **Headless**: a futuro, tras inactividad de teclado/ratón, se puede detener el
+  entorno de escritorio y dejar la app/daemon headless. Es un toggle, no un
+  modo del producto.
+- **Sin autoconectar**: el cliente remoto no conecta solo al abrir; el operador
   elige el equipo. Se puede recordar el último equipo solo para mostrarlo.
 - **Pareo bajo demanda**: no hay un agente de pareo permanente auto-aceptando.
   La ventana (`dry-devil-pairing`) enciende `discoverable` + agente root por
-  tiempo limitado y luego los apaga. El agente root es necesario por la política
-  D-Bus de BlueZ.
-- **Pantalla y arranque (regla dura)**: `graphical.target` es el default de
-  campo; la Pi arranca siempre con escritorio y nunca vuelve a TTY. Ningún
-  script de instalación, provisión o campo elimina, deshabilita ni reemplaza
-  `display-autostart.timer` como efecto colateral: solo gestiona el apagado del
-  panel por inactividad. `dry-devil-kiosk off` desactiva app y screensaver pero
-  no cambia el target ni apaga el panel; `dry-devil-display off` solo apaga la
-  pantalla. Sin uso se apaga la pantalla (blank), no el equipo: un toque la
-  vuelve a encender.
-- **Pi nueva sin SSH**: las funciones se habilitan desde el kiosco con botones
-  (`dry-devil-bluetooth`, `-terminal`, `-control`, `-pairing`, `-display`,
-  `-poweroff`), idempotentes y empaquetados en el `.deb`.
-- **Alcance remoto total**: el catálogo de la control API debe cubrir todas las
-  funciones de la app.
+  tiempo limitado y luego los apaga.
+- **Servicios individuales**: `dry-devil-bluetooth`, `-terminal`, `-control`,
+  `-pairing`, `-display`, `-poweroff`, `-data-port` son idempotentes y se
+  empaquetan en el `.deb`. No existe `dry-devil-field`, `prepare`, `firstboot`
+  ni un marcador `/etc/dry-devil/field-configured`.
+- **Alcance remoto total**: el catálogo de la control API/SDUI debe cubrir todas
+  las funciones de la app.
 - **Un cliente a la vez**: el adaptador sostiene un enlace ACL y el daemon una
   sesión; celular y portátil no simultáneos.
-- Detalle: [`docs/features/field-ready/`](docs/features/field-ready/overview.md).
+- Detalle de la visión: [`.opencode/skills/product-vision/SKILL.md`](.opencode/skills/product-vision/SKILL.md).
 
 ## Flujo de agentes y contexto (REGLAS DURAS)
 
@@ -150,9 +195,9 @@ escritorio la app corre como ventana normal y no instala estos servicios.
 
 | Target | Render | Notas |
 |---|---|---|
-| Cualquier Linux de escritorio (x86_64/arm64) | GTK desktop (ventana) | objetivo de desarrollo y pruebas |
-| Raspberry Pi Zero 2 W | GTK desktop (fullscreen) | objetivo principal de campo; requiere SO 64-bit |
-| Raspberry Pi 5 | GTK desktop (fullscreen) | |
+| Cualquier Linux de escritorio (x86_64/arm64) | GTK desktop (ventana) | si el monitor es ≤ 480x320, fullscreen automático |
+| Raspberry Pi Zero 2 W | GTK desktop (fullscreen) | LCD 480x320; requiere SO 64-bit |
+| Raspberry Pi 5 | GTK desktop (según monitor) | fullscreen solo si el monitor es ≤ 480x320 |
 
 - Pantalla de referencia de campo: LCD SPI 3.5" (MPI3501), **480x320
   landscape**. La UI debe adaptarse a cualquier resolución de escritorio.
@@ -281,15 +326,19 @@ usuario** en lugar de decidir en silencio.
 ## Build y entrega
 
 - `./scripts/buildx.sh` construye `.deb` para `linux/amd64` y `linux/arm64`.
-- El `.deb` instala en `/opt/dry_devil/`, con systemd service y modo kiosk.
-- Ver `docs/deployment.md` para el despliegue en la Pi (systemd, root, LCD).
+- El `.deb` instala en `/opt/dry_devil/` la app y los servicios opcionales
+  (control, terminal Bluetooth, pantalla, autostart). Instalar no activa
+  ninguna opción.
+- Ver `docs/deployment.md` para el despliegue en Linux (systemd, root, LCD).
 
 ## Skills
 
 Antes de implementar o revisar, carga el skill aplicable por ruta:
 
 - `architecture` — capas y límites (carga primero).
-- `design-system` — widgets `Dd*`, kiosk, scroll con controles.
+- `product-vision` — app única UI-first, sin modos duales, opciones
+  independientes y control remoto.
+- `design-system` — widgets `Dd*`, UI 480x320, scroll con controles.
 - `state-management` — cubit y componente.
 - `service-contracts` — input/output de servicios.
 - `repository-pattern` — query/result y Hive.

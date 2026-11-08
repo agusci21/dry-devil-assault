@@ -175,7 +175,8 @@ cmd_run() {
   - O lanza la variante X11: RASPI_X11=1 ./scripts/raspi_debug.sh run"
 
   # Con X11 forwarding la ventana se abre en el portátil; se limita al tamaño
-  # del LCD para que no tape toda la pantalla. En la Pi se mantiene el kiosk.
+  # del LCD para que no tape toda la pantalla. En la Pi se usa la detección
+  # automática del monitor (fullscreen solo si es ≤ 480x320).
   if [[ "${RASPI_X11:-0}" == "1" ]]; then
     export DRY_DEVIL_WINDOW_WIDTH="${DRY_DEVIL_WINDOW_WIDTH:-480}"
     export DRY_DEVIL_WINDOW_HEIGHT="${DRY_DEVIL_WINDOW_HEIGHT:-320}"

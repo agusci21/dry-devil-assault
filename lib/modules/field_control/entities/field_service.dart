@@ -1,19 +1,21 @@
-/// Funciones de campo que la app puede leer o accionar desde el kiosco.
+/// Opciones del equipo que la app puede leer o accionar desde su UI.
 ///
 /// Cada valor corresponde a un script de `packaging/usr/local/sbin` que, en
 /// producción, vive bajo `/usr/local/sbin`. El contrato general es
 /// `<script> {on|off|status} [--json]`; la excepción es `data-port`, que
 /// además de `status` acepta las acciones `gadget|host`.
+///
+/// No son un “modo”: son toggles independientes. Activar uno no debe activar
+/// los demás.
 enum FieldService {
   bluetooth('bluetooth', 'Bluetooth'),
   terminal('terminal', 'Terminal'),
   control('control', 'Control remoto'),
-  kiosk('kiosk', 'Kiosco'),
+  autostart('autostart', 'Inicio automático'),
   pairing('pairing', 'Pareo'),
   display('display', 'Pantalla'),
   dataPort('data-port', 'Puerto de datos'),
-  poweroff('poweroff', 'Apagar', supportsStatus: false),
-  field('field', 'Preparar para campo', supportsStatus: false);
+  poweroff('poweroff', 'Apagar', supportsStatus: false);
 
   const FieldService(this.id, this.label, {this.supportsStatus = true});
 

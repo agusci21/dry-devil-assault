@@ -11,9 +11,11 @@ GTK desktop.
 
 ## Decisión
 
-Se usa **solo GTK desktop** (`flutter run -d linux`, fullscreen). Un único
-codebase para todos los targets. El modo kiosk se consigue con `gtk_window_fullscreen`
-y un systemd service.
+Se usa **solo GTK desktop** (`flutter run -d linux`). Un único codebase para
+todos los targets. La presentación es automática: si el monitor detectado mide
+480x320 o menos, la ventana se abre fullscreen y sin decoraciones; en un monitor
+normal se abre como ventana de escritorio. No es un modo configurable; el
+autostart es una opción independiente.
 
 ## Consecuencias
 

@@ -644,7 +644,10 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
     if (backend == null) return;
     final accessPoint = backend == HandshakeBackend.airmon
         ? _parser.parseNmcliScanLine(line)
-        : _parser.parseScanLine(line, backend.hcxVersion!);
+        : _parser.parseScanLine(
+            line,
+            state.toolInfo?.hcx?.version ?? backend.hcxVersion!,
+          );
     if (accessPoint == null) return;
     final isNew = !_knownAccessPoints.contains(accessPoint.bssid);
     if (isNew) _knownAccessPoints.add(accessPoint.bssid);
@@ -704,7 +707,9 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
     if (state.phase != HandshakePhase.capturing) return;
     final backend = state.backend;
     if (backend == null) return;
-    final version = backend.hcxVersion;
+    final version = backend == HandshakeBackend.airmon
+        ? null
+        : (state.toolInfo?.hcx?.version ?? backend.hcxVersion);
     final event = version == null
         ? _parser.parseAirmonCaptureLine(line, _clock())
         : _parser.parseCaptureLine(line, version, _clock());
@@ -1008,7 +1013,9 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
       'airmon_scan_failed':
           'No se pudo escanear con iw. ¿Está el adaptador disponible?',
       'airmon_capture_start_failed':
-          'No se pudo poner el adaptador en modo monitor con airmon-ng.',
+          'No se pudo poner el adaptador en modo monitor con airmon-ng. '
+              'Reintentá; si persiste, reiniciá la Pi para liberar el monitor '
+              'colgado del driver.',
       'airmon_conversion_failed':
           'La captura airmon terminó, pero no se pudo convertir a .22000.',
       'handshake_history_save_failed':

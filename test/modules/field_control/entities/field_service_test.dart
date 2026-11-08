@@ -17,7 +17,11 @@ void main() {
           'dry-devil-control',
           'Control remoto',
         ),
-        FieldService.kiosk: ('kiosk', 'dry-devil-kiosk', 'Kiosco'),
+        FieldService.autostart: (
+          'autostart',
+          'dry-devil-autostart',
+          'Inicio automático',
+        ),
         FieldService.pairing: ('pairing', 'dry-devil-pairing', 'Pareo'),
         FieldService.display: ('display', 'dry-devil-display', 'Pantalla'),
         FieldService.dataPort: (
@@ -26,7 +30,6 @@ void main() {
           'Puerto de datos',
         ),
         FieldService.poweroff: ('poweroff', 'dry-devil-poweroff', 'Apagar'),
-        FieldService.field: ('field', 'dry-devil-field', 'Preparar para campo'),
       };
 
       expect(FieldService.values, hasLength(expected.length));
@@ -40,14 +43,12 @@ void main() {
       }
     });
 
-    test('only poweroff and field lack a status contract', () {
+    test('only poweroff lacks a status contract', () {
       for (final service in FieldService.values) {
-        final expected =
-            service != FieldService.poweroff && service != FieldService.field;
+        final expected = service != FieldService.poweroff;
         expect(service.supportsStatus, expected, reason: service.id);
       }
       expect(FieldService.poweroff.supportsStatus, isFalse);
-      expect(FieldService.field.supportsStatus, isFalse);
     });
   });
 }

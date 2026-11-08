@@ -3,8 +3,6 @@ import 'dart:async';
 import 'package:dry_devil/modules/field_control/entities/field_service.dart';
 import 'package:dry_devil/modules/field_control/entities/field_service_status.dart';
 import 'package:dry_devil/modules/field_control/services/field_control/i_field_control_service.dart';
-import 'package:dry_devil/modules/field_control/services/field_control/input_output/prepare_field/prepare_field_input.dart';
-import 'package:dry_devil/modules/field_control/services/field_control/input_output/prepare_field/prepare_field_output.dart';
 import 'package:dry_devil/modules/field_control/services/field_control/input_output/read_status/read_field_status_input.dart';
 import 'package:dry_devil/modules/field_control/services/field_control/input_output/read_status/read_field_status_output.dart';
 import 'package:dry_devil/modules/field_control/services/field_control/input_output/run_action/run_field_action_input.dart';
@@ -45,20 +43,14 @@ final class FakeFieldControlService implements IFieldControlService {
 
   final List<FieldService> readCalls = <FieldService>[];
   final List<RunFieldActionInput> actionCalls = <RunFieldActionInput>[];
-  int prepareCalls = 0;
 
   RunFieldActionOutput actionOutput = const RunFieldActionSuccess();
-  PrepareFieldOutput prepareOutput = const PrepareFieldSuccess();
 
   /// When `true`, [runAction] throws instead of returning [actionOutput].
   bool throwOnAction = false;
 
-  /// When `true`, [prepareField] throws instead of returning [prepareOutput].
-  bool throwOnPrepare = false;
-
   Completer<void>? readGate;
   Completer<void>? actionGate;
-  Completer<void>? prepareGate;
 
   @override
   Future<ReadFieldStatusOutput> readStatus(ReadFieldStatusInput input) async {
@@ -79,14 +71,5 @@ final class FakeFieldControlService implements IFieldControlService {
     if (gate != null) await gate.future;
     if (throwOnAction) throw StateError('action failed');
     return actionOutput;
-  }
-
-  @override
-  Future<PrepareFieldOutput> prepareField(PrepareFieldInput input) async {
-    prepareCalls++;
-    final gate = prepareGate;
-    if (gate != null) await gate.future;
-    if (throwOnPrepare) throw StateError('prepare failed');
-    return prepareOutput;
   }
 }

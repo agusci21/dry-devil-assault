@@ -173,8 +173,8 @@ final class AppBootstrap {
     switch (read) {
       case RemoteApiStatusSuccess(:final status):
         if (!status.config.enabled) return;
-        // El daemon de campo (o un listener ya activo) sirve la API: no hay
-        // que reiniciarlo en cada arranque del kiosco.
+        // El daemon headless (o un listener ya activo) sirve la API: no hay
+        // que reiniciarlo en cada arranque de la app.
         if (status.running) return;
         final applied = await runtime.apply(
           ApplyRemoteAccessInput(status.config),

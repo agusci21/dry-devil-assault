@@ -216,11 +216,13 @@ if ! ssh "${SSH_OPTS[@]}" "$RASPI_HOST" "
     fi
   fi
 
-  # El purge borra /etc/dry_devil/kiosk y deshabilita las unidades. Recordar
-  # si el kiosco estaba activo para restaurarlo después de instalar: si no,
-  # la app queda sin arranque automático y el panel se ve "viejo" o vacío.
-  kiosk_was_on=0
-  if [ -e /etc/dry_devil/kiosk ]; then kiosk_was_on=1; fi
+  # El purge deshabilita las unidades. Recordar si la app y el screensaver
+  # estaban activos para restaurarlos después de instalar: son opciones
+  # independientes, no un "modo".
+  app_was_enabled=0
+  if systemctl is-enabled --quiet dry_devil.service 2>/dev/null; then app_was_enabled=1; fi
+  display_was_enabled=0
+  if systemctl is-enabled --quiet display-autostart.timer 2>/dev/null; then display_was_enabled=1; fi
 
   sudo systemctl stop dry_devil 2>/dev/null || true
   sudo pkill -x dry_devil 2>/dev/null || true
@@ -233,11 +235,14 @@ if ! ssh "${SSH_OPTS[@]}" "$RASPI_HOST" "
   echo '→ Instalando el .deb nuevo ...'
   sudo apt-get install -y '${REMOTE_DEB}'
 
-  if [ "\$kiosk_was_on" = 1 ]; then
-    echo '→ Restaurando el modo kiosco ...'
-    sudo /usr/local/sbin/dry-devil-kiosk on
+  if [ "\$app_was_enabled" = 1 ]; then
+    echo '→ Restaurando inicio automático de la app ...'
+    sudo /usr/local/sbin/dry-devil-autostart on || true
     sudo systemctl start graphical.target 2>/dev/null || true
-    sudo systemctl start dry_devil 2>/dev/null || true
+  fi
+  if [ "\$display_was_enabled" = 1 ]; then
+    echo '→ Restaurando pantalla/screensaver ...'
+    sudo /usr/local/sbin/dry-devil-display on || true
   fi
 "; then
   echo "Falló la desinstalación/instalación en ${RASPI_HOST}." >&2
@@ -251,6 +256,8 @@ fi
 echo "→ Reiniciando el servicio ..."
 ssh "${SSH_OPTS[@]}" "$RASPI_HOST" '
   sudo systemctl restart dry_devil 2>/dev/null || sudo systemctl start dry_devil 2>/dev/null || true
+  sudo systemctl restart dry-devil-control 2>/dev/null || sudo systemctl start dry-devil-control 2>/dev/null || true
+  sudo systemctl restart dry-devil-btshell 2>/dev/null || sudo systemctl start dry-devil-btshell 2>/dev/null || true
 '
 
 sleep 2
@@ -258,6 +265,6 @@ echo "→ Últimos logs de la Pi:"
 ssh "${SSH_OPTS[@]}" "$RASPI_HOST" 'tail -n 80 /var/log/dry_devil/dry_devil.log 2>/dev/null || true'
 
 echo "✓ Reinstalación terminada."
-echo "  Si la app no arrancó automáticamente, iniciá el kiosco con:"
+echo "  Si la app no arrancó automáticamente, iniciála con:"
 echo "  ssh ${RASPI_HOST} 'sudo systemctl start dry_devil'"
 echo "status=installed"

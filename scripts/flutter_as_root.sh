@@ -26,8 +26,9 @@ export DRY_DEVIL_PROJECT_DIR="${ROOT_DIR}"
 export DRY_DEVIL_FLUTTER_BIN="${FLUTTER_BIN}"
 export DRY_DEVIL_PROJECT_UID="$(id -u)"
 export DRY_DEVIL_PROJECT_GID="$(id -g)"
-export DRY_DEVIL_WINDOW_WIDTH="${DRY_DEVIL_WINDOW_WIDTH:-480}"
-export DRY_DEVIL_WINDOW_HEIGHT="${DRY_DEVIL_WINDOW_HEIGHT:-320}"
+# No se fija un tamaño por defecto: el runner detecta el monitor y elige
+# fullscreen en pantallas ≤ 480x320 o ventana normal. La launch config de
+# 480x320 define estas variables solo cuando se quiere emular el LCD.
 # Root GTK apps cannot use the user's Wayland socket. XWayland works on
 # Debian/GNOME and X11 is the native backend on Raspberry Pi OS.
 export GDK_BACKEND="${GDK_BACKEND:-x11}"
@@ -70,8 +71,8 @@ if command -v pkexec >/dev/null 2>&1; then
     DRY_DEVIL_FLUTTER_BIN="${DRY_DEVIL_FLUTTER_BIN}" \
     DRY_DEVIL_PROJECT_UID="${DRY_DEVIL_PROJECT_UID}" \
     DRY_DEVIL_PROJECT_GID="${DRY_DEVIL_PROJECT_GID}" \
-    DRY_DEVIL_WINDOW_WIDTH="${DRY_DEVIL_WINDOW_WIDTH}" \
-    DRY_DEVIL_WINDOW_HEIGHT="${DRY_DEVIL_WINDOW_HEIGHT}" \
+    DRY_DEVIL_WINDOW_WIDTH="${DRY_DEVIL_WINDOW_WIDTH:-}" \
+    DRY_DEVIL_WINDOW_HEIGHT="${DRY_DEVIL_WINDOW_HEIGHT:-}" \
     "${CHILD}" "$@" || exit $?
   exit 0
 fi

@@ -194,7 +194,7 @@ El catálogo v1 se publica automáticamente desde el registro: agregar una nueva
 
 > **Alcance de campo:** este catálogo v1 es un subconjunto. La meta es exponer
 > **todas** las funciones de la app por control remoto. Ver
-> [`../field-ready/overview.md`](../field-ready/overview.md).
+> [`../../deployment.md`](../../deployment.md).
 
 ## Estados
 
@@ -265,7 +265,7 @@ stateDiagram-v2
   de funciones.
 - **Campo**: pareo **bajo demanda** (`dry-devil-pairing`), sin agente permanente;
   la app Android **no autoconecta**. Ver
-  [`../field-ready/overview.md`](../field-ready/overview.md) y
+  [`../../deployment.md`](../../deployment.md) y
   [`../wifi-hotspot/overview.md`](../wifi-hotspot/overview.md).
 
 ## Persistencia

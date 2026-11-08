@@ -22,9 +22,6 @@ Cada feature implementada vive en `docs/features/<feature>/` con, al menos:
   Bluetooth, TCP y HTTP/WS; ver [`protocol.md`](control-api/protocol.md)).
 - [`wifi-hotspot/`](wifi-hotspot/overview.md) — red WiFi propia bajo demanda
   ([flujo](wifi-hotspot/flow.md), [modelo de datos](wifi-hotspot/data-model.md)).
-- [`field-ready/`](field-ready/overview.md) — modo campo, kiosco y
-  plug-and-play (decisiones, scripts por botón, roadmap y errores resueltos;
-  ver también [`remote-bootstrap.md`](field-ready/remote-bootstrap.md)).
 - [`software/`](software/flow.md) — requisitos e instalación de herramientas.
 - [`remote-ui/`](remote-ui/flow.md) — UI server-driven para operar Dry Devil
   desde `dry_devil_client` por BT/WiFi

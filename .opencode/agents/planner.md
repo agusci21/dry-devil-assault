@@ -22,6 +22,9 @@ explorador. No edites ni ejecutes comandos.
 
 ## Reglas
 
+- Leé [`product-vision`](../skills/product-vision/SKILL.md) y `AGENTS.md`. El
+  plan no puede introducir “modo campo/kiosco” ni un botón que active todas las
+  opciones; los toggles son independientes.
 - Plan de 3 a 8 pasos. Cada paso debe poder implementarlo un subagente con
   contexto fresco, sin leer todo el repo.
 - Cada paso declara: archivos exactos, cambio esperado, criterio de "done" y

@@ -1,6 +1,6 @@
 ---
 name: design-system
-description: "Widgets genéricos Dd* del design system, kiosk fullscreen, botones grandes, scroll con controles y reglas de memoria. Carga al tocar UI."
+description: "Widgets genéricos Dd* del design system, UI-first para 480x320, botones grandes, scroll con controles y reglas de memoria. Carga al tocar UI."
 license: AGPL-3.0
 ---
 
@@ -12,11 +12,19 @@ Al crear o modificar cualquier widget, componente, pantalla o estilo.
 
 ## Reglas duras
 
+- **UI-first, sin modos duales**: la UI local es la superficie principal y debe
+  poder hacer todo. No existe un “modo campo” ni un toggle de “modo kiosco”; la
+  misma app corre en 480x320 touch (fullscreen automático) o como ventana de
+  escritorio. Si no hay UI, el control remoto sigue disponible, pero eso es una
+  opción operativa, no otro modo.
 - **Agnóstico al hardware y a la resolución**: la UI debe funcionar en cualquier
   Linux de escritorio (ventana, teclado y ratón) y en el LCD 3.5" 480x320
   (fullscreen, touch). Diseñá con 480x320 como mínimo, pero no hardcodees
   tamaños absolutos de pantalla ni asumas touch: usá `DdLayout.isCompact`,
   `MediaQuery` y `DdScrollArea`. Toda pantalla debe ser navegable con teclado.
+- **Paridad remota**: toda acción de UI debe tener su evento SDUI equivalente
+  cuando el módulo esté expuesto por control remoto. La UI no es la única
+  fuente de verdad, pero tampoco puede quedar por detrás del remoto.
 - **Usa SIEMPRE los widgets `Dd*`** de `lib/core/widgets/`:
   `DdText`, `DdButton`, `DdIconButton`, `DdPanel`, `DdInfoRow`,
   `DdStatusIndicator`, `DdDivider`, `DdProgress`, `DdAlert`, `DdDpad`,
@@ -38,8 +46,11 @@ Al crear o modificar cualquier widget, componente, pantalla o estilo.
   elemento (puerto, vulnerabilidad, script) para plegar salidas NSE largas.
 - **Botones grandes**: `AppConstants.minTouchTarget` (48 lpx) como mínimo;
   `AppConstants.largeControlSize` (56) para acciones principales.
-- **Kiosk**: la raíz es `DdScaffold` (fullscreen). No añadas AppBar ni menús de
-  ventana.
+- **Pantalla completa automática**: si el monitor detectado es de 480x320 o
+  menor, la raíz es `DdScaffold` y la ventana GTK va fullscreen sin
+  decoraciones; en un monitor normal corre como ventana. No es un modo
+  configurable ni un toggle de producto. No añadas AppBar ni menús de ventana en
+  la variante compacta.
 - **Paleta y tipografía** vienen de `application/theme/app_theme.dart`
   (`AppColors`, `AppTheme.dark()`, `DdSpacing`, `DdTextStyles`). No hardcodees
   colores ni tamaños de fuente en los widgets.
@@ -49,6 +60,9 @@ Al crear o modificar cualquier widget, componente, pantalla o estilo.
 - **Memoria**: widgets lo más `const` posible; `DdText`/`DdButton` reciben datos
   simples, no reconstruyen árboles pesados. Usa `BlocBuilder(buildWhen:)` cuando
   reduzca rebuilds reales.
+- **Opciones individuales**: si agregás un toggle (autostart, pantalla,
+  Bluetooth, headless, API web), no lo agrupes en un botón “preparar todo” ni lo
+  actives como efecto colateral de otro.
 
 ## Widget vs componente
 

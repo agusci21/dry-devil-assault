@@ -1,6 +1,6 @@
 import 'package:dry_devil/modules/field_control/entities/field_service.dart';
 
-/// Query to run an action (`on`, `off`, `prepare`, `poweroff`, …) on a script.
+/// Query to run an action (`on`, `off`, `poweroff`, …) on a service script.
 final class RunFieldActionQuery {
   const RunFieldActionQuery({
     required this.service,

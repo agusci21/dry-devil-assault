@@ -1,8 +1,11 @@
 # Dry Devil
 
-Herramienta de **auditoría de redes** portable para Raspberry Pi, con interfaz
-kiosk táctil (scroll con controles, botones grandes). Pensada para pentesting y auditorías
-**autorizadas**.
+Asistente de auditoría de seguridad **UI-first** para Linux de escasos recursos
+(x86_64 y arm64). Reimagina un entorno de escritorio de auditoría optimizado
+para pantallas de 3,5" sin mouse ni teclado, y también corre como ventana en un
+portátil o PC. Pensado para pentesting y auditorías **autorizadas**: orquesta
+herramientas (Nmap, handshakes, hashcat, bettercap, …) detrás de una UI táctil
+con scroll por controles y botones grandes.
 
 > ⚠️ **Uso autorizado únicamente.** Auditar redes ajenas sin permiso es ilegal.
 > Dry Devil debe usarse solo en redes propias o en auditorías con autorización
@@ -126,14 +129,19 @@ flutter run -d linux
 
 ### Depurar con el tamaño del LCD (480x320)
 
-El runner Linux acepta `DRY_DEVIL_WINDOW_WIDTH` y `DRY_DEVIL_WINDOW_HEIGHT`.
-Cuando ambas están definidas, la app arranca en una ventana normal de ese tamaño
-lógico (sin header bar ni fullscreen), emulando el LCD de 3,5" de la Pi en
-horizontal.
+El runner Linux detecta el tamaño del monitor al arrancar: si es de 480x320 o
+menor, abre la app en pantalla completa, sin decoraciones ni botones de
+cerrar/minimizar/maximizar. En un monitor normal abre una ventana de escritorio.
+
+Para emular el LCD en el portátil, el runner acepta
+`DRY_DEVIL_WINDOW_WIDTH` y `DRY_DEVIL_WINDOW_HEIGHT`. Cuando ambas están
+definidas, la app arranca en una ventana normal de ese tamaño lógico (sin header
+bar ni fullscreen), aunque el monitor real sea más grande.
 
 En VS Code abre `.vscode/launch.json` y elige
 **Dry Devil · Linux 480x320 (Raspberry Pi LCD)** (F5). La configuración
-**Dry Devil · Linux kiosk fullscreen** arranca sin esas variables, como en la Pi.
+**Dry Devil · Linux pantalla completa** arranca sin esas variables y usa la
+detección automática del monitor.
 
 También se puede lanzar desde terminal:
 
@@ -217,7 +225,9 @@ feature por sesión; los tests se corren al final. El detalle está en
 ls dist/*.deb
 ```
 
-El `.deb` instala en `/opt/dry_devil/`, con servicio systemd en modo kiosk.
+El `.deb` instala en `/opt/dry_devil/` con la app de escritorio y los servicios
+opcionales (control, terminal Bluetooth, pantalla). Instalar no activa el
+arranque automático ni la UI: cada opción se habilita desde la UI.
 Para recompilar, desinstalar la versión anterior, instalar la nueva y ver los
 logs en un solo paso:
 

@@ -162,7 +162,7 @@ equipo lo soporta (`supported`):
   muestra otro `alert` de confirmación y los botones
   `data-port-reboot-confirm` (`Confirmar reinicio`, `style: "danger"`) y
   `data-port-reboot-cancel` (`Cancelar`). Confirmar ejecuta el reinicio por el
-  mismo servicio de campo; la conexión remota puede cortarse.
+  servicio de control; la conexión remota puede cortarse.
 
 En equipos sin puerto único (`supported` falso) o sin el script instalado
 (`installed` falso) no se envían el campo ni los botones: solo un `text`

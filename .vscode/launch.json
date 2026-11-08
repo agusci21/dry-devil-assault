@@ -29,7 +29,7 @@
       }
     },
     {
-      "name": "Dry Devil · Linux kiosk fullscreen",
+      "name": "Dry Devil · Linux (detección automática)",
       "type": "dart",
       "request": "launch",
       "program": "lib/main.dart",

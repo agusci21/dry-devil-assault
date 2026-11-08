@@ -25,6 +25,8 @@ respetando `AGENTS.md` y los skills de la capa.
 
 ## Reglas
 
+- Leé `AGENTS.md`, [`product-vision`](../skills/product-vision/SKILL.md) y los
+  skills de la capa. No introduzcas modos duales ni agrupaciones de opciones.
 - Leé solo los archivos del paso y los contratos que te pasaron. Usá rangos.
 - No corras tests ni cobertura. Eso se hace al final.
 - Podés usar `dart format` y `flutter analyze` sobre lo tocado.

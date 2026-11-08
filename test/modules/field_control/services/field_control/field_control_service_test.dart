@@ -8,8 +8,6 @@ import 'package:dry_devil/modules/field_control/repositories/field_control/i_fie
 import 'package:dry_devil/modules/field_control/repositories/field_control/query/read_field_status_query.dart';
 import 'package:dry_devil/modules/field_control/repositories/field_control/query/run_field_action_query.dart';
 import 'package:dry_devil/modules/field_control/services/field_control/field_control_service.dart';
-import 'package:dry_devil/modules/field_control/services/field_control/input_output/prepare_field/prepare_field_input.dart';
-import 'package:dry_devil/modules/field_control/services/field_control/input_output/prepare_field/prepare_field_output.dart';
 import 'package:dry_devil/modules/field_control/services/field_control/input_output/read_status/read_field_status_input.dart';
 import 'package:dry_devil/modules/field_control/services/field_control/input_output/read_status/read_field_status_output.dart';
 import 'package:dry_devil/modules/field_control/services/field_control/input_output/run_action/run_field_action_input.dart';
@@ -42,7 +40,7 @@ void main() {
   group('FieldControlService.readStatus', () {
     test('maps a successful Result to ReadFieldStatusSuccess', () async {
       const status = FieldServiceStatus(
-        FieldService.kiosk,
+        FieldService.autostart,
         installed: true,
         enabled: true,
         active: true,
@@ -54,12 +52,12 @@ void main() {
       final service = FieldControlService(repository: repository);
 
       final output = await service.readStatus(
-        const ReadFieldStatusInput(FieldService.kiosk),
+        const ReadFieldStatusInput(FieldService.autostart),
       );
 
       expect(output, isA<ReadFieldStatusSuccess>());
       expect((output as ReadFieldStatusSuccess).status, same(status));
-      expect(repository.lastReadQuery!.service, FieldService.kiosk);
+      expect(repository.lastReadQuery!.service, FieldService.autostart);
     });
 
     test('maps a Failure to ReadFieldStatusFailed', () async {
@@ -118,37 +116,6 @@ void main() {
 
       expect(output, isA<RunFieldActionFailed>());
       expect((output as RunFieldActionFailed).error, same(error));
-    });
-  });
-
-  group('FieldControlService.prepareField', () {
-    test('runs prepare on the field script and maps success', () async {
-      final repository = _FakeFieldControlRepository(
-        runResult: const Success<void>(null),
-      );
-      final service = FieldControlService(repository: repository);
-
-      final output = await service.prepareField(const PrepareFieldInput());
-
-      expect(output, isA<PrepareFieldSuccess>());
-      final query = repository.runQueries.single;
-      expect(query.service, FieldService.field);
-      expect(query.action, 'prepare');
-      expect(query.seconds, isNull);
-    });
-
-    test('maps a Failure to PrepareFieldFailed', () async {
-      const error = CouldNotExecute('field_action_failed', details: 'boom');
-      final service = FieldControlService(
-        repository: _FakeFieldControlRepository(
-          runResult: const Failure(error),
-        ),
-      );
-
-      final output = await service.prepareField(const PrepareFieldInput());
-
-      expect(output, isA<PrepareFieldFailed>());
-      expect((output as PrepareFieldFailed).error, same(error));
     });
   });
 }

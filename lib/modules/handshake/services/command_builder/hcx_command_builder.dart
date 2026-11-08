@@ -5,6 +5,89 @@ import 'package:dry_devil/modules/handshake/entities/hcx_command.dart';
 import 'package:dry_devil/modules/handshake/entities/hcx_version.dart';
 import 'package:dry_devil/modules/handshake/services/command_builder/capture_command_builder.dart';
 
+/// `hcxdumptool` 6.3.x dialect.
+///
+/// 6.3 kept major version 6 but replaced the legacy `--do_rcascan`/`-o`/
+/// `--enable_status` CLI with the new `--rcascan`/`-w` one. Using the legacy
+/// flags on 6.3.x makes the scan and capture exit with code 1.
+final class HcxCommandBuilderV63 implements ICaptureCommandBuilder {
+  const HcxCommandBuilderV63();
+
+  @override
+  HandshakeBackend get backend => HandshakeBackend.hcx6;
+
+  HcxVersion get version => HcxVersion.v63;
+
+  @override
+  HcxCommand buildScan(HandshakeConfig config) {
+    return HcxCommand(
+      executable: 'hcxdumptool',
+      arguments: [
+        '-i',
+        config.interfaceName,
+        '--rcascan=active',
+        '--rds=3',
+        '-F',
+      ],
+      summary:
+          'Escucha y sondea todos los canales para descubrir redes. '
+          'El sondeo activo envía probe requests, no ataca clientes.',
+    );
+  }
+
+  @override
+  HcxCommand buildCapture(HandshakeConfig config, String pcapngPath) {
+    final arguments = <String>[
+      '-i',
+      config.interfaceName,
+      '-w',
+      pcapngPath,
+      '--rds=4',
+      '--errormax=10',
+    ];
+    final target = config.target;
+    if (target != null) {
+      arguments.addAll(['-f', '${target.frequencyMhz}']);
+    } else {
+      switch (config.band) {
+        case HandshakeBand.auto:
+          arguments.add('-F');
+        case HandshakeBand.only24:
+          arguments.addAll(['-c', '1a,6a,11a']);
+        case HandshakeBand.only5:
+          arguments.addAll([
+            '-c',
+            '36b,40b,44b,48b,149b,153b,157b,161b,165b',
+          ]);
+      }
+    }
+    if (config.passive) {
+      // attemptapmax=0 also disables deauth/probe-request/association, and
+      // attemptclientmax=0 disables the client-attack vector.
+      arguments.addAll(['--attemptapmax=0', '--attemptclientmax=0']);
+    } else {
+      arguments.addAll(['--attemptclientmax=3', '--proberesponsetx=1']);
+    }
+    return HcxCommand(
+      executable: 'hcxdumptool',
+      arguments: arguments,
+      summary: _summary(config),
+    );
+  }
+
+  String _summary(HandshakeConfig config) {
+    final mode = config.passive
+        ? 'Pasivo: no asocia, no desautentica y no responde a clientes.'
+        : 'Activo: puede asociarse y desautenticar clientes para forzar el handshake.';
+    final target = config.target;
+    final scope = target == null
+        ? 'Sin objetivo: todas las redes del canal/banda.'
+        : 'Objetivo: «${target.displayName}» (${target.bssid}), '
+              'canal ${target.channel}.';
+    return '$scope $mode';
+  }
+}
+
 /// Current upstream dialect (primary target).
 ///
 /// Uses `--rds=4` (waterfall) so only EAPOL/PMKID events are printed, and

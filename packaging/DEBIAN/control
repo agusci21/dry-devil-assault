@@ -7,7 +7,8 @@ Maintainer: Dry Devil contributors
 Depends: libgtk-3-0, liblzma5, python3, python3-dbus, python3-gi, bluez
 Recommends: hostapd, dnsmasq-base, network-manager, iw
 Suggests: nmap, aircrack-ng, hashcat, pocl-opencl-icd, hcxtools, hcxdumptool, bettercap, chromium, chromium-driver
-Description: Portable network auditing tool for Raspberry Pi
- Dry Devil is an AGPL-3.0 network auditing kiosk app (touch-first) for
- authorized security auditing. Runs fullscreen on Raspberry Pi (arm64) and
- x86_64 Linux.
+Description: Portable network auditing assistant
+ Dry Devil is an AGPL-3.0 security-audit assistant (UI-first, touch-friendly)
+ for authorized auditing. Runs on low-resource Linux systems (x86_64/arm64),
+ from a 3.5" screen without mouse/keyboard to a desktop window, and can be
+ controlled remotely via SDUI, Bluetooth or the web API.

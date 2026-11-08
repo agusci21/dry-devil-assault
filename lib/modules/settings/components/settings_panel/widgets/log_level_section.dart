@@ -14,7 +14,7 @@ final class LogLevelSection extends StatelessWidget {
   });
 
   /// Selectable levels. `fatal` is emitted by the code but not configurable
-  /// from the kiosk.
+  /// from the app.
   static const List<AppLogLevel> levels = <AppLogLevel>[
     AppLogLevel.debug,
     AppLogLevel.info,

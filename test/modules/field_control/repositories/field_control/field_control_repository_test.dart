@@ -108,7 +108,7 @@ void main() {
         final repository = FieldControlRepository(processRunner: runner);
 
         final result = await repository.readStatus(
-          const ReadFieldStatusQuery(FieldService.kiosk),
+          const ReadFieldStatusQuery(FieldService.autostart),
         );
 
         final status = result.valueOrNull!;
@@ -232,7 +232,7 @@ void main() {
       final repository = FieldControlRepository(processRunner: runner);
 
       final result = await repository.readStatus(
-        const ReadFieldStatusQuery(FieldService.kiosk),
+        const ReadFieldStatusQuery(FieldService.autostart),
       );
 
       expect(result.isSuccess, isTrue);
@@ -243,12 +243,12 @@ void main() {
 
     test('treats a missing executable as not installed', () async {
       final runner = _FakeProcessRunner(
-        error: ProcessException('dry-devil-kiosk', <String>[]),
+        error: ProcessException('dry-devil-autostart', <String>[]),
       );
       final repository = FieldControlRepository(processRunner: runner);
 
       final result = await repository.readStatus(
-        const ReadFieldStatusQuery(FieldService.kiosk),
+        const ReadFieldStatusQuery(FieldService.autostart),
       );
 
       expect(result.isSuccess, isTrue);
@@ -312,22 +312,6 @@ void main() {
       },
     );
 
-    test('adds --json when preparing the field', () async {
-      final runner = _FakeProcessRunner();
-      final repository = FieldControlRepository(processRunner: runner);
-
-      final result = await repository.run(
-        const RunFieldActionQuery(
-          service: FieldService.field,
-          action: 'prepare',
-        ),
-      );
-
-      expect(result.isSuccess, isTrue);
-      expect(runner.calls.single.executable, '/usr/local/sbin/dry-devil-field');
-      expect(runner.calls.single.arguments, <String>['prepare', '--json']);
-    });
-
     test('maps exit 2 to InvalidOperation', () async {
       final runner = _FakeProcessRunner(result: _result(exitCode: 2));
       final repository = FieldControlRepository(processRunner: runner);
@@ -378,7 +362,7 @@ void main() {
       final repository = FieldControlRepository(processRunner: runner);
 
       final result = await repository.run(
-        const RunFieldActionQuery(service: FieldService.kiosk, action: 'on'),
+        const RunFieldActionQuery(service: FieldService.autostart, action: 'on'),
       );
 
       final error = result.errorOrNull! as CouldNotExecute;
@@ -400,17 +384,17 @@ void main() {
 
     test('normalizes a missing executable', () async {
       final runner = _FakeProcessRunner(
-        error: ProcessException('dry-devil-kiosk', <String>[]),
+        error: ProcessException('dry-devil-autostart', <String>[]),
       );
       final repository = FieldControlRepository(processRunner: runner);
 
       final result = await repository.run(
-        const RunFieldActionQuery(service: FieldService.kiosk, action: 'on'),
+        const RunFieldActionQuery(service: FieldService.autostart, action: 'on'),
       );
 
       final error = result.errorOrNull! as CouldNotExecute;
       expect(error.code, 'field_action_failed');
-      expect(error.details, contains('dry-devil-kiosk'));
+      expect(error.details, contains('dry-devil-autostart'));
     });
 
     test('normalizes an unexpected runner exception', () async {
@@ -418,7 +402,7 @@ void main() {
       final repository = FieldControlRepository(processRunner: runner);
 
       final result = await repository.run(
-        const RunFieldActionQuery(service: FieldService.kiosk, action: 'on'),
+        const RunFieldActionQuery(service: FieldService.autostart, action: 'on'),
       );
 
       final error = result.errorOrNull! as CouldNotExecute;

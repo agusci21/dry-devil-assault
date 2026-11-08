@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # setup_dry_devil.sh — instala Dry Devil y, SOLO en una Raspberry Pi, deja el
-# equipo listo como kiosco (pantalla SPI, arranque gráfico, gadget USB).
+# equipo con pantalla SPI, arranque gráfico y gadget USB disponibles.
 #
 # En un portátil / PC instala únicamente la app: no toca systemd, ni el
 # arranque, ni la red, ni `/boot`.
@@ -11,7 +11,7 @@
 #   sudo ./scripts/raspberry-pi/setup_dry_devil.sh [opciones] [ruta-al-.deb]
 #
 # Opciones:
-#   --app-only        instalar solo la app (no configurar kiosco)
+#   --app-only        instalar solo la app (no configurar escritorio)
 #   --pi              forzar la configuración de Raspberry Pi
 #   --no-tools        no instalar nmap/aircrack-ng/hashcat/...
 #   --no-lcd          no activar dtoverlay=waveshare35a
@@ -158,13 +158,13 @@ la red ni /boot.
   - Datos:  ~/.local/share/dry_devil  (o root: /root/.local/share/dry_devil)
   - Logs:   solo si la lanzás con la consola /debug activada
 
-Para el modo kiosco en una Raspberry Pi: sudo scripts/raspberry-pi/setup_dry_devil.sh --pi
+Para la pantalla y servicios en una Raspberry Pi: sudo scripts/raspberry-pi/setup_dry_devil.sh --pi
 EOF
   exit 0
 fi
 
 # ---------------------------------------------------------- Raspberry Pi ----
-log "configurando Raspberry Pi (kiosco)"
+log "configurando Raspberry Pi"
 
 if [ "$WITH_TOOLS" -eq 1 ]; then
   log "instalando herramientas de auditoría"
@@ -222,33 +222,12 @@ fi
 # pantalla y un toque la enciende; nunca vuelve a un TTY.
 run systemctl set-default graphical.target
 
-KIOSK=/usr/local/sbin/dry-devil-kiosk
-if [ -x "$KIOSK" ]; then
-  run "$KIOSK" on
-  if [ "$DRY_RUN" -eq 0 ]; then
-    if [ ! -e /etc/dry_devil/kiosk ] || ! systemctl is-enabled display-autostart.timer >/dev/null 2>&1; then
-      log "error: el kiosco no quedó configurado (/etc/dry_devil/kiosk o display-autostart.timer)"
-      exit 1
-    fi
-  else
-    printf '[dry-run] verificar /etc/dry_devil/kiosk y display-autostart.timer\n'
-  fi
+# La app no se activa sola: el operador elige qué opciones quiere. No hay
+# "modo campo" ni preparación conjunta.
+if [ -x /usr/local/sbin/dry-devil-autostart ]; then
+  log "la app no arranca automáticamente; activalo desde Ajustes → Servicios del equipo o con: sudo dry-devil-autostart on"
 else
-  log "aviso: dry-devil-kiosk no está; el .deb debería instalarlo"
-fi
-
-FIELD=/usr/local/sbin/dry-devil-field
-if [ -x "$FIELD" ]; then
-  run "$FIELD" prepare
-  if [ "$DRY_RUN" -eq 0 ]; then
-    API_TOKEN="$("$FIELD" token 2>/dev/null || true)"
-    if [ -n "$API_TOKEN" ]; then
-      log "token de la API por WiFi (SECRETO, guardalo): $API_TOKEN"
-      log "URL: http://<ip-de-la-pi>:8766  (o https://<ip>:8767 si activás TLS)"
-    fi
-  fi
-else
-  log "aviso: dry-devil-field no está; se omite la preparación de campo"
+  log "aviso: dry-devil-autostart no está; el .deb debería instalarlo"
 fi
 
 cat <<'EOF'
@@ -257,14 +236,17 @@ Listo. Reiniciá para aplicar los cambios de arranque:
 
   sudo reboot
 
-Después:
-  journalctl -u display-autostart -b -f   # apagado/encendido de pantalla
-  dry-devil-kiosk status                  # estado del kiosco
-  dry-devil-field status                  # Bluetooth, terminal, control, pareo
-  systemctl status dry_devil              # app del kiosco
+Opciones independientes (UI en Ajustes → Servicios del equipo, o consola):
 
-La API por WiFi queda activa y el token se imprime arriba. El primer arranque
-abre una ventana de pareo Bluetooth de 300 s (DRY_DEVIL_PAIRING_SECONDS).
-La Pi arranca siempre con escritorio; tras CONFIRM_SECONDS sin toques la
-pantalla se apaga y un toque la vuelve a encender.
+  sudo dry-devil-autostart on|off   # iniciar la app con el sistema
+  sudo dry-devil-display on|off     # pantalla y screensaver
+  sudo dry-devil-bluetooth on|off   # adaptador Bluetooth
+  sudo dry-devil-terminal on|off    # terminal por Bluetooth
+  sudo dry-devil-control on|off     # API de control headless
+  sudo dry-devil-pairing on --seconds=120
+  sudo dry-devil-control token      # token de la API por WiFi (secreto)
+
+La app es la misma en Pi y en escritorio; apagar o deshabilitar la UI no
+desactiva el control remoto. El primer arranque no configura nada por su
+cuenta: cada opción se activa explícitamente.
 EOF

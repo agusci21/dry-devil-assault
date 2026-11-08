@@ -25,10 +25,17 @@ flowchart LR
 ## Reglas duras
 
 - **Agnóstico al hardware**: la app debe funcionar en cualquier Linux de
-  escritorio. La Pi Zero 2 W + LCD 3.5" es el objetivo de campo, no un
+  escritorio. La Pi Zero 2 W + LCD 3.5" es la referencia física, no un
   requisito. No hardcodees usuario, rutas, interfaz de red, resolución ni
   hardware; detectá o hacé configurable. Toda feature debe poder probarse en el
   portátil.
+- **Una app, no modos**: no agregues “modo campo” ni un toggle de “modo kiosco”.
+  El fullscreen es presentación automática según el monitor (≤ 480x320). Las
+  opciones (autostart, headless, pantalla, remoto) son toggles independientes.
+- **UI-first y paridad remota**: la UI local debe poder ejecutar todo; el mismo
+  feature debe exponerse por SDUI/BT/web cuando el transporte esté disponible.
+  Un servicio no depende de la UI para funcionar, pero la UI no puede quedar
+  incompleta respecto del remoto.
 
 - Un módulo vive en `lib/modules/<feature>/` y agrupa `components/`, `services/`,
   `repositories/` y `entities/`. No pongas lógica de un feature en `core/` salvo

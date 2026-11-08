@@ -3,12 +3,13 @@
 #
 # Uso: dry-devil-display {on|off|status} [--json]
 #
-# `on` asegura graphical.target y enciende la pantalla.
-# `off` SOLO apaga la pantalla: NO cambia de target ni vuelve a TTY; el
-# escritorio sigue activo.
-# `status` informa el target y el estado de la pantalla.
-# NUNCA deshabilita display-autostart.timer: el único opt-out es
-# `dry-devil-kiosk off`.
+# `on` asegura graphical.target, habilita el screensaver y enciende la pantalla.
+# `off` apaga la pantalla y deshabilita el screensaver; NO cambia de target ni
+# vuelve a TTY. Es una opción independiente del autostart de la app.
+# `status` informa el target, la pantalla y el timer.
+#
+# No existe un “modo campo” ni `dry-devil-kiosk`: el autostart se controla con
+# `dry-devil-autostart on/off` y la pantalla con este script.
 
 set -eu
 
@@ -48,6 +49,7 @@ case "$ACTION" in
   on)
     if [ "$installed" = true ]; then
       systemctl start graphical.target
+      systemctl enable --now "$TIMER" >/dev/null 2>&1 || true
     fi
     "$SCREEN" on || true
     if [ "$JSON" -eq 1 ]; then
@@ -57,7 +59,11 @@ case "$ACTION" in
     fi
     ;;
   off)
-    # Solo pantalla: el escritorio (graphical.target) sigue funcionando.
+    # Solo pantalla/screensaver: el escritorio (graphical.target) sigue activo.
+    if [ "$installed" = true ]; then
+      systemctl disable --now "$TIMER" >/dev/null 2>&1 || true
+      systemctl stop display-autostart.service >/dev/null 2>&1 || true
+    fi
     "$SCREEN" off || true
     if [ "$JSON" -eq 1 ]; then
       printf '{"ok":true,"action":"off","target":"graphical","screen":"off"}\n'

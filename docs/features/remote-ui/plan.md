@@ -860,7 +860,7 @@ tests se agregan al final si el operador los pide; el gate
 
 - Contrato actual: [`docs/features/control-api/protocol.md`](../control-api/protocol.md).
 - Flujo actual: [`docs/features/control-api/flow.md`](../control-api/flow.md).
-- Roadmap de campo: [`docs/features/field-ready/overview.md`](../field-ready/overview.md).
+- Roadmap de campo: [`docs/deployment.md`](../../deployment.md).
 - Nmap headless: `lib/modules/nmap/services/nmap_run/nmap_run_service.dart`.
 - Nmap wizard actual: `lib/modules/nmap/components/nmap_panel/cubit/nmap_cubit.dart`.
 - Sistema: `lib/modules/home/services/system_info/system_info_service.dart`.

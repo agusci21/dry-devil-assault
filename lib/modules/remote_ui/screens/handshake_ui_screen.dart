@@ -640,7 +640,10 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
     if (backend == null) return;
     final accessPoint = backend == HandshakeBackend.airmon
         ? _parser.parseNmcliScanLine(line)
-        : _parser.parseScanLine(line, backend.hcxVersion!);
+        : _parser.parseScanLine(
+            line,
+            state.toolInfo?.hcx?.version ?? backend.hcxVersion!,
+          );
     if (accessPoint == null) return;
 
     final byBssid = <String, WifiAccessPoint>{
@@ -915,7 +918,9 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
     if (!_captureCallbackAllowed(state, token)) return;
     final backend = state.backend;
     if (backend == null) return;
-    final version = backend.hcxVersion;
+    final version = backend == HandshakeBackend.airmon
+        ? null
+        : (state.toolInfo?.hcx?.version ?? backend.hcxVersion);
     final now = DateTime.now();
     final event = version == null
         ? _parser.parseAirmonCaptureLine(line, now)
@@ -2023,7 +2028,9 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
       'airmon_scan_failed':
           'No se pudo escanear con iw. ¿Está el adaptador disponible?',
       'airmon_capture_start_failed':
-          'No se pudo poner el adaptador en modo monitor con airmon-ng.',
+          'No se pudo poner el adaptador en modo monitor con airmon-ng. '
+              'Reintentá; si persiste, reiniciá la Pi para liberar el monitor '
+              'colgado del driver.',
       'airmon_conversion_failed':
           'La captura airmon terminó, pero no se pudo convertir a .22000.',
       'handshake_history_save_failed':

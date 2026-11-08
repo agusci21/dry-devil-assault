@@ -7,7 +7,7 @@ No forman parte del build de la app Flutter ni del `.deb` de Dry Devil.
 
 | Ruta | Descripción |
 |---|---|
-| [`setup_dry_devil.sh`](setup_dry_devil.sh) | Instala la app. En una Raspberry Pi además deja el kiosco listo (gadget USB, LCD SPI, arranque gráfico con apagado por inactividad, opt-in). En un portátil solo instala la app. |
+| [`setup_dry_devil.sh`](setup_dry_devil.sh) | Instala la app. En una Raspberry Pi además deja disponibles la pantalla SPI, el arranque gráfico y el gadget USB; las opciones se activan después desde la UI. En un portátil solo instala la app. |
 | [`zero-2w/nexmon/`](zero-2w/nexmon/README.md) | WiFi interna de la Pi Zero 2 W en modo monitor con Nexmon: instalación, autotest, captura, verificación y rollback. |
 
 ## Instalación de Dry Devil

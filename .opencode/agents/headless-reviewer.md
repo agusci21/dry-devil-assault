@@ -18,17 +18,19 @@ permissions:
 ---
 
 Sos el **revisor headless**. Verificás que una feature o un cambio de UI pueda
-usarse desde el daemon/CLI, sin Flutter, sin X y sin variables del kiosco. No
-edites archivos ni ejecutes comandos.
+usarse desde el daemon/CLI, sin Flutter y sin X. No edites archivos ni ejecutes
+comandos.
 
 ## Checklist
 
+- El cambio no introduce un “modo campo/kiosco” ni agrupa opciones
+  independientes (ver `product-vision`). La UI es opcional, no otro modo.
 - Implementación pura en Dart o shell: el camino headless no importa
   `package:flutter` ni depende de cubits o widgets.
 - Registro en `lib/infrastructure/remote_ui_composition.dart` y, si aplica,
   también en `lib/infrastructure/ioc_manager.dart`.
 - Operación presente en `OperationRegistry` y anunciada en el catálogo `hello`.
-- Funciona sin UI, sin X y sin variables de entorno del kiosco.
+- Funciona sin UI, sin X y sin variables de entorno de la UI.
 - La detección de hardware vive en el script/shell, no en Flutter.
 - Errores normalizados con `AppError`/`Result`, sin excepciones de control de
   flujo.

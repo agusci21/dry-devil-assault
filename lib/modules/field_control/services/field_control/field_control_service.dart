@@ -1,10 +1,7 @@
-import 'package:dry_devil/modules/field_control/entities/field_service.dart';
 import 'package:dry_devil/modules/field_control/repositories/field_control/i_field_control_repository.dart';
 import 'package:dry_devil/modules/field_control/repositories/field_control/query/read_field_status_query.dart';
 import 'package:dry_devil/modules/field_control/repositories/field_control/query/run_field_action_query.dart';
 import 'package:dry_devil/modules/field_control/services/field_control/i_field_control_service.dart';
-import 'package:dry_devil/modules/field_control/services/field_control/input_output/prepare_field/prepare_field_input.dart';
-import 'package:dry_devil/modules/field_control/services/field_control/input_output/prepare_field/prepare_field_output.dart';
 import 'package:dry_devil/modules/field_control/services/field_control/input_output/read_status/read_field_status_input.dart';
 import 'package:dry_devil/modules/field_control/services/field_control/input_output/read_status/read_field_status_output.dart';
 import 'package:dry_devil/modules/field_control/services/field_control/input_output/run_action/run_field_action_input.dart';
@@ -43,17 +40,6 @@ final class FieldControlService implements IFieldControlService {
     return result.fold(
       onSuccess: (_) => const RunFieldActionSuccess(),
       onFailure: RunFieldActionFailed.new,
-    );
-  }
-
-  @override
-  Future<PrepareFieldOutput> prepareField(PrepareFieldInput input) async {
-    final result = await _repository.run(
-      const RunFieldActionQuery(service: FieldService.field, action: 'prepare'),
-    );
-    return result.fold(
-      onSuccess: (_) => const PrepareFieldSuccess(),
-      onFailure: PrepareFieldFailed.new,
     );
   }
 }

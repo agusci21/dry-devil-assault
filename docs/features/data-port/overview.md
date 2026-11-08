@@ -93,7 +93,7 @@ flowchart TD
 ## Referencias
 
 - [`data-model.md`](data-model.md) — estado persistido y transiciones.
-- [`../field-ready/kiosk-functions.md`](../field-ready/kiosk-functions.md) —
+- [`../../deployment.md`](../../deployment.md) —
   contrato de los scripts de campo.
 - [`../../usb-gadget.md`](../../usb-gadget.md) — enlace USB con portátil y
   Android.

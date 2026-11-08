@@ -88,10 +88,6 @@ final class FieldControlRepository implements IFieldControlRepository {
   @override
   Future<Result<void>> run(RunFieldActionQuery query) async {
     final arguments = <String>[query.action];
-    // `dry-devil-field prepare` only emits JSON with the explicit flag.
-    if (query.service == FieldService.field && query.action == 'prepare') {
-      arguments.add('--json');
-    }
     if (query.seconds != null) {
       arguments.add('--seconds=${query.seconds}');
     }

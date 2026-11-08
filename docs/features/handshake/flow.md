@@ -30,20 +30,26 @@ La detección se hace al arrancar el módulo:
 - `hcxpcapngtool -v` es **opcional**. Si está, se convierte a `.22000`; si
   falta, airmon conserva el `.cap` y avisa en el resultado.
 - **HCX** requiere `hcxdumptool -v`, `hcxpcapngtool -v` y una versión
-  reconocida (6.x o 7.x). Sin converter no se ofrece HCX.
+  reconocida (6.x, 6.3.x o 7.x). Sin converter no se ofrece HCX.
 - **airmon** requiere `which airmon-ng` y `which airodump-ng`; no exige
   `hcxdumptool`. `nmcli` se usa para el descubrimiento continuo.
 
 | Backend | Descubrimiento | Captura | Conversión |
 |---|---|---|---|
-| HCX 6.x (Raspberry Pi OS bookworm) | `hcxdumptool -i <iface> --do_rcascan -s 4` | `hcxdumptool -i <iface> -o <tmp>.pcapng --enable_status=65` | `hcxpcapngtool -o <id>.hc22000 <tmp>.pcapng` |
+| HCX 6.x (< 6.3, dialecto legado) | `hcxdumptool -i <iface> --do_rcascan -s 4` | `hcxdumptool -i <iface> -o <tmp>.pcapng --enable_status=65` | `hcxpcapngtool -o <id>.hc22000 <tmp>.pcapng` |
+| HCX 6.3.x | `hcxdumptool -i <iface> --rcascan=active --rds=3 -F` | `hcxdumptool -i <iface> -w <tmp>.pcapng --rds=4 --errormax=10` | `hcxpcapngtool -o <id>.hc22000 <tmp>.pcapng` |
 | HCX 7.x (prioritaria) | `hcxdumptool -i <iface> --rcascan=active --rds=3 --rdt -F` | `hcxdumptool -i <iface> -w <tmp>.pcapng --rds=4 --rdt` | `hcxpcapngtool -o <id>.hc22000 <tmp>.pcapng` |
 | airmon | `nmcli -t -f BSSID,SSID,CHAN,SIGNAL,SECURITY device wifi list ifname <iface> --rescan yes` en bucle (modo gestionado) | `airmon-ng check kill` + `airmon-ng start <iface>` + `airodump-ng` | `hcxpcapngtool -o <id>.hc22000 <tmp>-01.cap` si está; si no, se conserva el `.cap` |
 
 Detalles de captura:
 
-- HCX 6.x añade `--disable_deauthentication --disable_ap_attacks
-  --disable_client_attacks` en modo pasivo; HCX 7.x usa
+- HCX 6.3.x se detecta por la versión menor (`6.3+`) y usa el CLI nuevo
+  (`--rcascan`, `-w`) aunque siga reportando major 6. Usar los flags legados
+  (`--do_rcascan`, `-o`) en 6.3.x hace que el escaneo y la captura salgan con
+  código 1.
+- HCX 6.x legado añade `--disable_deauthentication --disable_ap_attacks
+  --disable_client_attacks` en modo pasivo; HCX 6.3.x usa
+  `--attemptapmax=0 --attemptclientmax=0`; HCX 7.x usa
   `--m2max=0 --associationmax=0 --disable_disassociation --proberesponsetx=0`.
 - airmon fija objetivos con un `--bssid` por cada red seleccionada y un único
   `--channel` con los canales únicos separados por coma. Sin redes

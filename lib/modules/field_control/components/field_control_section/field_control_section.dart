@@ -7,7 +7,6 @@ import 'package:dry_devil/core/widgets/dd_button.dart';
 import 'package:dry_devil/core/widgets/dd_info_row.dart';
 import 'package:dry_devil/core/widgets/dd_panel.dart';
 import 'package:dry_devil/core/widgets/dd_progress.dart';
-import 'package:dry_devil/core/widgets/dd_status_indicator.dart';
 import 'package:dry_devil/core/widgets/dd_switch.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
@@ -15,13 +14,13 @@ import 'package:dry_devil/modules/field_control/components/field_control_section
 import 'package:dry_devil/modules/field_control/components/field_control_section/cubit/field_control_state.dart';
 import 'package:dry_devil/modules/field_control/entities/field_service.dart';
 
-/// Field-functions section of Settings → Remote control.
+/// Device-services section of Settings.
 ///
-/// Exposes the installed `dry-devil-*` scripts without a keyboard: prepare the
-/// device, toggle each function, open a pairing window and power the device
-/// off. Every action is delegated to [FieldControlCubit]; the widget never
-/// talks to a service directly. The Settings panel already provides the scroll
-/// area, so the section is a plain [Column].
+/// Exposes the installed `dry-devil-*` scripts without a keyboard: toggle each
+/// independent service, open a pairing window and power the device off. Every
+/// action is delegated to [FieldControlCubit]; the widget never talks to a
+/// service directly. The Settings panel already provides the scroll area, so
+/// the section is a plain [Column].
 final class FieldControlSection extends StatefulWidget {
   const FieldControlSection({super.key, this.cubit});
 
@@ -76,26 +75,13 @@ class _FieldControlView extends StatelessWidget {
     final pairingActive = (pairing?.active ?? false) || pairingRemaining > 0;
 
     return DdPanel(
-      title: 'Funciones de campo',
+      title: 'Servicios del equipo',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (waitingFirstStatus)
-            const DdProgress(label: 'Leyendo estado…')
-          else
-            DdStatusIndicator(
-              color: state.isPrepared ? AppColors.success : AppColors.warning,
-              label: state.isPrepared ? 'Equipo preparado' : 'Pendiente',
-            ),
-          const SizedBox(height: DdSpacing.sm),
-          DdButton(
-            key: const ValueKey<String>('field-control-prepare'),
-            label: 'Preparar para campo',
-            icon: Icons.build,
-            onPressed: _disabled ? null : cubit.prepare,
-          ),
-          const SizedBox(height: DdSpacing.sm),
+          if (waitingFirstStatus) const DdProgress(label: 'Leyendo estado…'),
+          if (waitingFirstStatus) const SizedBox(height: DdSpacing.sm),
           DdSwitch(
             key: const ValueKey<String>('field-control-bluetooth'),
             label: 'Bluetooth',
@@ -124,12 +110,12 @@ class _FieldControlView extends StatelessWidget {
                 : null,
           ),
           DdSwitch(
-            key: const ValueKey<String>('field-control-kiosk'),
-            label: 'Iniciar con el sistema',
-            subtitle: 'Kiosco y app al arrancar.',
-            value: state.statusOf(FieldService.kiosk)?.enabled ?? false,
-            onChanged: _canToggle(FieldService.kiosk)
-                ? (value) => cubit.toggle(FieldService.kiosk, value)
+            key: const ValueKey<String>('field-control-autostart'),
+            label: 'Iniciar al arrancar',
+            subtitle: 'Abrir Dry Devil con el sistema.',
+            value: state.statusOf(FieldService.autostart)?.enabled ?? false,
+            onChanged: _canToggle(FieldService.autostart)
+                ? (value) => cubit.toggle(FieldService.autostart, value)
                 : null,
           ),
           DdSwitch(
@@ -186,7 +172,7 @@ class _FieldControlView extends StatelessWidget {
             const SizedBox(height: DdSpacing.sm),
             const DdAlert(
               message:
-                  'Los scripts de campo no están instalados. '
+                  'Los scripts de servicios del equipo no están instalados. '
                   'Actualizá el paquete .deb.',
             ),
           ],
@@ -219,7 +205,7 @@ class _FieldControlView extends StatelessWidget {
         content: DdText(
           isPowerOff
               ? 'La Raspberry se apagará. Vas a tener que encenderla a mano.'
-              : 'La Raspberry se reiniciará y el kiosco volverá a arrancar.',
+              : 'La app se reiniciará y volverá a arrancar.',
         ),
         actions: [
           SizedBox(

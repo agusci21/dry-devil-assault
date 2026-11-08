@@ -126,20 +126,28 @@ ssh -t faci@faci-pi-zero.local \
 | `--no-usb-gadget` | No configura el gadget USB |
 | `--no-tools` | No instala nmap/aircrack-ng/hashcat/… |
 
-Detecta la plataforma: en una Raspberry Pi configura el kiosco; en **cualquier
-otro equipo instala solo la app** (sin tocar systemd, arranque, red ni `/boot`).
+Detecta la plataforma: en una Raspberry Pi instala la app y los servicios; en
+**cualquier otro equipo instala solo la app** (sin tocar systemd, arranque, red
+ni `/boot`).
 
 ```bash
 # Portátil: solo la app
 sudo ./scripts/raspberry-pi/setup_dry_devil.sh dist/dry_devil_*_amd64.deb
 ```
 
-En la Raspberry Pi, al final del script se ejecuta
-`/usr/local/sbin/dry-devil-field prepare`: activa el kiosco, Bluetooth, la
-terminal, el control headless y la API por WiFi con token. El primer arranque
-automático (firstboot) hace lo mismo aunque no uses este script; ver
-[§6.2](#62-primer-arranque-automático). Después de la ruta rápida en la Pi:
-`sudo reboot`.
+En la Raspberry Pi, al final del script **no se activa nada más**: el
+instalador solo deja instalados la app y los scripts. Las opciones se habilitan
+desde la UI (Ajustes → Servicios del equipo) o individualmente:
+
+```bash
+sudo dry-devil-autostart on   # iniciar la app con el sistema
+sudo dry-devil-display on     # pantalla y screensaver
+sudo dry-devil-terminal on    # terminal Bluetooth
+sudo dry-devil-control on     # API de control headless
+```
+
+No hay `dry-devil-field`, `prepare` ni firstboot automático. Después de la ruta
+rápida en la Pi: `sudo reboot` si querés aplicar el arranque elegido.
 
 ### 4.2 Manual
 
@@ -161,7 +169,7 @@ El `.deb` instala:
 | Ruta | Contenido |
 |---|---|
 | `/opt/dry_devil/` | binario + bundle Flutter |
-| `/lib/systemd/system/dry_devil.service` | kiosco, `WantedBy=graphical.target` |
+| `/lib/systemd/system/dry_devil.service` | app de escritorio, `WantedBy=graphical.target`; se activa con `dry-devil-autostart on` |
 | `/lib/systemd/system/display-autostart.{service,timer}` | screensaver del panel: asegura `graphical.target` y apaga por inactividad |
 | `/usr/local/sbin/display-autostart` | lógica de pantalla + bucle de screensaver |
 | `/etc/default/display-autostart` | `CONFIRM_SECONDS`, `FORCE_DESKTOP`, `LCD_PRESENT_GPIO` |
@@ -171,10 +179,8 @@ El `.deb` instala:
 | `/lib/systemd/system/dry-devil-btshell.service` | terminal Bluetooth (RFCOMM canal 1) |
 | `/usr/local/sbin/dry-devil-btshell` | daemon `btshell.py` empaquetado |
 | `/lib/systemd/system/bluetooth.service.d/compat.conf` | `bluetoothd --compat` para SPP |
-| `/lib/systemd/system/dry-devil-firstboot.service` | autoprovisión del primer arranque |
-| `/usr/local/sbin/dry-devil-{bluetooth,terminal,control,pairing,btagent,display,screen,poweroff,field,kiosk}` | scripts de campo idempotentes |
+| `/usr/local/sbin/dry-devil-{bluetooth,terminal,control,autostart,pairing,btagent,display,screen,poweroff}` | scripts idempotentes de servicios del equipo |
 | `/usr/local/sbin/dry-devil-data-port` | selección gadget/host del único puerto USB de datos (Pi Zero), con `status --json` |
-| `/etc/default/dry-devil` | conffile: `DRY_DEVIL_AUTOPROVISION`, `DRY_DEVIL_PAIRING_SECONDS` |
 | `/etc/default/dry-devil-btshell` | conffile: `BTSHELL_USER`, `BTSHELL_CHANNEL` |
 | `/etc/logrotate.d/dry_devil` | rotación de logs |
 | `/usr/share/applications/dry_devil.desktop` | lanzador |
@@ -185,23 +191,20 @@ El `.deb` instala:
 > sin UDC informa `supported=false`. Detalle:
 > [`features/data-port/overview.md`](features/data-port/overview.md).
 
-**Instalar no activa el kiosco**, pero el `postinst` sí habilita tres unidades
-de campo: `dry-devil-control`, `dry-devil-btshell` y `dry-devil-firstboot`. Las
-dos unidades del kiosco llevan `ConditionPathExists=/etc/dry_devil/kiosk`; en
-la Pi, `setup_dry_devil.sh` y `dry-devil-kiosk on` fijan `graphical.target` y
-habilitan las unidades:
+**Instalar no activa ninguna opción.** El `postinst` deja activos
+`dry-devil-control` y `dry-devil-btshell` para que el equipo sea accesible sin
+UI, pero no habilita el arranque automático de la app ni la pantalla. Cada
+opción es independiente:
 
 ```bash
-sudo dry-devil-kiosk on        # crea el marcador, fija graphical.target y habilita
-sudo dry-devil-kiosk status    # comprobar
-sudo dry-devil-kiosk off       # desactiva app/screensaver; el escritorio sigue
+sudo dry-devil-autostart on    # iniciar la app con el sistema
+sudo dry-devil-display on      # pantalla y screensaver
+sudo dry-devil-terminal on     # terminal Bluetooth
+sudo dry-devil-control on      # API de control
 ```
 
-En una **Raspberry Pi**, `dry-devil-firstboot` ejecuta
-`dry-devil-field prepare` en el primer arranque tras instalar el paquete. En un
-portátil/x86 no hace nada porque el script solo actúa si detecta Raspberry Pi.
-Detalle completo en
-[`features/field-ready/remote-bootstrap.md`](features/field-ready/remote-bootstrap.md).
+No hay `dry-devil-firstboot`, `dry-devil-field prepare` ni marcador
+`field-configured`.
 
 > El hash de versión **no** cubre `packaging/`; si cambiás unidades o scripts,
 > redesplegá con `FORCE=1`.
@@ -226,79 +229,51 @@ ping -c3 10.42.0.1
 ssh faci-pi-zero-usb 'hostname'
 ```
 
-## 6. Arranque con escritorio y apagado por inactividad
+## 6. Arranque, pantalla y opciones independientes
 
 ### 6.1 Target por defecto
 
 ```bash
-sudo dry-devil-kiosk on                  # opt-in del kiosco; fija graphical.target
-systemctl get-default                    # graphical.target
+systemctl get-default   # graphical.target
 ```
 
-La Pi arranca siempre con escritorio (`graphical.target`); nunca vuelve a TTY.
-`display-autostart.timer` no decide si hay escritorio: asegura el target y
-gestiona el apagado del panel por inactividad.
+`graphical.target` es el default del escritorio; no es un “modo”. La app no se
+inicia sola salvo que se active `dry-devil-autostart on`. El screensaver se
+activa con `dry-devil-display on`.
 
-> **Regla:** `graphical.target` es el default de campo. Ningún script elimina ni
-> deshabilita `display-autostart.timer` como efecto colateral. `dry-devil-kiosk
-> off` desactiva app y screensaver pero no cambia el target ni apaga el panel;
-> `dry-devil-display off` solo apaga la pantalla. Sin uso se apaga la pantalla
-> (blank), no el equipo; un toque la enciende.
+> **Opciones independientes:** ni el autostart, ni la pantalla, ni el control
+> remoto se activan entre sí. Apagar la pantalla no deshabilita la app; apagar la
+> app no deshabilita el control remoto.
 
-Sin `dry-devil-kiosk on` (o tras un `off`), el `.deb` queda instalado pero no
-arranca la app ni el screensaver; en la Pi el escritorio sigue activo. En un
-portátil no cambia nada del sistema.
+### 6.2 API por WiFi y token
 
-> **Pendiente de provisión:** `setup_dry_devil.sh` fija `graphical.target` y
-> después llama `dry-devil-kiosk on`. El chequeo `command -v dry-devil-kiosk`
-> falla si `/usr/local/sbin` no está en `PATH`; usar la ruta absoluta
-> `/usr/local/sbin/dry-devil-kiosk` y verificar marcador/timer. Ver
-> [`features/field-ready/errors-and-fixes.md`](features/field-ready/errors-and-fixes.md).
-
-### 6.2 Primer arranque automático
-
-Instalar el `.deb` no activa el kiosco ni cambia el arranque, pero sí habilita
-`dry-devil-firstboot.service` (oneshot, `Before=dry-devil-control.service dry_devil.service`). El screensaver no se ordena contra el firstboot. La
-ruta rápida de §4.1 además llama `dry-devil-field prepare` de forma explícita.
-En una Raspberry Pi, si no existe `/etc/dry-devil/field-configured` y
-`DRY_DEVIL_AUTOPROVISION` no es `0`:
-
-1. ejecuta `dry-devil-field prepare` (kiosco + Bluetooth + terminal + control),
-2. activa la API por WiFi y garantiza un token CSPRNG en el Hive de root
-   (`/root/.local/share/com.example.dry_devil`),
-3. abre una ventana de pareo de `DRY_DEVIL_PAIRING_SECONDS` (300 s por defecto),
-4. crea el marcador `/etc/dry-devil/field-configured` con permisos `0600`.
-
-Configuración en `/etc/default/dry-devil`:
-
-```sh
-DRY_DEVIL_AUTOPROVISION=1    # 0 = opt-out: no prepara ni marca
-DRY_DEVIL_PAIRING_SECONDS=300
-```
-
-Para conectarse desde el celular:
-
-- **Bluetooth**: en la ventana de pareo, buscar la Pi y parear; luego abrir la
-  app y elegir el equipo (sin autoconectar). La terminal usa RFCOMM canal 1 y el
-  catálogo el mismo canal con el byte `0x01`.
-- **WiFi**: el QR/URL usa la IP real (prefiere `10.42.0.1`, si no la primera
-  IPv4 no link-local). URI:
-  `drydevil://pair?v=1&host=<ip>&port=8766|8767&tls=0|1&token=<token>`.
+La API por WiFi se activa desde **Ajustes → API por WiFi**. El token se puede
+leer sin UI:
 
 ```bash
-# Leer el token sin UI (no lo rota si ya existe)
 sudo /opt/dry_devil/dry_devil_provision \
   --enable-remote \
   --data-dir /root/.local/share/com.example.dry_devil \
   --print-token
 
+# o, una vez configurada:
+sudo dry-devil-control token
+```
+
+Para conectarse desde el celular:
+
+- **Bluetooth**: parear la Pi y abrir la app; elegir el equipo (sin
+  autoconectar). La terminal usa RFCOMM canal 1 y el catálogo el mismo canal con
+  el byte `0x01`.
+- **WiFi**: el QR/URL usa la IP real (prefiere `10.42.0.1`, si no la primera
+  IPv4 no link-local). URI:
+  `drydevil://pair?v=1&host=<ip>&port=8766|8767&tls=0|1&token=<token>`.
+
+```bash
 curl -sS http://10.42.0.1:8766/v1/health
 ```
 
-El opt-out se hace con `DRY_DEVIL_AUTOPROVISION=0` **antes** del primer arranque
-(o borrando el marcador y reiniciando). El servicio no elimina ni deshabilita
-`display-autostart.timer`. Guía completa:
-[`features/field-ready/remote-bootstrap.md`](features/field-ready/remote-bootstrap.md).
+No hay autoprovisión de primer arranque ni marcador `field-configured`.
 
 ### 6.3 Screensaver y arranque
 
@@ -324,21 +299,32 @@ CONFIRM_SECONDS=60    # segundos sin toques antes de apagar el panel (0 = nunca)
 FORCE_DESKTOP=0       # 1 = arrancar aunque no se detecte pantalla
 ```
 
-### 6.4 Kiosco
+### 6.4 Inicio automático de la app
 
 `dry_devil.service` corre como root con `DISPLAY=:0` y
 `XAUTHORITY=/var/run/lightdm/root/:0`, espera el socket `/tmp/.X11-unix/X0` y
 arranca con el escritorio (`graphical.target`); el target nunca vuelve a TTY.
 
+Se activa/desactiva con la opción independiente de autostart:
+
+```bash
+sudo dry-devil-autostart on
+sudo dry-devil-autostart off
+sudo dry-devil-autostart status
+```
+
+No hay marcador `/etc/dry_devil/kiosk`; el estado real es el de
+`systemctl is-enabled dry_devil.service`.
+
 | Querés… | Comando |
 |---|---|
 | Apagar la pantalla ahora | `sudo dry-devil-screen off` |
 | Encender la pantalla | `sudo dry-devil-screen on` |
-| Desactivar app y screensaver (el escritorio sigue) | `sudo dry-devil-kiosk off` |
-| Escritorio sin kiosco | `sudo systemctl disable --now dry_devil` |
-| Kiosco a mano | `sudo systemctl start dry_devil` |
+| Desactivar app y screensaver | `sudo dry-devil-autostart off` y `sudo dry-devil-display off` |
+| Escritorio sin la app | `sudo systemctl disable --now dry_devil` |
+| Arrancar la app a mano | `sudo systemctl start dry_devil` |
 | Ver el screensaver | `journalctl -u display-autostart -b` |
-| Funciones por botón (Bluetooth, terminal, pareo, pantalla) | ver [`features/field-ready/kiosk-functions.md`](features/field-ready/kiosk-functions.md) |
+| Funciones por botón (Bluetooth, terminal, pareo, pantalla) | Ajustes → Servicios del equipo |
 
 ### 6.5 lightdm tardaba ~90 s (ya corregido en §3)
 

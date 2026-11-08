@@ -19,12 +19,11 @@ import 'package:dry_devil/modules/field_control/services/field_control/input_out
 import '../../../../test_helpers.dart';
 import '../../field_control_test_helpers.dart';
 
-const Key _prepareKey = ValueKey<String>('field-control-prepare');
 const Key _pairingKey = ValueKey<String>('field-control-pairing');
 const Key _bluetoothKey = ValueKey<String>('field-control-bluetooth');
 const Key _terminalKey = ValueKey<String>('field-control-terminal');
 const Key _controlKey = ValueKey<String>('field-control-control');
-const Key _kioskKey = ValueKey<String>('field-control-kiosk');
+const Key _autostartKey = ValueKey<String>('field-control-autostart');
 const Key _displayKey = ValueKey<String>('field-control-display');
 const Key _poweroffKey = ValueKey<String>('field-control-poweroff');
 const Key _rebootKey = ValueKey<String>('field-control-reboot');
@@ -38,7 +37,8 @@ const Key _rebootCancelKey = ValueKey<String>('field-control-reboot-cancel');
 const Key _rebootConfirmKey = ValueKey<String>('field-control-reboot-confirm');
 
 const String _notInstalledMessage =
-    'Los scripts de campo no están instalados. Actualizá el paquete .deb.';
+    'Los scripts de servicios del equipo no están instalados. '
+    'Actualizá el paquete .deb.';
 
 ReadFieldStatusOutput _status(
   FieldService service, {
@@ -64,8 +64,7 @@ void _seedAll(
   bool active = false,
 }) {
   for (final fieldService in FieldService.values) {
-    if (fieldService == FieldService.poweroff ||
-        fieldService == FieldService.field) {
+    if (fieldService == FieldService.poweroff) {
       continue;
     }
     service.readOutputs[fieldService] = _status(
@@ -117,8 +116,8 @@ void main() {
         FieldService.control,
         active: true,
       )
-      ..readOutputs[FieldService.kiosk] = _status(
-        FieldService.kiosk,
+      ..readOutputs[FieldService.autostart] = _status(
+        FieldService.autostart,
         enabled: true,
       )
       ..readOutputs[FieldService.pairing] = _status(
@@ -134,13 +133,11 @@ void main() {
 
     await _pump(tester, cubit);
 
-    expect(find.text('Funciones de campo'), findsOneWidget);
-    expect(find.text('Equipo preparado'), findsOneWidget);
-    expect(find.text('Preparar para campo'), findsOneWidget);
+    expect(find.text('Servicios del equipo'), findsOneWidget);
     expect(find.text('Bluetooth'), findsOneWidget);
     expect(find.text('Terminal por Bluetooth'), findsOneWidget);
     expect(find.text('Servidor de control'), findsOneWidget);
-    expect(find.text('Iniciar con el sistema'), findsOneWidget);
+    expect(find.text('Iniciar al arrancar'), findsOneWidget);
     expect(find.text('Usar pantalla'), findsOneWidget);
     expect(find.text('Modo pareo (120 s)'), findsOneWidget);
     expect(find.text('Pareo:'), findsOneWidget);
@@ -150,24 +147,10 @@ void main() {
     expect(_switch(tester, _bluetoothKey).value, isTrue);
     expect(_switch(tester, _terminalKey).value, isTrue);
     expect(_switch(tester, _controlKey).value, isTrue);
-    expect(_switch(tester, _kioskKey).value, isTrue);
+    expect(_switch(tester, _autostartKey).value, isTrue);
     expect(_switch(tester, _displayKey).value, isTrue);
     expect(_switch(tester, _bluetoothKey).onChanged, isNotNull);
     expect(find.byType(DdAlert), findsNothing);
-  });
-
-  testWidgets('shows Pendiente without the core services active', (
-    tester,
-  ) async {
-    setViewport(tester, const Size(480, 320));
-    final service = FakeFieldControlService();
-    _seedAll(service);
-    final cubit = _buildCubit(service);
-
-    await _pump(tester, cubit);
-
-    expect(find.text('Pendiente'), findsOneWidget);
-    expect(find.text('Equipo preparado'), findsNothing);
   });
 
   testWidgets('disables the switches and warns when scripts are missing', (
@@ -184,7 +167,6 @@ void main() {
     expect(find.text(_notInstalledMessage), findsOneWidget);
     expect(_switch(tester, _bluetoothKey).onChanged, isNull);
     expect(_switch(tester, _displayKey).onChanged, isNull);
-    expect(find.byKey(_prepareKey), findsOneWidget);
   });
 
   testWidgets(
@@ -205,8 +187,8 @@ void main() {
       expect(service.actionCalls.last.service, FieldService.terminal);
       expect(service.actionCalls.last.action, 'on');
 
-      await _tapKey(tester, _kioskKey);
-      expect(service.actionCalls.last.service, FieldService.kiosk);
+      await _tapKey(tester, _autostartKey);
+      expect(service.actionCalls.last.service, FieldService.autostart);
       expect(service.actionCalls.last.action, 'on');
 
       await _tapKey(tester, _displayKey);
@@ -218,20 +200,6 @@ void main() {
       expect(service.actionCalls.last.action, 'on');
     },
   );
-
-  testWidgets('prepare runs the aggregate action', (tester) async {
-    setViewport(tester, const Size(480, 320));
-    final service = FakeFieldControlService();
-    _seedAll(service);
-    final cubit = _buildCubit(service);
-
-    await _pump(tester, cubit);
-    await _tapKey(tester, _prepareKey);
-
-    expect(service.prepareCalls, 1);
-    expect(cubit.state.prepared, isTrue);
-    expect(find.text('Equipo preparado'), findsOneWidget);
-  });
 
   testWidgets('pairing button opens the 120 second window', (tester) async {
     setViewport(tester, const Size(480, 320));
@@ -314,7 +282,6 @@ void main() {
 
     expect(service.readCalls, hasLength(14));
     expect(find.byType(DdAlert), findsNothing);
-    expect(find.text('Pendiente'), findsOneWidget);
   });
 
   testWidgets('shows progress while the first status is read', (tester) async {
@@ -334,10 +301,9 @@ void main() {
     gate.complete();
     await tester.pumpAndSettle();
     expect(find.byType(DdProgress), findsNothing);
-    expect(find.text('Pendiente'), findsOneWidget);
   });
 
-  testWidgets('fits the kiosk without overflowing', (tester) async {
+  testWidgets('fits the screen without overflowing', (tester) async {
     setViewport(tester, const Size(480, 320));
     final service = FakeFieldControlService();
     _seedAll(service, active: true);
@@ -364,8 +330,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Funciones de campo'), findsOneWidget);
-    expect(find.text('Pendiente'), findsOneWidget);
+    expect(find.text('Servicios del equipo'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     expect(tester.takeException(), isNull);

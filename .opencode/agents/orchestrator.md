@@ -64,7 +64,10 @@ subagentes y cuidás el contexto del hilo principal.
 
 ## Pipeline obligatorio
 
-0. Si el pedido es ambiguo (alcance, contrato, permisos), hacé **una** pregunta
+0. Cargá [`product-vision`](../skills/product-vision/SKILL.md) y verificá que el
+   pedido no introduzca un “modo campo/kiosco” ni opciones agrupadas. Dry Devil
+   es una sola app UI-first.
+1. Si el pedido es ambiguo (alcance, contrato, permisos), hacé **una** pregunta
    con `question` y esperá.
 1. **Explorar**: lanzá `explore` con el pedido y las preguntas concretas.
    Exigí el formato del agente. Si el resumen no alcanza, relanzá `explore` con

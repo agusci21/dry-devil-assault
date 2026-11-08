@@ -65,7 +65,7 @@ final class HandshakeParser implements IHandshakeParser {
 
   static final RegExp _ansi = RegExp(r'\x1B\[[0-9;?]*[a-zA-Z]');
   static final RegExp _versionLine = RegExp(
-    r'hcx(?:dumptool|pcapngtool)\s+(\d+)\.',
+    r'hcx(?:dumptool|pcapngtool)\s+(\d+)(?:\.(\d+))?',
     caseSensitive: false,
   );
   static final RegExp _v7Scan = RegExp(
@@ -73,6 +73,9 @@ final class HandshakeParser implements IHandshakeParser {
   );
   static final RegExp _v6Scan = RegExp(
     r'^\s*([0-9a-fA-F]{12})\s+(\d+)\s+(\d+)\s+(-?\d+)\s+(\d+)\s+(\d+)\s*(.*)$',
+  );
+  static final RegExp _v63Scan = RegExp(
+    r'^\s*(\d+)\s+(\d+)\s+.+?\s([0-9a-fA-F]{12})\s+(.*?)\s*(?:\[\d+\])?\s*$',
   );
   static final RegExp _v7Capture = RegExp(
     r'^(\d{2}:\d{2}:\d{2})\s+(M123|M12RG|M12|PMKID)\s+([0-9a-fA-F]{12})\s+([0-9a-fA-F]{12})\s*(.*)$',
@@ -102,7 +105,8 @@ final class HandshakeParser implements IHandshakeParser {
     if (match == null) return null;
     final major = int.tryParse(match.group(1)!);
     if (major == null) return null;
-    return HcxVersion.fromMajor(major);
+    final minor = int.tryParse(match.group(2) ?? '');
+    return HcxVersion.fromVersion(major, minor);
   }
 
   @override
@@ -190,6 +194,7 @@ final class HandshakeParser implements IHandshakeParser {
     if (clean.isEmpty) return null;
     return switch (version) {
       HcxVersion.v7 => _parseV7Scan(clean),
+      HcxVersion.v63 => _parseV63Scan(clean),
       HcxVersion.v6 => _parseV6Scan(clean),
     };
   }
@@ -378,6 +383,7 @@ final class HandshakeParser implements IHandshakeParser {
     }
     return switch (version) {
       HcxVersion.v7 => _parseV7Capture(clean, timestamp),
+      HcxVersion.v63 => _parseV7Capture(clean, timestamp),
       HcxVersion.v6 => _parseV6Capture(clean, timestamp),
     };
   }
@@ -608,6 +614,26 @@ final class HandshakeParser implements IHandshakeParser {
       channel: channel,
       frequencyMhz: frequency,
       signalDbm: rssi,
+      security: 'WPA/WPA2',
+    );
+  }
+
+  WifiAccessPoint? _parseV63Scan(String line) {
+    final match = _v63Scan.firstMatch(line);
+    if (match == null) return null;
+    final channel = int.tryParse(match.group(1)!);
+    final frequency = int.tryParse(match.group(2)!);
+    if (channel == null || channel <= 0 || frequency == null) return null;
+    final bssid = normalizeBssid(match.group(3)!);
+    final ssidRaw = match.group(4)!.trim();
+    return WifiAccessPoint(
+      bssid: bssid,
+      ssid: ssidRaw.isEmpty ? '(red oculta)' : ssidRaw,
+      channel: channel,
+      frequencyMhz: frequency,
+      // 6.3.x rcascan does not print RSSI; keep a neutral value so the list
+      // still renders and sorts deterministically.
+      signalDbm: 0,
       security: 'WPA/WPA2',
     );
   }

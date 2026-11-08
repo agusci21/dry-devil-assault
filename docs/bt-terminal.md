@@ -11,8 +11,8 @@ shell real.
 > espera hasta **6 s** (`MODE_TIMEOUT = 6.0`); una sesión por vez; el pareo es
 > **bajo demanda** (ventana con agente root, no agente permanente); el servidor
 > de control es un servicio headless (`dry-devil-control`), no requiere la GUI.
-> Reglas de pantalla/kiosco, botones y roadmap en
-> [`features/field-ready/overview.md`](features/field-ready/overview.md).
+> Reglas de pantalla/servicios, botones y roadmap en
+> [`deployment.md`](deployment.md).
 
 ## Por qué no `rfcomm watch` + `agetty`
 
@@ -207,7 +207,7 @@ Deja `/usr/local/sbin/dry-devil-btshell` y
 `/etc/systemd/system/dry-devil-btshell.service`, más el drop-in
 `bluetooth.service.d/compat.conf` (necesario para `sdptool add SP` en BlueZ
 ≥ 5.66). No es necesario en una Pi de campo; ver
-[`features/field-ready/remote-bootstrap.md`](features/field-ready/remote-bootstrap.md).
+[`deployment.md`](deployment.md).
 
 ```bash
 systemctl status dry-devil-btshell
@@ -236,7 +236,7 @@ Bluetooth** que gestiona `dry-devil-btshell.service` sin teclado:
   `LoadState=not-found` significa que la unit no está instalada (no es un
   error) y el switch queda deshabilitado. En una Pi de campo el `.deb` instala
   la unit y el binario; ver
-  [`features/field-ready/remote-bootstrap.md`](features/field-ready/remote-bootstrap.md).
+  [`deployment.md`](deployment.md).
 
 El daemon sigue siendo el mismo proceso **Python** (`scripts/bt/btshell.py`)
 empaquetado en `/usr/local/sbin/dry-devil-btshell`; `scripts/bt/install.sh` es
@@ -271,6 +271,6 @@ alternativo desde la app. Detalle de capas y estados en
    persistente (tmux/detach) queda para más adelante.
 4. **Múltiples sesiones**: no; el adaptador sostiene un enlace ACL y el daemon
    una sesión. Un segundo cliente espera en backlog.
-5. **Modo campo/kiosco**: botones para Bluetooth, terminal, control, pareo bajo
-   demanda, pantalla y apagado seguro; catálogo total. Ver
-   [`features/field-ready/overview.md`](features/field-ready/overview.md).
+5. **Servicios del equipo**: botones para Bluetooth, terminal, control, pareo
+   bajo demanda, pantalla y apagado seguro; catálogo total. Ver
+   [`deployment.md`](deployment.md).

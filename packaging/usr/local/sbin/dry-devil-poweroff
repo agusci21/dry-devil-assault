@@ -3,7 +3,7 @@
 #
 # Uso: dry-devil-poweroff {poweroff|reboot|status} [--json]
 #
-# La confirmación es responsabilidad de la UI del kiosco. Este script solo
+# La confirmación es responsabilidad de la UI. Este script solo
 # sincroniza y delega en systemd, que registra la operación en el journal.
 
 set -eu

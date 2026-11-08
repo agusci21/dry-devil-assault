@@ -1,9 +1,0 @@
-# Ajustes de campo de Dry Devil.
-# Este archivo se instala como conffile: dpkg respeta tus cambios locales.
-#
-# Autoprovisiona una Raspberry Pi la primera vez que arranca tras instalar el
-# paquete (servicio dry-devil-firstboot). Ponlo a 0 para desactivarlo.
-DRY_DEVIL_AUTOPROVISION=1
-
-# Duración de la ventana de pareo Bluetooth del primer arranque, en segundos.
-DRY_DEVIL_PAIRING_SECONDS=300

@@ -2,7 +2,6 @@
 Description=Mantiene el escritorio y apaga la pantalla por inactividad
 Documentation=file:/usr/local/sbin/display-autostart
 After=graphical.target
-ConditionPathExists=/etc/dry_devil/kiosk
 
 [Service]
 Type=simple

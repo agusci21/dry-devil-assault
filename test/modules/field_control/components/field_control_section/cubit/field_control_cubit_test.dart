@@ -6,7 +6,6 @@ import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/modules/field_control/components/field_control_section/cubit/field_control_cubit.dart';
 import 'package:dry_devil/modules/field_control/components/field_control_section/cubit/field_control_state.dart';
 import 'package:dry_devil/modules/field_control/entities/field_service.dart';
-import 'package:dry_devil/modules/field_control/services/field_control/input_output/prepare_field/prepare_field_output.dart';
 import 'package:dry_devil/modules/field_control/services/field_control/input_output/read_status/read_field_status_output.dart';
 import 'package:dry_devil/modules/field_control/services/field_control/input_output/run_action/run_field_action_output.dart';
 
@@ -16,7 +15,7 @@ const List<FieldService> _statusServices = <FieldService>[
   FieldService.bluetooth,
   FieldService.terminal,
   FieldService.control,
-  FieldService.kiosk,
+  FieldService.autostart,
   FieldService.pairing,
   FieldService.display,
   FieldService.dataPort,
@@ -126,9 +125,9 @@ void main() {
     await cubit.load();
     service.actionCalls.clear();
 
-    await cubit.toggle(FieldService.kiosk, false);
+    await cubit.toggle(FieldService.autostart, false);
 
-    expect(service.actionCalls.single.service, FieldService.kiosk);
+    expect(service.actionCalls.single.service, FieldService.autostart);
     expect(service.actionCalls.single.action, 'off');
   });
 
@@ -178,39 +177,6 @@ void main() {
     await cubit.startPairing();
 
     expect(cubit.state.error, isA<UnexpectedError>());
-  });
-
-  test('prepare marks the device as prepared and re-reads status', () async {
-    await cubit.prepare();
-
-    expect(service.prepareCalls, 1);
-    expect(cubit.state.prepared, isTrue);
-    expect(cubit.state.isPrepared, isTrue);
-    expect(service.readCalls, _statusServices);
-    expect(cubit.state.isBusy, isFalse);
-  });
-
-  test('prepare keeps the error and does not re-read on failure', () async {
-    service.prepareOutput = const PrepareFieldFailed(
-      CouldNotExecute('field_prepare_failed'),
-    );
-
-    await cubit.prepare();
-
-    expect(cubit.state.error?.code, 'field_prepare_failed');
-    expect(cubit.state.prepared, isFalse);
-    expect(cubit.state.isBusy, isFalse);
-    expect(service.readCalls, isEmpty);
-  });
-
-  test('prepare normalizes a thrown action', () async {
-    service.throwOnPrepare = true;
-
-    await cubit.prepare();
-
-    expect(cubit.state.error, isA<UnexpectedError>());
-    expect(cubit.state.prepared, isFalse);
-    expect(cubit.state.isBusy, isFalse);
   });
 
   test('setDisplay sends on and off', () async {
@@ -277,12 +243,10 @@ void main() {
     final first = cubit.toggle(FieldService.bluetooth, true);
     await cubit.toggle(FieldService.bluetooth, false);
     await cubit.startPairing();
-    await cubit.prepare();
     await cubit.setDisplay(true);
     await cubit.power(FieldPowerAction.poweroff);
 
     expect(service.actionCalls, hasLength(1));
-    expect(service.prepareCalls, 0);
 
     service.actionGate!.complete();
     await first;
@@ -295,13 +259,11 @@ void main() {
     await cubit.load();
     await cubit.toggle(FieldService.bluetooth, true);
     await cubit.startPairing();
-    await cubit.prepare();
     await cubit.setDisplay(true);
     await cubit.power(FieldPowerAction.poweroff);
 
     expect(service.readCalls, <FieldService>[FieldService.bluetooth]);
     expect(service.actionCalls, isEmpty);
-    expect(service.prepareCalls, 0);
 
     service.readGate!.complete();
     await loading;
@@ -320,11 +282,10 @@ void main() {
     expect(cubit.state.error, isNull);
   });
 
-  test('state derives readiness and supports sentinel copyWith', () {
+  test('state exposes status and supports sentinel copyWith', () {
     const empty = FieldControlState();
     expect(empty.statusOf(FieldService.bluetooth), isNull);
     expect(empty.isAnyInstalled, isFalse);
-    expect(empty.isPrepared, isFalse);
 
     final ready = empty.copyWith(
       statuses: [
@@ -334,9 +295,7 @@ void main() {
       ],
     );
     expect(ready.isAnyInstalled, isTrue);
-    expect(ready.isPrepared, isTrue);
     expect(ready.copyWith(), ready);
     expect(ready.copyWith(error: null).error, isNull);
-    expect(ready.copyWith(prepared: true).prepared, isTrue);
   });
 }

@@ -1,6 +1,6 @@
 [Unit]
 Description=Dry Devil own WiFi hotspot (hostapd + dnsmasq, on demand)
-Documentation=file:/opt/dry_devil/docs/features/field-ready/overview.md
+Documentation=file:/opt/dry_devil/docs/deployment.md
 After=network.target NetworkManager.service
 
 [Service]

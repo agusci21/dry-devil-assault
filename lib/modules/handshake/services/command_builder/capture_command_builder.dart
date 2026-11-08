@@ -2,6 +2,7 @@ import 'package:dry_devil/modules/handshake/entities/handshake_backend.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_band.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_config.dart';
 import 'package:dry_devil/modules/handshake/entities/hcx_command.dart';
+import 'package:dry_devil/modules/handshake/entities/hcx_version.dart';
 import 'package:dry_devil/modules/handshake/entities/wifi_access_point.dart';
 import 'package:dry_devil/modules/handshake/services/command_builder/hcx_command_builder.dart';
 
@@ -18,13 +19,18 @@ abstract interface class ICaptureCommandBuilder {
 final class CaptureCommandBuilderResolver {
   const CaptureCommandBuilderResolver();
 
-  ICaptureCommandBuilder? resolve(HandshakeBackend? backend) =>
-      switch (backend) {
-        HandshakeBackend.hcx6 => const HcxCommandBuilderV6(),
-        HandshakeBackend.hcx7 => const HcxCommandBuilderV7(),
-        HandshakeBackend.airmon => const AirMonCommandBuilder(),
-        null => null,
-      };
+  ICaptureCommandBuilder? resolve(
+    HandshakeBackend? backend, {
+    HcxVersion? version,
+  }) => switch (backend) {
+    HandshakeBackend.hcx6 =>
+      version == HcxVersion.v63
+          ? const HcxCommandBuilderV63()
+          : const HcxCommandBuilderV6(),
+    HandshakeBackend.hcx7 => const HcxCommandBuilderV7(),
+    HandshakeBackend.airmon => const AirMonCommandBuilder(),
+    null => null,
+  };
 }
 
 /// Continuous managed-mode discovery loop used by both the command preview

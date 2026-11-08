@@ -324,7 +324,7 @@ void main() {
     expect(find.byType(RemoteControlSection), findsOneWidget);
     expect(find.byType(RemoteAccessSection), findsOneWidget);
     expect(find.byType(HotspotPanel), findsOneWidget);
-    expect(find.text('Funciones de campo'), findsOneWidget);
+    expect(find.text('Servicios del equipo'), findsOneWidget);
     expect(find.text('Terminal por Bluetooth'), findsNWidgets(2));
     expect(find.text('API por WiFi'), findsOneWidget);
     expect(find.text('Inactiva'), findsOneWidget);
@@ -545,7 +545,7 @@ void main() {
     expect(_button(tester, const Key('settings-dir-up')).onPressed, isNull);
   });
 
-  testWidgets('does not overflow the 480x320 kiosk', (tester) async {
+  testWidgets('does not overflow the 480x320 screen', (tester) async {
     setViewport(tester, const Size(480, 320));
     final service = _FakeSettingsService()
       ..loadResult = const LoadSettingsSuccess(_configuredSettings)
@@ -568,7 +568,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('fits the Bettercap section on the kiosk without scrolling', (
+  testWidgets('fits the Bettercap section on the compact screen without scrolling', (
     tester,
   ) async {
     setViewport(tester, const Size(480, 320));

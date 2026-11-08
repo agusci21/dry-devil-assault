@@ -6,9 +6,9 @@ import 'package:dry_devil/modules/field_control/entities/field_service_status.da
 void main() {
   group('FieldServiceStatus', () {
     test('uses safe defaults', () {
-      const status = FieldServiceStatus(FieldService.kiosk);
+      const status = FieldServiceStatus(FieldService.autostart);
 
-      expect(status.service, FieldService.kiosk);
+      expect(status.service, FieldService.autostart);
       expect(status.installed, isFalse);
       expect(status.enabled, isFalse);
       expect(status.active, isFalse);

@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Dry Devil
-Comment=Network auditing kiosk
+Comment=Security auditing assistant for low-resource Linux
 Exec=/opt/dry_devil/dry_devil
 Terminal=false
 Categories=Utility;

@@ -149,7 +149,7 @@ final class SettingsCubit extends Cubit<SettingsState> {
     }
   }
 
-  /// Restarts the kiosk process so the persisted settings take effect.
+  /// Restarts the app process so the persisted settings take effect.
   Future<void> restart() => _lifecycle.close();
 
   void _updateSettings(AppSettings settings) {

@@ -40,6 +40,20 @@ final class HandshakeRepository implements IHandshakeRepository {
   final CaptureCommandBuilderResolver _builderResolver;
   final IAppLogger _logger;
 
+  /// Dialect detected by the last [detectEnvironment] call. Command builders
+  /// need it because 6.3.x still reports major version 6 but uses the new CLI.
+  HcxVersion? _detectedVersion;
+
+  /// Fills [_detectedVersion] for headless callers that start a scan/capture
+  /// without running the full environment check first.
+  Future<void> _ensureVersion(HandshakeBackend? backend) async {
+    if (_detectedVersion != null || backend != HandshakeBackend.hcx6) return;
+    final dump = await _tryRun('hcxdumptool', const ['-v']);
+    if (dump != null && dump.isSuccess) {
+      _detectedVersion = _parser.parseVersion(dump.stdout);
+    }
+  }
+
   /// Wraps the native tool so a pipe gets line-buffered output. Without it,
   /// hcxdumptool block-buffers and the live console appears frozen.
   static const String _lineBufferExecutable = 'stdbuf';
@@ -55,8 +69,11 @@ final class HandshakeRepository implements IHandshakeRepository {
       final hcxInfo = convertAvailable && dump != null && dump.isSuccess
           ? _parser.parseToolInfo(dump.stdout, convert.stdout)
           : null;
+      _detectedVersion = hcxInfo?.version;
       final backends = <HandshakeBackend>[
-        if (hcxInfo?.version == HcxVersion.v6) HandshakeBackend.hcx6,
+        if (hcxInfo?.version == HcxVersion.v6 ||
+            hcxInfo?.version == HcxVersion.v63)
+          HandshakeBackend.hcx6,
         if (hcxInfo?.version == HcxVersion.v7) HandshakeBackend.hcx7,
         if (airmonAvailable && airodumpAvailable) HandshakeBackend.airmon,
       ];
@@ -156,7 +173,11 @@ final class HandshakeRepository implements IHandshakeRepository {
     if (query.backend == HandshakeBackend.airmon) {
       return _startAirmonScan(query);
     }
-    final builder = _builderResolver.resolve(query.backend)!;
+    await _ensureVersion(query.backend);
+    final builder = _builderResolver.resolve(
+      query.backend,
+      version: _detectedVersion,
+    )!;
     final command = builder.buildScan(
       HandshakeConfig(interfaceName: query.interfaceName),
     );
@@ -196,7 +217,11 @@ final class HandshakeRepository implements IHandshakeRepository {
     if (query.backend == HandshakeBackend.airmon) {
       return _startAirmonCapture(query);
     }
-    final builder = _builderResolver.resolve(query.backend)!;
+    await _ensureVersion(query.backend);
+    final builder = _builderResolver.resolve(
+      query.backend,
+      version: _detectedVersion,
+    )!;
     HcxCaptureFilesPaths paths;
     try {
       paths = await _captureFiles.prepare(query.captureId);
@@ -374,47 +399,79 @@ final class HandshakeRepository implements IHandshakeRepository {
         'start',
         interfaceName,
       ]);
+      var airmonStart = start;
       String? monitorName;
-      if (!start.isSuccess) {
+      if (!airmonStart.isSuccess) {
         // A previous run can leave `wlan0mon` behind. airmon-ng then refuses
         // to create another monitor interface with EOPNOTSUPP (-95). Reuse
         // the existing monitor instead of failing the whole capture.
-        final existing = await _findExistingMonitor(interfaceName);
+        var existing = await _findExistingMonitor(interfaceName);
         _logger.warning(
           'handshake.airmon_start_failed',
           'airmon-ng no pudo crear el monitor; se buscará uno existente.',
           data: <String, Object?>{
-            'exitCode': start.exitCode,
-            'stdout': start.stdoutTrimmed,
-            'stderr': start.stderrTrimmed,
+            'exitCode': airmonStart.exitCode,
+            'stdout': airmonStart.stdoutTrimmed,
+            'stderr': airmonStart.stderrTrimmed,
             'existingMonitor': existing,
           },
         );
-        if (existing == null) {
-          await _deleteQuietly(paths.hashPath);
-          await _restoreNetworkManager(interfaceName);
-          return _failure(
-            'handshake.capture_start_failed',
-            CouldNotExecute(
-              'airmon_capture_start_failed',
-              details: start.stderrTrimmed.isEmpty
-                  ? start.stdoutTrimmed
-                  : start.stderrTrimmed,
-            ),
+
+        // brcmfmac (Wi-Fi onboard de la Pi Zero 2 W) deja el monitor "colgado"
+        // en el firmware después de `airmon-ng stop` aunque `iw dev` ya no lo
+        // muestre. El driver devuelve EOPNOTSUPP al crear el siguiente. Se
+        // recarga el módulo y se reintenta una vez.
+        if (existing == null && _isStaleMonitorFailure(airmonStart)) {
+          _logger.warning(
+            'handshake.airmon_stale_monitor',
+            'Monitor colgado en el driver; recargando el módulo Wi-Fi.',
+            data: <String, Object?>{'interface': interfaceName},
+          );
+          if (await _reloadWirelessDriver(interfaceName)) {
+            await _runQuietly('airmon-ng', const ['check', 'kill']);
+            airmonStart = await _processRunner.run('airmon-ng', [
+              'start',
+              interfaceName,
+            ]);
+            if (airmonStart.isSuccess) {
+              monitorName = await _resolveMonitorInterface(
+                _parseMonitorInterface(airmonStart.stdout) ??
+                    '${interfaceName}mon',
+                interfaceName,
+              );
+            } else {
+              existing = await _findExistingMonitor(interfaceName);
+            }
+          }
+        }
+
+        if (monitorName == null) {
+          if (existing == null) {
+            await _deleteQuietly(paths.hashPath);
+            await _restoreNetworkManager(interfaceName);
+            return _failure(
+              'handshake.capture_start_failed',
+              CouldNotExecute(
+                'airmon_capture_start_failed',
+                details: airmonStart.stderrTrimmed.isEmpty
+                    ? airmonStart.stdoutTrimmed
+                    : airmonStart.stderrTrimmed,
+              ),
+            );
+          }
+          monitorName = existing;
+          _logger.warning(
+            'handshake.monitor_reused',
+            'Se reutiliza una interfaz monitor existente.',
+            data: <String, Object?>{
+              'interface': interfaceName,
+              'monitor': existing,
+            },
           );
         }
-        monitorName = existing;
-        _logger.warning(
-          'handshake.monitor_reused',
-          'Se reutiliza una interfaz monitor existente.',
-          data: <String, Object?>{
-            'interface': interfaceName,
-            'monitor': existing,
-          },
-        );
       } else {
         monitorName = await _resolveMonitorInterface(
-          _parseMonitorInterface(start.stdout) ?? '${interfaceName}mon',
+          _parseMonitorInterface(airmonStart.stdout) ?? '${interfaceName}mon',
           interfaceName,
         );
       }
@@ -425,8 +482,8 @@ final class HandshakeRepository implements IHandshakeRepository {
         data: <String, Object?>{
           'interface': interfaceName,
           'monitor': monitorName,
-          'airmonStdout': start.stdoutTrimmed,
-          'airmonStderr': start.stderrTrimmed,
+          'airmonStdout': airmonStart.stdoutTrimmed,
+          'airmonStderr': airmonStart.stderrTrimmed,
         },
       );
       final builder = _builderResolver.resolve(HandshakeBackend.airmon)!;
@@ -710,6 +767,45 @@ final class HandshakeRepository implements IHandshakeRepository {
     } catch (_) {
       return null;
     }
+  }
+
+  /// True when `airmon-ng start` failed because brcmfmac still believes a
+  /// previous monitor interface exists (EOPNOTSUPP / "already a monitor").
+  bool _isStaleMonitorFailure(CommandResult result) {
+    final text = '${result.stdout} ${result.stderr}'.toLowerCase();
+    return result.exitCode == 95 ||
+        text.contains('eopnotsupp') ||
+        text.contains('operation not supported') ||
+        text.contains('already a monitor');
+  }
+
+  /// Reloads the onboard brcmfmac module to clear a stale monitor vif.
+  ///
+  /// Returns `true` only when the interface is visible again. On other
+  /// drivers (e.g. an external USB adapter) it is a no-op so the caller can
+  /// keep the original failure.
+  Future<bool> _reloadWirelessDriver(String interfaceName) async {
+    final sysfs = '/sys/class/net/$interfaceName/device/driver';
+    final driver = await _tryRun('readlink', ['-f', sysfs]);
+    if (driver == null ||
+        !driver.isSuccess ||
+        !driver.stdoutTrimmed.endsWith('brcmfmac')) {
+      return false;
+    }
+
+    await _runQuietly('ip', ['link', 'set', interfaceName, 'down']);
+    final removed = await _tryRun('modprobe', const ['-r', 'brcmfmac']);
+    if (removed == null || !removed.isSuccess) return false;
+    final loaded = await _tryRun('modprobe', const ['brcmfmac']);
+    if (loaded == null || !loaded.isSuccess) return false;
+
+    // The SDIO firmware takes a few seconds to re-enumerate wlan0.
+    for (var attempt = 0; attempt < 40; attempt++) {
+      final probe = await _tryRun('iw', ['dev', interfaceName, 'info']);
+      if (probe != null && probe.isSuccess) return true;
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+    return false;
   }
 
   /// Finds an already existing monitor interface, preferring `<iface>mon`.
