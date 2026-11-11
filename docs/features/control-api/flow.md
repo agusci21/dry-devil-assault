@@ -186,8 +186,17 @@ flowchart TD
 
 | Acción | Implementación | Efecto |
 |---|---|---|
-| `nmap.scan` | `NmapScanOperation` | Construye el comando con `INmapCommandBuilder`, ejecuta `INmapRunService`, emite stdout en vivo y responde `{hosts, exitCode}` |
+| `nmap.scan` | `NmapScanOperation` | Construye el comando con `INmapCommandBuilder`, ejecuta `INmapRunService`, emite stdout en vivo y responde `{hosts, exitCode, timedOut}` |
 | `system.ping` | `SystemPingOperation` | `ping -c <count> 127.0.0.1` vía `IProcessRunner`; emite stdout/stderr y el exit code |
+
+`nmap.scan` aplica un guardarraíl de **inactividad**: si nmap no emite salida
+durante 2 min (0..10 configurable en la UI local; 0 lo deshabilita), se envía
+SIGINT y, si el proceso no termina en 5 s, SIGKILL. Se conserva el reporte
+parcial y la respuesta trae `timedOut: true` junto con los `hosts`/`exitCode` de
+ese reporte. `--stats-every` no emite nada cuando stdout está en un pipe
+(verificado); el latido lo da `-v`, la verbosidad por defecto. El argumento
+remoto para elegir el límite (`timeoutMinutes`) todavía no existe: queda como
+deuda documentada.
 
 El catálogo v1 se publica automáticamente desde el registro: agregar una nueva
 `IControlOperation` al `OperationRegistry` la expone en `catalog` y `hello`.

@@ -7,6 +7,52 @@ OpenVAS al final. La explotación sigue siendo Metasploit o Nmap NSE.
 
 Uso exclusivo en redes propias o bajo autorización escrita.
 
+## Integración con el descubrimiento de Nmap
+
+Cada host descubierto por Nmap tiene la acción **Auditar vulnerabilidades** en
+su detalle, también desde el historial de escaneos guardados. La acción:
+
+1. Pide confirmación con IPv4, hostname, puertos abiertos, puertos web y
+   hallazgos NSE ya conocidos.
+2. Precarga el objetivo, los puertos, las webs, HTTPS y el perfil **Profundo**.
+3. Conserva los hallazgos NSE de Nmap como hallazgos iniciales.
+4. **No inicia el escaneo**: el operador revisa el plan y pulsa **Escanear
+   plan**.
+
+El contexto que viaja entre módulos es un `VulnScanSeed` mínimo (IPv4,
+hostname, puertos TCP, puertos web, TLS y hallazgos). No se guarda el
+`NmapHost` completo en el estado de Vulnerabilidades.
+
+Si faltan Nuclei, Naabu, Nikto, Wapiti o SearchSploit, el Home permite
+descargarlas una por una desde **Software requerido → Herramientas de
+auditoría** sin salir de la app.
+
+Si el host no tiene IPv4, el panel sigue siendo accesible pero la acción avisa
+que la auditoría no está disponible. La deuda de IPv6/hostnames está en
+[`technical-debt.md`](technical-debt.md).
+
+## Perfiles de auditoría
+
+El paso de detección ofrece perfiles que rellenan el plan; después el operador
+puede editarlo a mano. Cuando el plan se edita, el estado pasa a
+**Personalizado**, pero si venía del perfil profundo conserva los comandos
+ampliados (Nuclei con todas las severidades y Nmap `vuln,vulners`).
+
+| Perfil | Plan inicial |
+|---|---|
+| **Rápido** | Nuclei y Nmap NSE sobre los puertos conocidos. |
+| **Web** | Sondeo web, Nuclei, Nikto y Wapiti. |
+| **Profundo** | Sondeo web, Nuclei con todas las severidades, Nikto, Wapiti y Nmap `vuln,vulners` sobre los puertos abiertos. |
+| **OpenVAS** | Solo OpenVAS, si está configurado. |
+
+Reglas del perfil profundo:
+
+- Si Nmap ya aportó puertos abiertos, **Naabu se omite**.
+- Si no hay servicios web, se omite el escaneo web y se avisa.
+- Nuclei usa `critical,high,medium,low,info` y límites de ritmo para la Pi.
+- Nmap unifica `vuln` y `vulners` en un solo paso.
+- OpenVAS no se activa por defecto.
+
 ## Flujo de usuario
 
 1. El operador elige el objetivo IPv4 con `DdNumberSpinner`.
@@ -35,10 +81,10 @@ un módulo de explotación web separado.
 |---|---|---|---|
 | **Naabu** | IP + puertos | JSONL de puertos | Rápido; alimenta el sondeo web |
 | **Descubrir webs** | IP + puertos web/abiertos | `VulnWebPage` + hallazgo informativo | Paso interno Dart; no requiere software |
-| **Nuclei** | URLs descubiertas | JSONL de plantillas | CVEs, exposiciones, misconfigurations, default-logins |
+| **Nuclei** | URLs descubiertas | JSONL de plantillas | En perfil profundo usa todas las severidades y límite de ritmo |
 | **Nikto** | Una URL por ejecución | JSON | Servidores web, ficheros y cabeceras |
 | **Wapiti** | Una URL por ejecución | JSON | DAST web: SQLi, XSS, etc. |
-| **Nmap NSE/vulners** | IP + puertos | XML | Flujo histórico de scripts NSE |
+| **Nmap NSE/vulners** | IP + puertos | XML | En perfil profundo ejecuta `vuln,vulners` en un solo paso |
 | **OpenVAS** | IP | Reporte del bridge | Último paso, remoto |
 
 El contexto se encadena: Naabu deja `openPorts`; el sondeo web deja `webUrls`;
@@ -67,10 +113,15 @@ flowchart LR
 `VulnerabilitiesState` conserva:
 
 - `detectionPlan`: herramientas y orden;
+- `profile` y `seed`: perfil activo y contexto recibido desde Nmap;
 - `detectionSteps`: estado, logs y `VulnScanResult` por paso;
 - `activeDetectionStepIndex`;
 - `findings`, `webPages`, `openPorts` agregados;
 - `scanPortsText`, `webPortsText`, `probeHttps`.
+
+Al iniciar la detección, el agregado se siembra con los hallazgos NSE, puertos
+abiertos y webs conocidas del seed. El sondeo web y los pasos posteriores usan
+esos puertos reales en vez de empezar de cero.
 
 `VulnScanResult.merge` deduplica hallazgos por `VulnFinding.key`, webs por URL y
 puertos por número. `VulnDetectionPipeline` muestra los pasos y la consola del
@@ -127,3 +178,9 @@ Estados de un paso: `pending`, `running`, `completed`, `failed`, `skipped`,
 | Timeout del proceso | `CouldNotExecute('tiempo agotado')` | paso fallido + reintentar |
 
 Toda línea de salida se sanitiza y se trunca antes de mostrarse o persistirse.
+
+## Deuda técnica
+
+La descarga de herramientas desde Inicio, el camino remoto SDUI/API, IPv6,
+UDP, la cobertura autenticada y la persistencia del seed están documentados en
+[`technical-debt.md`](technical-debt.md).

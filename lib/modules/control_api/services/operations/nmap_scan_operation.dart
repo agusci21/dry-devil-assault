@@ -109,6 +109,7 @@ final class NmapScanOperation implements IControlOperation {
       BuildNmapCommandSuccess(:final command) => _run(
         context,
         _withExtra(command, (extraTokens as Success<List<String>>).value),
+        config.inactivityTimeout,
       ),
     };
   }
@@ -147,20 +148,24 @@ final class NmapScanOperation implements IControlOperation {
   Future<Result<Map<String, dynamic>>> _run(
     ControlOperationContext context,
     NmapCommand command,
+    Duration timeout,
   ) async {
     try {
       final output = await _runService.run(
         RunNmapScanInput(
           command: command,
           origin: 'remote',
+          timeout: timeout,
           onLine: (line) => context.emitOutput('stdout', '$line\n'),
         ),
       );
       return switch (output) {
-        RunNmapScanSuccess(:final report, :final exitCode) => Success({
-          'hosts': report?.hosts.length ?? 0,
-          'exitCode': exitCode,
-        }),
+        RunNmapScanSuccess(:final report, :final exitCode, :final timedOut) =>
+          Success({
+            'hosts': report?.hosts.length ?? 0,
+            'exitCode': exitCode,
+            'timedOut': timedOut,
+          }),
         RunNmapScanFailed(:final error) => Failure(error),
       };
     } catch (error) {

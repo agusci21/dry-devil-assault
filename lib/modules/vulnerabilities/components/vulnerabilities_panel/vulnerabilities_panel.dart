@@ -101,7 +101,10 @@ class _VulnerabilitiesPanelState extends State<VulnerabilitiesPanel> {
         previous.webPortsText != current.webPortsText ||
         previous.probeHttps != current.probeHttps ||
         previous.webPages != current.webPages ||
-        previous.openPorts != current.openPorts;
+        previous.openPorts != current.openPorts ||
+        previous.seed != current.seed ||
+        previous.profile != current.profile ||
+        previous.deepScan != current.deepScan;
   }
 
   Widget _stepContent(VulnerabilitiesState state) {
@@ -114,6 +117,7 @@ class _VulnerabilitiesPanelState extends State<VulnerabilitiesPanel> {
         onWebPortsChanged: _cubit.setWebPorts,
         onProbeHttpsChanged: _cubit.setProbeHttps,
         onResetPlan: _cubit.resetDetectionPlan,
+        onProfileSelected: _cubit.applyProfile,
         onTargetChanged: _cubit.setTarget,
         onStart: _cubit.startDetection,
         onCancel: _cubit.stopDetection,

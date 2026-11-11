@@ -134,7 +134,10 @@ final class VulnCommandBuilder implements IVulnCommandBuilder {
           '-retries',
           '1',
           '-severity',
-          'critical,high,medium',
+          context.deepScan
+              ? 'critical,high,medium,low,info'
+              : 'critical,high,medium',
+          if (context.deepScan) ...['-rate-limit', '150', '-bulk-size', '25'],
           for (final url in urls) ...['-u', url],
         ]),
         outputFormat: VulnReportFormat.nucleiJsonl,
@@ -214,7 +217,11 @@ final class VulnCommandBuilder implements IVulnCommandBuilder {
       );
     }
     final ports = normalizePortsText(context.scanPortsText);
-    final script = tool == VulnDetectionTool.nmapVulners ? 'vulners' : 'vuln';
+    final script = context.deepScan
+        ? 'vuln,vulners'
+        : tool == VulnDetectionTool.nmapVulners
+        ? 'vulners'
+        : 'vuln';
     return Success(
       VulnCommandSpec(
         executable: 'nmap',

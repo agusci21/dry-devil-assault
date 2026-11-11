@@ -12,6 +12,7 @@ import 'package:dry_devil/core/widgets/dd_text.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
 import 'package:dry_devil/modules/software/components/software_requirements_panel/cubit/software_requirements_cubit.dart';
 import 'package:dry_devil/modules/software/components/software_requirements_panel/cubit/software_requirements_state.dart';
+import 'package:dry_devil/modules/software/entities/audit_tool.dart';
 import 'package:dry_devil/modules/software/entities/router_optional_software.dart';
 import 'package:dry_devil/modules/software/entities/software_tool.dart';
 
@@ -85,8 +86,21 @@ class _LoadedView extends StatelessWidget {
       for (final tool in report.tools)
         if (tool.id.isOptional) tool,
     ];
+    final auditTools = report.auditTools;
+    final missingAudit = report.missingAuditTools;
+    // Nuclei aparece en Router Audit y en Herramientas de auditoría. Cuando el
+    // instalador descargable está disponible, se muestra una sola vez.
+    final routerTools = [
+      for (final tool in report.optionalRouterTools)
+        if (!(auditTools.any((audit) => audit.id == AuditToolId.nuclei) &&
+            tool.tool == RouterAuditTool.nuclei))
+          tool,
+    ];
     final hasOptional =
-        optionalWifi.isNotEmpty || report.optionalRouterTools.isNotEmpty;
+        optionalWifi.isNotEmpty ||
+        routerTools.isNotEmpty ||
+        auditTools.isNotEmpty;
+    final busy = state.installing || state.installingAudit;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -115,7 +129,7 @@ class _LoadedView extends StatelessWidget {
             DdIconButton(
               icon: Icons.refresh,
               size: 40,
-              onPressed: state.installing ? null : cubit.load,
+              onPressed: busy ? null : cubit.load,
             ),
           ],
         ),
@@ -132,15 +146,53 @@ class _LoadedView extends StatelessWidget {
             variant: DdTextVariant.caption,
             color: AppColors.textSecondary,
           ),
-          if (report.optionalRouterTools.isNotEmpty) ...[
+          if (routerTools.isNotEmpty) ...[
             const SizedBox(height: DdSpacing.xs),
             const DdText(
               'Router Audit',
               variant: DdTextVariant.caption,
               color: AppColors.textSecondary,
             ),
-            for (final tool in report.optionalRouterTools)
-              _RouterOptionalRow(tool: tool),
+            for (final tool in routerTools) _RouterOptionalRow(tool: tool),
+          ],
+          if (auditTools.isNotEmpty) ...[
+            const SizedBox(height: DdSpacing.xs),
+            const DdText(
+              'Herramientas de auditoría',
+              variant: DdTextVariant.caption,
+              color: AppColors.textSecondary,
+            ),
+            for (final tool in auditTools)
+              _AuditToolRow(
+                tool: tool,
+                enabled: !busy,
+                installing: state.installingAuditTool == tool.id,
+                onInstall: () => cubit.installAuditTool(tool.id),
+              ),
+            if (missingAudit.isNotEmpty) ...[
+              const SizedBox(height: DdSpacing.xs),
+              DdText(
+                'Faltan ${missingAudit.length} de ${auditTools.length} '
+                'herramientas de auditoría. Descargá cada una por separado.',
+                variant: DdTextVariant.caption,
+                color: AppColors.warning,
+              ),
+              if (state.installingAudit) ...[
+                const SizedBox(height: DdSpacing.xs),
+                const DdText(
+                  'Descargando desde GitHub, pipx o ExploitDB. '
+                  'Puede tardar varios minutos.',
+                  variant: DdTextVariant.caption,
+                  color: AppColors.info,
+                ),
+              ],
+              const SizedBox(height: DdSpacing.xs),
+              const DdText(
+                'Requiere root o sudo sin contraseña y conexión a Internet.',
+                variant: DdTextVariant.caption,
+                color: AppColors.textSecondary,
+              ),
+            ],
           ],
           if (optionalWifi.isNotEmpty) ...[
             const SizedBox(height: DdSpacing.xs),
@@ -166,12 +218,22 @@ class _LoadedView extends StatelessWidget {
             message: 'No se pudo instalar: ${state.installError!.message}',
           ),
         ],
+        if (state.auditInstallError != null) ...[
+          const SizedBox(height: DdSpacing.sm),
+          DdAlert(
+            message:
+                'No se pudieron descargar las herramientas de auditoría: '
+                '${state.auditInstallError!.message}',
+          ),
+        ],
         if (state.message != null) ...[
           const SizedBox(height: DdSpacing.sm),
           DdText(
             state.message!,
             variant: DdTextVariant.caption,
-            color: report.allInstalled ? AppColors.success : AppColors.warning,
+            color: report.allInstalled && missingAudit.isEmpty
+                ? AppColors.success
+                : AppColors.warning,
           ),
         ],
         if (missing.isNotEmpty) ...[
@@ -187,7 +249,7 @@ class _LoadedView extends StatelessWidget {
                 ? 'Instalando…'
                 : 'Instalar software faltante',
             icon: Icons.download,
-            onPressed: state.installing ? null : cubit.install,
+            onPressed: busy ? null : cubit.install,
           ),
           if (state.installing) ...[
             const SizedBox(height: DdSpacing.xs),
@@ -275,6 +337,109 @@ class _RouterOptionalRow extends StatelessWidget {
               detail,
               variant: DdTextVariant.caption,
               color: !installed ? AppColors.warning : AppColors.textSecondary,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AuditToolRow extends StatelessWidget {
+  const _AuditToolRow({
+    required this.tool,
+    required this.enabled,
+    required this.installing,
+    required this.onInstall,
+  });
+
+  final AuditToolStatus tool;
+  final bool enabled;
+  final bool installing;
+  final VoidCallback onInstall;
+
+  @override
+  Widget build(BuildContext context) {
+    final installed = tool.installed;
+    final color = installing
+        ? AppColors.info
+        : installed
+        ? AppColors.success
+        : AppColors.warning;
+    final status = installing
+        ? 'Descargando…'
+        : installed
+        ? (tool.version ?? 'Instalado')
+        : 'No instalado';
+    final detail = installed ? tool.id.description : tool.id.installHint;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(
+                installing
+                    ? Icons.downloading
+                    : installed
+                    ? Icons.check
+                    : Icons.warning_amber,
+                size: 16,
+                color: color,
+              ),
+              const SizedBox(width: DdSpacing.xs),
+              Expanded(
+                flex: 3,
+                child: DdText(
+                  tool.id.label,
+                  variant: DdTextVariant.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: DdSpacing.xs),
+              Expanded(
+                flex: 2,
+                child: DdText(
+                  status,
+                  variant: DdTextVariant.caption,
+                  color: installing
+                      ? AppColors.info
+                      : installed
+                      ? AppColors.textSecondary
+                      : color,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                ),
+              ),
+              if (tool.isMissing) ...[
+                const SizedBox(width: DdSpacing.xs),
+                Semantics(
+                  button: true,
+                  label: installing
+                      ? 'Descargando ${tool.id.label}'
+                      : 'Descargar ${tool.id.label}',
+                  child: DdIconButton(
+                    key: ValueKey<String>('audit-download-${tool.id.name}'),
+                    icon: installing ? Icons.hourglass_top : Icons.download,
+                    size: 40,
+                    onPressed: enabled && !installing ? onInstall : null,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.only(left: 24),
+            child: DdText(
+              detail,
+              variant: DdTextVariant.caption,
+              color: installed ? AppColors.textSecondary : color,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),

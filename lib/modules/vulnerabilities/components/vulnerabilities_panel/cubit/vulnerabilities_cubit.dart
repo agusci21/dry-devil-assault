@@ -9,7 +9,9 @@ import 'package:dry_devil/modules/vulnerabilities/entities/vuln_detection_step.d
 import 'package:dry_devil/modules/vulnerabilities/entities/vuln_finding.dart';
 import 'package:dry_devil/modules/vulnerabilities/entities/vuln_run_session.dart';
 import 'package:dry_devil/modules/vulnerabilities/entities/vuln_scan_context.dart';
+import 'package:dry_devil/modules/vulnerabilities/entities/vuln_scan_profile.dart';
 import 'package:dry_devil/modules/vulnerabilities/entities/vuln_scan_record.dart';
+import 'package:dry_devil/modules/vulnerabilities/entities/vuln_scan_seed.dart';
 import 'package:dry_devil/modules/vulnerabilities/entities/vuln_scan_result.dart';
 import 'package:dry_devil/modules/vulnerabilities/entities/vuln_step_control.dart';
 import 'package:dry_devil/modules/vulnerabilities/entities/vuln_step_execution.dart';
@@ -127,6 +129,78 @@ final class VulnerabilitiesCubit extends Cubit<VulnerabilitiesState> {
     );
   }
 
+  /// Precarga el panel con un host descubierto por Nmap.
+  ///
+  /// Deja el perfil profundo seleccionado y conserva los hallazgos NSE que
+  /// Nmap ya había interpretado. No inicia nada: el operador debe revisar y
+  /// pulsar «Escanear plan».
+  Future<void> applySeed(VulnScanSeed seed) async {
+    if (isClosed) return;
+    await init();
+    if (isClosed) return;
+    final target = seed.target;
+    if (target == null) return;
+
+    const profile = VulnScanProfile.deep;
+    final intended = _intendedPlan(profile, seed: seed);
+    final available = _availablePlan(intended, state.detectionTools);
+    final selected =
+        _firstAvailableInPlan(available, state.detectionTools) ??
+        (available.isEmpty ? null : available.first);
+
+    emit(
+      state.copyWith(
+        step: VulnerabilitiesStep.detection,
+        phase: VulnRunPhase.idle,
+        target: target,
+        seed: seed,
+        profile: profile,
+        deepScan: true,
+        detectionPlan: List<VulnDetectionTool>.unmodifiable(available),
+        selectedDetectionTool: selected,
+        scanPortsText: seed.hasOpenPorts
+            ? seed.scanPortsText
+            : state.scanPortsText,
+        webPortsText: seed.hasWebPorts ? seed.webPortsText : state.webPortsText,
+        probeHttps: seed.probeHttps,
+        findings: seed.findings,
+        selectedFinding: null,
+        candidates: const [],
+        selectedCandidate: null,
+        selectedExploitTool: null,
+        authorizationConfirmed: false,
+        discoveringExploits: false,
+        logLines: const [],
+        historySaved: false,
+        progress: null,
+        detectionSteps: const [],
+        activeDetectionStepIndex: 0,
+        webPages: const [],
+        openPorts: seed.openTcpPorts,
+        message: _planMessage(intended, available, seed: seed),
+      ),
+    );
+  }
+
+  /// Aplica un perfil preestablecido al plan, conservando el contexto del host.
+  void applyProfile(VulnScanProfile profile) {
+    if (_isRunning) return;
+    final intended = _intendedPlan(profile, seed: state.seed);
+    final available = _availablePlan(intended, state.detectionTools);
+    final selected =
+        _firstAvailableInPlan(available, state.detectionTools) ??
+        (available.isEmpty ? null : available.first);
+    emit(
+      state.copyWith(
+        profile: profile,
+        deepScan: profile == VulnScanProfile.deep,
+        detectionPlan: List<VulnDetectionTool>.unmodifiable(available),
+        selectedDetectionTool: selected,
+        message: _planMessage(intended, available, seed: state.seed),
+      ),
+    );
+  }
+
   void goToStep(VulnerabilitiesStep step) {
     if (_isRunning) return;
     if (state.step == step) return;
@@ -210,6 +284,7 @@ final class VulnerabilitiesCubit extends Cubit<VulnerabilitiesState> {
       state.copyWith(
         detectionPlan: List<VulnDetectionTool>.unmodifiable(unique),
         selectedDetectionTool: selected,
+        profile: null,
         message: null,
       ),
     );
@@ -238,6 +313,9 @@ final class VulnerabilitiesCubit extends Cubit<VulnerabilitiesState> {
       state.copyWith(
         target: target,
         phase: VulnRunPhase.idle,
+        seed: null,
+        profile: null,
+        deepScan: false,
         authorizationConfirmed: false,
         findings: const [],
         selectedFinding: null,
@@ -300,7 +378,13 @@ final class VulnerabilitiesCubit extends Cubit<VulnerabilitiesState> {
     var steps = <VulnDetectionStep>[
       for (final tool in plan) VulnDetectionStep(tool: tool),
     ];
-    var aggregate = VulnScanResult.empty;
+    // El seed conserva los puertos y hallazgos que Nmap ya conocía: así el
+    // sondeo web arranca con datos reales y los NSE no se pierden al iniciar.
+    final seed = state.seed;
+    var aggregate = VulnScanResult(
+      findings: seed?.findings ?? const [],
+      openPorts: seed?.openTcpPorts ?? const [],
+    );
     var cancelled = false;
     var failedSteps = 0;
 
@@ -310,7 +394,7 @@ final class VulnerabilitiesCubit extends Cubit<VulnerabilitiesState> {
         phase: VulnRunPhase.running,
         message: null,
         logLines: const [],
-        findings: const [],
+        findings: aggregate.findings,
         selectedFinding: null,
         candidates: const [],
         selectedCandidate: null,
@@ -322,7 +406,7 @@ final class VulnerabilitiesCubit extends Cubit<VulnerabilitiesState> {
         detectionSteps: List<VulnDetectionStep>.unmodifiable(steps),
         activeDetectionStepIndex: 0,
         webPages: const [],
-        openPorts: const [],
+        openPorts: aggregate.openPorts,
       ),
     );
 
@@ -378,6 +462,7 @@ final class VulnerabilitiesCubit extends Cubit<VulnerabilitiesState> {
             .map((page) => page.url)
             .toList(growable: false),
         probeHttps: state.probeHttps,
+        deepScan: state.deepScan,
       );
 
       VulnStepExecution execution;
@@ -964,6 +1049,86 @@ final class VulnerabilitiesCubit extends Cubit<VulnerabilitiesState> {
       if (!unique.contains(tool)) unique.add(tool);
     }
     return unique;
+  }
+
+  /// Plan propuesto por un perfil, antes de filtrar herramientas ausentes.
+  List<VulnDetectionTool> _intendedPlan(
+    VulnScanProfile profile, {
+    VulnScanSeed? seed,
+  }) {
+    final hasSeed = seed != null;
+    final hasPorts = seed?.hasOpenPorts ?? false;
+    final hasWeb = seed?.hasWebPorts ?? false;
+
+    return switch (profile) {
+      VulnScanProfile.quick => <VulnDetectionTool>[
+        if (!hasSeed || !hasPorts) VulnDetectionTool.naabu,
+        if (!hasSeed || hasWeb) VulnDetectionTool.nuclei,
+        VulnDetectionTool.nmapVuln,
+      ],
+      VulnScanProfile.web => const <VulnDetectionTool>[
+        VulnDetectionTool.webProbe,
+        VulnDetectionTool.nuclei,
+        VulnDetectionTool.nikto,
+        VulnDetectionTool.wapiti,
+      ],
+      VulnScanProfile.deep =>
+        hasSeed && hasPorts && !hasWeb
+            ? const <VulnDetectionTool>[VulnDetectionTool.nmapVuln]
+            : <VulnDetectionTool>[
+                if (!hasSeed || !hasPorts) VulnDetectionTool.naabu,
+                VulnDetectionTool.webProbe,
+                VulnDetectionTool.nuclei,
+                VulnDetectionTool.nikto,
+                VulnDetectionTool.wapiti,
+                VulnDetectionTool.nmapVuln,
+              ],
+      VulnScanProfile.openVas => const <VulnDetectionTool>[
+        VulnDetectionTool.openVas,
+      ],
+    };
+  }
+
+  /// Quita del plan las herramientas que no están instaladas.
+  List<VulnDetectionTool> _availablePlan(
+    List<VulnDetectionTool> intended,
+    List<VulnToolStatus> statuses,
+  ) {
+    final available = <String>{
+      for (final status in statuses)
+        if (status.isAvailable) status.id,
+    };
+    final unique = <VulnDetectionTool>[];
+    for (final tool in intended) {
+      if (unique.contains(tool)) continue;
+      if (tool == VulnDetectionTool.webProbe || available.contains(tool.name)) {
+        unique.add(tool);
+      }
+    }
+    return unique;
+  }
+
+  String? _planMessage(
+    List<VulnDetectionTool> intended,
+    List<VulnDetectionTool> available, {
+    VulnScanSeed? seed,
+  }) {
+    final missing = <String>[
+      for (final tool in intended)
+        if (!available.contains(tool)) tool.label,
+    ];
+    if (missing.isNotEmpty) {
+      return 'Se omitieron herramientas no disponibles: ${missing.join(', ')}. '
+          'Revisá Inicio → Software o la configuración de OpenVAS.';
+    }
+    if (seed != null &&
+        seed.hasOpenPorts &&
+        !seed.hasWebPorts &&
+        intended.length == 1 &&
+        intended.first == VulnDetectionTool.nmapVuln) {
+      return 'Nmap no reportó servicios web; se omite el escaneo web.';
+    }
+    return null;
   }
 
   List<VulnDetectionTool> _recommendedPlan(List<VulnToolStatus> statuses) {

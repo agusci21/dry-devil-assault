@@ -5,8 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/modules/software/components/software_requirements_panel/cubit/software_requirements_cubit.dart';
 import 'package:dry_devil/modules/software/components/software_requirements_panel/cubit/software_requirements_state.dart';
+import 'package:dry_devil/modules/software/entities/audit_tool.dart';
 import 'package:dry_devil/modules/software/entities/software_tool.dart';
 import 'package:dry_devil/modules/software/services/software/input_output/check_software/check_software_output.dart';
+import 'package:dry_devil/modules/software/services/software/input_output/install_audit_tools/install_audit_tools_output.dart';
 import 'package:dry_devil/modules/software/services/software/input_output/install_software/install_software_output.dart';
 
 import '../software_test_helpers.dart';
@@ -88,6 +90,84 @@ void main() {
     service.installCompleter!.complete(InstallSoftwareSuccess(reportWith()));
     await first;
   });
+
+  test('installs missing audit tools and reports progress', () async {
+    final service = FakeSoftwareService()
+      ..checkOutput = CheckSoftwareSuccess(
+        reportWith(
+          auditTools: auditToolsWith(
+            missing: {AuditToolId.nuclei, AuditToolId.naabu},
+          ),
+        ),
+      )
+      ..auditInstallOutput = InstallAuditToolsSuccess(reportWith());
+    final cubit = SoftwareRequirementsCubit(service: service);
+    addTearDown(cubit.close);
+    await cubit.load();
+
+    await cubit.installAuditTool(AuditToolId.nuclei);
+
+    expect(service.installAuditCalls, 1);
+    expect(service.lastInstallAuditInput?.tools, [AuditToolId.nuclei]);
+    final state = cubit.state as SoftwareRequirementsLoaded;
+    expect(state.installingAudit, isFalse);
+    expect(state.installingAuditTool, isNull);
+    expect(state.message, contains('Nuclei instalada correctamente'));
+    expect(state.auditInstallError, isNull);
+  });
+
+  test('installs one audit tool at a time and marks the active one', () async {
+    final service = FakeSoftwareService()
+      ..checkOutput = CheckSoftwareSuccess(
+        reportWith(
+          auditTools: auditToolsWith(
+            missing: {AuditToolId.nuclei, AuditToolId.naabu},
+          ),
+        ),
+      )
+      ..auditInstallCompleter = Completer<InstallAuditToolsOutput>();
+    final cubit = SoftwareRequirementsCubit(service: service);
+    addTearDown(cubit.close);
+    await cubit.load();
+
+    final first = cubit.installAuditTool(AuditToolId.nuclei);
+    await pumpEventQueue();
+    final installing = cubit.state as SoftwareRequirementsLoaded;
+    expect(installing.installingAuditTool, AuditToolId.nuclei);
+    expect(installing.installingAudit, isTrue);
+
+    await cubit.installAuditTool(AuditToolId.naabu);
+    expect(service.installAuditCalls, 1);
+
+    service.auditInstallCompleter!.complete(
+      InstallAuditToolsSuccess(reportWith(auditTools: auditToolsWith())),
+    );
+    await first;
+    final done = cubit.state as SoftwareRequirementsLoaded;
+    expect(done.installingAuditTool, isNull);
+    expect(done.installingAudit, isFalse);
+  });
+
+  test(
+    'audit tool install failure keeps the report and exposes the error',
+    () async {
+      final service = FakeSoftwareService()
+        ..checkOutput = CheckSoftwareSuccess(
+          reportWith(auditTools: auditToolsWith(missing: {AuditToolId.nuclei})),
+        )
+        ..auditInstallOutput = const InstallAuditToolsFailed(GenericError());
+      final cubit = SoftwareRequirementsCubit(service: service);
+      addTearDown(cubit.close);
+      await cubit.load();
+
+      await cubit.installAuditTool(AuditToolId.nuclei);
+
+      final state = cubit.state as SoftwareRequirementsLoaded;
+      expect(state.installingAudit, isFalse);
+      expect(state.installingAuditTool, isNull);
+      expect(state.auditInstallError, isNotNull);
+    },
+  );
 
   test('state copyWith and equality', () {
     final report = reportWith(missing: {SoftwareToolId.nmap});

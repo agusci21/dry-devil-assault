@@ -5,6 +5,8 @@ import 'package:dry_devil/integrations/app_lifecycle/app_lifecycle.dart';
 import 'package:dry_devil/integrations/app_lifecycle/i_app_lifecycle.dart';
 import 'package:dry_devil/integrations/app_shutdown/app_shutdown_coordinator.dart';
 import 'package:dry_devil/integrations/app_shutdown/i_app_shutdown_coordinator.dart';
+import 'package:dry_devil/integrations/audit_tools/audit_tool_installer.dart';
+import 'package:dry_devil/integrations/audit_tools/i_audit_tool_installer.dart';
 import 'package:dry_devil/integrations/bettercap/bettercap_api_client_factory.dart';
 import 'package:dry_devil/integrations/bettercap/bettercap_caplet_store.dart';
 import 'package:dry_devil/integrations/bettercap/bettercap_event_channel.dart';
@@ -805,10 +807,17 @@ abstract final class IoCManager {
           logger: i.resolve<IAppLogger>(),
         ),
       )
+      ..registerLazySingleton<IAuditToolInstaller>(
+        () => AuditToolInstaller(
+          processRunner: i.resolve<IProcessRunner>(),
+          logger: i.resolve<IAppLogger>(),
+        ),
+      )
       ..registerLazySingleton<ISoftwareService>(
         () => SoftwareService(
           repository: i.resolve<ISoftwareRepository>(),
           routerToolDetector: i.resolve<IRouterToolDetector>(),
+          auditToolInstaller: i.resolve<IAuditToolInstaller>(),
         ),
       )
       ..registerLazySingleton<IDebugEventsRepository>(

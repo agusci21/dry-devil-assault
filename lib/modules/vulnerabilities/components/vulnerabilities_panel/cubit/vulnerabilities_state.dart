@@ -3,6 +3,8 @@ import 'package:equatable/equatable.dart';
 import 'package:dry_devil/modules/vulnerabilities/entities/exploit_candidate.dart';
 import 'package:dry_devil/modules/vulnerabilities/entities/vuln_detection_step.dart';
 import 'package:dry_devil/modules/vulnerabilities/entities/vuln_finding.dart';
+import 'package:dry_devil/modules/vulnerabilities/entities/vuln_scan_profile.dart';
+import 'package:dry_devil/modules/vulnerabilities/entities/vuln_scan_seed.dart';
 import 'package:dry_devil/modules/vulnerabilities/entities/vuln_target.dart';
 import 'package:dry_devil/modules/vulnerabilities/entities/vuln_tool.dart';
 import 'package:dry_devil/modules/vulnerabilities/entities/vuln_web_page.dart';
@@ -50,6 +52,9 @@ final class VulnerabilitiesState extends Equatable {
     this.probeHttps = false,
     this.webPages = const [],
     this.openPorts = const [],
+    this.seed,
+    this.profile,
+    this.deepScan = false,
   });
 
   const VulnerabilitiesState.initial()
@@ -84,7 +89,10 @@ final class VulnerabilitiesState extends Equatable {
       webPortsText = '80,443,8000,8008,8080,8081,8082,8083,8088,8180,8181,8443,8888,9000,9090',
       probeHttps = false,
       webPages = const [],
-      openPorts = const [];
+      openPorts = const [],
+      seed = null,
+      profile = null,
+      deepScan = false;
 
   final VulnerabilitiesStep step;
   final VulnRunPhase phase;
@@ -93,6 +101,18 @@ final class VulnerabilitiesState extends Equatable {
   final VulnDetectionTool? selectedDetectionTool;
   final VulnExploitTool? selectedExploitTool;
   final VulnTarget target;
+
+  /// Contexto de descubrimiento recibido desde Nmap, si el operador entró
+  /// desde el detalle de un host descubierto.
+  final VulnScanSeed? seed;
+
+  /// Perfil que rellenó el plan; `null` cuando el operador lo editó a mano.
+  final VulnScanProfile? profile;
+
+  /// Mantiene los comandos ampliados aunque el plan se edite a mano después
+  /// de elegir el perfil profundo.
+  final bool deepScan;
+
   final List<VulnFinding> findings;
   final VulnFinding? selectedFinding;
   final List<ExploitCandidate> candidates;
@@ -136,6 +156,9 @@ final class VulnerabilitiesState extends Equatable {
 
   /// Puertos abiertos agregados de Naabu/Nmap.
   final List<int> openPorts;
+
+  /// Etiqueta del perfil activo o `Personalizado` si el plan se editó a mano.
+  String get profileLabel => profile?.label ?? 'Personalizado';
 
   /// Hallazgos agrupados por host; cada grupo ordenado por severidad.
   Map<String, List<VulnFinding>> get findingsByHost {
@@ -239,6 +262,9 @@ final class VulnerabilitiesState extends Equatable {
     bool? probeHttps,
     List<VulnWebPage>? webPages,
     List<int>? openPorts,
+    Object? seed = _unset,
+    Object? profile = _unset,
+    bool? deepScan,
   }) {
     return VulnerabilitiesState(
       step: step ?? this.step,
@@ -280,6 +306,11 @@ final class VulnerabilitiesState extends Equatable {
       probeHttps: probeHttps ?? this.probeHttps,
       webPages: webPages ?? this.webPages,
       openPorts: openPorts ?? this.openPorts,
+      seed: identical(seed, _unset) ? this.seed : seed as VulnScanSeed?,
+      profile: identical(profile, _unset)
+          ? this.profile
+          : profile as VulnScanProfile?,
+      deepScan: deepScan ?? this.deepScan,
     );
   }
 
@@ -312,5 +343,8 @@ final class VulnerabilitiesState extends Equatable {
     probeHttps,
     webPages,
     openPorts,
+    seed,
+    profile,
+    deepScan,
   ];
 }

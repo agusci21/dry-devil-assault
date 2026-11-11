@@ -81,6 +81,43 @@ void main() {
     expect(spec.outputFormat, VulnReportFormat.wapitiJson);
   });
 
+  test('el perfil profundo amplía Nuclei y combina Nmap vuln+vulners', () {
+    const deep = VulnScanContext(
+      scanPortsText: '22,80,443',
+      webPortsText: '80,443',
+      scanPorts: [22, 80, 443],
+      webPorts: [80, 443],
+      webUrls: ['http://192.168.1.10/', 'https://192.168.1.10/'],
+      probeHttps: true,
+      deepScan: true,
+    );
+
+    final nuclei = builder
+        .buildStep(VulnDetectionTool.nuclei, target, context: deep)
+        .valueOrNull;
+    expect(nuclei, isNotNull);
+    expect(
+      nuclei!.arguments,
+      containsAllInOrder([
+        '-severity',
+        'critical,high,medium,low,info',
+        '-rate-limit',
+        '150',
+      ]),
+    );
+
+    final nmap = builder
+        .buildStep(
+          VulnDetectionTool.nmapVuln,
+          target,
+          context: deep,
+          outputPath: '/tmp/nmap.xml',
+        )
+        .valueOrNull;
+    expect(nmap, isNotNull);
+    expect(nmap!.arguments, containsAllInOrder(['--script', 'vuln,vulners']));
+  });
+
   test('Nmap agrega -oX y el objetivo', () {
     final spec = builder
         .buildStep(

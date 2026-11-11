@@ -182,6 +182,81 @@ void main() {
       expect(history.saveCalls, 1);
     });
 
+    test('forwards the inactivity timeout to the Nmap service', () async {
+      final handle = FakeProcessHandle();
+      final session = fakeSession(
+        handle,
+        reportXml: Future<String?>.value('<nmaprun/>'),
+      );
+      final nmap = FakeNmapService()
+        ..startOutput = StartNmapScanSuccess(session);
+      final service = NmapRunService(
+        service: nmap,
+        reportParser: FakeNmapReportParser()
+          ..output = ParseNmapReportSuccess(sampleScanReport()),
+        historyService: FakeNmapHistoryService(),
+      );
+
+      final future = service.run(
+        RunNmapScanInput(
+          command: fakeCommand(),
+          timeout: const Duration(minutes: 10),
+        ),
+      );
+      await pumpEventQueue();
+      await handle.finish(0);
+
+      final output = await future;
+
+      expect(output, isA<RunNmapScanSuccess>());
+      expect(
+        nmap.lastStartInput?.inactivityTimeout,
+        const Duration(minutes: 10),
+      );
+    });
+
+    test('interrupts an inactive scan and keeps the partial report', () async {
+      final handle = FakeProcessHandle();
+      final session = fakeSession(
+        handle,
+        reportXml: Future<String?>.value('<nmaprun/>'),
+      );
+      final report = sampleScanReport();
+      final nmap = FakeNmapService()
+        ..startOutput = StartNmapScanSuccess(session);
+      final history = FakeNmapHistoryService();
+      final service = NmapRunService(
+        service: nmap,
+        reportParser: FakeNmapReportParser()
+          ..output = ParseNmapReportSuccess(report),
+        historyService: history,
+      );
+
+      final future = service.run(
+        RunNmapScanInput(
+          command: fakeCommand(),
+          timeout: const Duration(milliseconds: 40),
+        ),
+      );
+      await pumpEventQueue();
+
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+
+      expect(handle.interruptCalls, 1);
+
+      await handle.finish(130);
+      final output = await future;
+
+      expect(output, isA<RunNmapScanSuccess>());
+      final success = output as RunNmapScanSuccess;
+      expect(success.timedOut, isTrue);
+      expect(success.exitCode, 130);
+      expect(success.report, same(report));
+      expect(success.record.outcome, NmapScanOutcome.timedOut);
+      expect(success.record.report, same(report));
+      expect(history.lastRecord?.outcome, NmapScanOutcome.timedOut);
+    });
+
     test('returns Failed when start fails', () async {
       final nmap = FakeNmapService()
         ..startOutput = const StartNmapScanFailed(fakeFailure);

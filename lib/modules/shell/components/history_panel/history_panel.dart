@@ -20,12 +20,14 @@ final class HistoryPanel extends StatefulWidget {
     this.initialFeature = HistoryFeature.networkScans,
     this.onRescanHost,
     this.onRunSuggestion,
+    this.onAuditVulnerabilities,
     this.onDetailChanged,
   });
 
   final HistoryFeature initialFeature;
   final ValueChanged<NmapHost>? onRescanHost;
   final ValueChanged<NmapScanConfig>? onRunSuggestion;
+  final ValueChanged<NmapHost>? onAuditVulnerabilities;
   final ValueChanged<bool>? onDetailChanged;
 
   @override
@@ -84,6 +86,7 @@ class _HistoryPanelState extends State<HistoryPanel> {
             HistoryFeature.networkScans => NmapHistoryPanel(
               onRescanHost: widget.onRescanHost,
               onRunSuggestion: widget.onRunSuggestion,
+              onAuditVulnerabilities: widget.onAuditVulnerabilities,
               onDetailChanged: widget.onDetailChanged,
             ),
             HistoryFeature.handshakes => HandshakeHistoryPanel(

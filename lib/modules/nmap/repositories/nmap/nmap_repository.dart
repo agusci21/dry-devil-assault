@@ -67,15 +67,17 @@ final class NmapRepository implements INmapRepository {
         },
       );
       final xmlOutput = output;
-      final reportXml = handle.exitCode
+      final exitCode = handle.exitCode;
+      final reportXml = exitCode
           .then<String?>((_) => xmlOutput.readAndDelete())
           .catchError((Object _) => null);
       return Success(
         NmapSession(
           stdoutLines: handle.stdoutLines,
           stderrLines: handle.stderrLines,
-          exitCode: handle.exitCode,
+          exitCode: exitCode,
           stop: handle.kill,
+          interrupt: handle.interrupt,
           reportXml: reportXml,
         ),
       );

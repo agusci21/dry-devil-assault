@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 
+import 'package:dry_devil/modules/software/entities/audit_tool.dart';
 import 'package:dry_devil/modules/software/entities/router_optional_software.dart';
 
 /// Native tools required by the auditing modules.
@@ -62,20 +63,29 @@ final class SoftwareTool extends Equatable {
 
 /// Snapshot of every required tool and the install operation derived from it.
 final class SoftwareReport extends Equatable {
-  const SoftwareReport(this.tools, {this.optionalRouterTools = const []});
+  const SoftwareReport(
+    this.tools, {
+    this.optionalRouterTools = const [],
+    this.auditTools = const [],
+  });
 
   final List<SoftwareTool> tools;
 
   /// Router Audit tools that are optional for the app to start.
   final List<RouterOptionalSoftware> optionalRouterTools;
 
+  /// Herramientas de auditoría descargables desde el Home.
+  final List<AuditToolStatus> auditTools;
+
   SoftwareReport copyWith({
     List<SoftwareTool>? tools,
     List<RouterOptionalSoftware>? optionalRouterTools,
+    List<AuditToolStatus>? auditTools,
   }) {
     return SoftwareReport(
       tools ?? this.tools,
       optionalRouterTools: optionalRouterTools ?? this.optionalRouterTools,
+      auditTools: auditTools ?? this.auditTools,
     );
   }
 
@@ -92,6 +102,15 @@ final class SoftwareReport extends Equatable {
     for (final tool in tools)
       if (tool.isMissing && tool.id.isOptional) tool,
   ];
+
+  /// Herramientas de auditoría descargables que todavía faltan.
+  List<AuditToolStatus> get missingAuditTools => [
+    for (final tool in auditTools)
+      if (tool.isMissing) tool,
+  ];
+
+  bool get auditToolsInstalled =>
+      auditTools.isNotEmpty && missingAuditTools.isEmpty;
 
   /// Unique package names required to install everything that is missing.
   List<String> get missingPackages {
@@ -124,5 +143,5 @@ final class SoftwareReport extends Equatable {
   }
 
   @override
-  List<Object?> get props => [tools, optionalRouterTools];
+  List<Object?> get props => [tools, optionalRouterTools, auditTools];
 }

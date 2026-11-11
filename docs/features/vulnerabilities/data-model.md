@@ -58,3 +58,11 @@ erDiagram
   `VulnFinding.key` (`host|port|scriptId|title`).
 - No se guardan credenciales ni payloads de explotación; los documentos pueden
   contener IPs y salidas de herramientas sensibles, así que no se exportan.
+
+## Seed de Nmap
+
+El `VulnScanSeed` que precarga la auditoría desde un host de Nmap **no se
+persiste**: vive solo en `VulnerabilitiesState` mientras el operador está en la
+feature. Los hallazgos y webs de la corrida sí se guardan en
+`vulnerability_scans`. Persistir el origen (hostname, puertos, perfil) requiere
+una migración tolerante de `schemaVersion`; está anotado como deuda técnica.

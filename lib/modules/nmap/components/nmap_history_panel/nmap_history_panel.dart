@@ -24,6 +24,7 @@ final class NmapHistoryPanel extends StatefulWidget {
     this.ownsCubit = true,
     this.onRescanHost,
     this.onRunSuggestion,
+    this.onAuditVulnerabilities,
     this.onDetailChanged,
   });
 
@@ -31,6 +32,7 @@ final class NmapHistoryPanel extends StatefulWidget {
   final bool ownsCubit;
   final ValueChanged<NmapHost>? onRescanHost;
   final ValueChanged<NmapScanConfig>? onRunSuggestion;
+  final ValueChanged<NmapHost>? onAuditVulnerabilities;
 
   /// Tells the shell whether a saved scan detail is open, so the shell header
   /// can hide and leave a single top bar.
@@ -97,6 +99,7 @@ class _NmapHistoryPanelState extends State<NmapHistoryPanel> {
       saved: true,
       onRescanHost: widget.onRescanHost,
       onRunSuggestion: widget.onRunSuggestion,
+      onAuditVulnerabilities: widget.onAuditVulnerabilities,
     );
   }
 
@@ -166,6 +169,7 @@ class _NmapHistoryPanelState extends State<NmapHistoryPanel> {
       NmapScanOutcome.completed => 'Completado',
       NmapScanOutcome.failed => 'Falló',
       NmapScanOutcome.cancelled => 'Detenido',
+      NmapScanOutcome.timedOut => 'Sin actividad',
     };
   }
 }
@@ -245,6 +249,7 @@ class _HistoryTile extends StatelessWidget {
       NmapScanOutcome.completed => 'Completado',
       NmapScanOutcome.failed => 'Falló',
       NmapScanOutcome.cancelled => 'Detenido',
+      NmapScanOutcome.timedOut => 'Sin actividad',
     };
   }
 }

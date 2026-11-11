@@ -93,6 +93,11 @@ sudo apt-get install -y bettercap                     # opcional
 > `.deb` ya **no** los declara como `Depends`, así que instalarlo en un portátil
 > no arrastra hashcat/PoCL.
 
+Nuclei, Naabu, Nikto, Wapiti y SearchSploit **no** se instalan con este bloque:
+se descargan desde **Inicio → Software requerido → Herramientas de auditoría**
+cuando el operador pulsa el botón. El instalador resuelve la arquitectura
+(`amd64`, `arm64`, `armv7`) y usa `sudo -n` si la app no corre como root.
+
 Ajuste para el arranque gráfico sin KMS (ver §6.5):
 
 ```bash

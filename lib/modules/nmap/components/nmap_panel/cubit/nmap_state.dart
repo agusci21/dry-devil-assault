@@ -8,7 +8,7 @@ import 'package:dry_devil/modules/nmap/entities/nmap_scan_config.dart';
 enum NmapPhase { configuring, running, finished }
 
 /// How a finished run ended.
-enum NmapRunOutcome { none, completed, failed, cancelled }
+enum NmapRunOutcome { none, completed, failed, cancelled, timedOut }
 
 /// Which pane is shown after a scan finishes.
 enum NmapResultView { console, results }

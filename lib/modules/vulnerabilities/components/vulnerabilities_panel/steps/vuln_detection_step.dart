@@ -6,6 +6,7 @@ import 'package:dry_devil/core/widgets/dd_button.dart';
 import 'package:dry_devil/core/widgets/dd_checkbox.dart';
 import 'package:dry_devil/core/widgets/dd_expansion_panel.dart';
 import 'package:dry_devil/core/widgets/dd_icon_button.dart';
+import 'package:dry_devil/core/widgets/dd_info_row.dart';
 import 'package:dry_devil/core/widgets/dd_panel.dart';
 import 'package:dry_devil/core/widgets/dd_progress.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
@@ -17,6 +18,7 @@ import 'package:dry_devil/modules/vulnerabilities/components/vulnerabilities_pan
 import 'package:dry_devil/modules/vulnerabilities/components/vulnerabilities_panel/widgets/vuln_tool_list.dart';
 import 'package:dry_devil/modules/vulnerabilities/components/vulnerabilities_panel/widgets/vuln_web_page_list.dart';
 import 'package:dry_devil/modules/vulnerabilities/entities/vuln_finding.dart';
+import 'package:dry_devil/modules/vulnerabilities/entities/vuln_scan_profile.dart';
 import 'package:dry_devil/modules/vulnerabilities/entities/vuln_target.dart';
 import 'package:dry_devil/modules/vulnerabilities/entities/vuln_tool.dart';
 
@@ -31,6 +33,7 @@ final class VulnDetectionStep extends StatefulWidget {
     required this.onWebPortsChanged,
     required this.onProbeHttpsChanged,
     required this.onResetPlan,
+    required this.onProfileSelected,
     required this.onTargetChanged,
     required this.onStart,
     required this.onCancel,
@@ -45,6 +48,7 @@ final class VulnDetectionStep extends StatefulWidget {
   final ValueChanged<String> onWebPortsChanged;
   final ValueChanged<bool> onProbeHttpsChanged;
   final VoidCallback onResetPlan;
+  final ValueChanged<VulnScanProfile> onProfileSelected;
   final ValueChanged<VulnTarget> onTargetChanged;
   final VoidCallback onStart;
   final VoidCallback onCancel;
@@ -57,6 +61,21 @@ final class VulnDetectionStep extends StatefulWidget {
 
 class _VulnDetectionStepState extends State<VulnDetectionStep> {
   String? _warning;
+
+  String _portSummary(List<int> ports) {
+    const limit = 24;
+    final shown = ports.take(limit).join(', ');
+    return ports.length > limit ? '$shown +${ports.length - limit}' : shown;
+  }
+
+  IconData _profileIcon(VulnScanProfile profile) {
+    return switch (profile) {
+      VulnScanProfile.quick => Icons.bolt,
+      VulnScanProfile.web => Icons.public,
+      VulnScanProfile.deep => Icons.manage_search,
+      VulnScanProfile.openVas => Icons.hub_outlined,
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -77,6 +96,7 @@ class _VulnDetectionStepState extends State<VulnDetectionStep> {
         state.phase == VulnRunPhase.finishing;
     final progress = state.progress;
     final canScan = state.canStartDetection;
+    final seed = state.seed;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -90,10 +110,86 @@ class _VulnDetectionStepState extends State<VulnDetectionStep> {
           subtitle: state.target.toNmapText(),
           icon: Icons.my_location,
           initiallyExpanded: true,
-          child: VulnTargetSelector(
-            target: state.target,
-            enabled: !running,
-            onChanged: widget.onTargetChanged,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              VulnTargetSelector(
+                target: state.target,
+                enabled: !running,
+                onChanged: widget.onTargetChanged,
+              ),
+              if (seed != null) ...[
+                const SizedBox(height: DdSpacing.sm),
+                DdInfoRow(label: 'Origen', value: seed.originLabel),
+                DdInfoRow(
+                  label: 'Puertos Nmap',
+                  value: seed.openTcpPorts.isEmpty
+                      ? 'Sin puertos abiertos'
+                      : _portSummary(seed.openTcpPorts),
+                  mono: true,
+                ),
+                DdInfoRow(
+                  label: 'Web Nmap',
+                  value: seed.webPorts.isEmpty
+                      ? 'Sin servicios web detectados'
+                      : _portSummary(seed.webPorts),
+                  mono: true,
+                ),
+                if (seed.probeHttps)
+                  const DdInfoRow(
+                    label: 'HTTPS',
+                    value: 'Sí, se probará en los puertos web',
+                  ),
+                if (seed.findings.isNotEmpty)
+                  DdInfoRow(
+                    label: 'Hallazgos NSE',
+                    value: '${seed.findings.length} ya conocidos',
+                  ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: DdSpacing.sm),
+        DdExpansionPanel(
+          title: 'Perfil de auditoría',
+          subtitle: state.profileLabel,
+          icon: Icons.tune,
+          initiallyExpanded: true,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const DdText(
+                'El perfil rellena el plan; después podés ajustar herramientas '
+                'y orden. OpenVAS no se incluye salvo que elijas su perfil.',
+                variant: DdTextVariant.caption,
+                color: AppColors.textSecondary,
+              ),
+              const SizedBox(height: DdSpacing.sm),
+              for (final profile in VulnScanProfile.values) ...[
+                DdButton(
+                  label: profile.label,
+                  icon: _profileIcon(profile),
+                  selected: state.profile == profile,
+                  dense: true,
+                  onPressed: running
+                      ? null
+                      : () => widget.onProfileSelected(profile),
+                ),
+                if (profile != VulnScanProfile.values.last)
+                  const SizedBox(height: DdSpacing.xs),
+              ],
+              const SizedBox(height: DdSpacing.xs),
+              DdText(
+                state.profile?.description ??
+                    (state.deepScan
+                        ? 'Plan personalizado con comandos profundos activos '
+                              '(Nuclei todas las severidades y Nmap '
+                              'vuln+vulners).'
+                        : 'Plan personalizado: no coincide con un perfil.'),
+                variant: DdTextVariant.caption,
+                color: AppColors.textSecondary,
+              ),
+            ],
           ),
         ),
         const SizedBox(height: DdSpacing.sm),

@@ -137,7 +137,12 @@ final class BettercapNmapAssistService implements IBettercapNmapAssistService {
       if (built is BuildNmapCommandFailed) return _ScanFailed(built.error);
 
       final started = await _nmapService.start(
-        StartNmapScanInput((built as BuildNmapCommandSuccess).command),
+        StartNmapScanInput(
+          (built as BuildNmapCommandSuccess).command,
+          // Guardarraíl de inactividad (2 min por defecto): el asistente
+          // tampoco debe dejar nmap sin supervisión.
+          inactivityTimeout: config.inactivityTimeout,
+        ),
       );
       if (started is StartNmapScanFailed) return _ScanFailed(started.error);
 

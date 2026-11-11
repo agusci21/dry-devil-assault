@@ -65,6 +65,14 @@ y su salida en vivo.
      salida NSE que no le interesa. La navegación entre hosts es con `‹` / `›`
      del appbar; el contenido se desplaza con `DdScrollArea` y vuelve al inicio
      al cambiar de host.
+   - **Auditoría profunda de vulnerabilidades**: botón primario visible en el
+     detalle del host, apenas debajo del resumen. Abre el módulo de
+     Vulnerabilidades con el host, sus puertos TCP, sus servicios web y los
+     hallazgos NSE ya descubiertos. Precarga el perfil **Profundo** y pide
+     confirmación antes de aplicar el plan; no inicia el escaneo
+     automáticamente. También está disponible desde el historial de escaneos y
+     como acción del speed dial de resultados (**Auditar host seleccionado**)
+     para no depender de abrir el detalle.
    - **Repetir escaneo**: abre el asistente en el paso 1 con la IP del host ya
      seleccionada. Bajo el mismo panel se ofrecen comandos sugeridos (servicios
      y SO, escaneo profundo, vulnerabilidades, descubrimiento NSE y UDP) con su

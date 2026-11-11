@@ -34,6 +34,7 @@ final class NmapResultScreen extends StatefulWidget {
     this.showTopBar = true,
     this.onRescanHost,
     this.onRunSuggestion,
+    this.onAuditVulnerabilities,
     this.selectedIndex,
     this.onSelectedIndexChanged,
     this.detailOpen,
@@ -57,6 +58,7 @@ final class NmapResultScreen extends StatefulWidget {
   final bool showTopBar;
   final ValueChanged<NmapHost>? onRescanHost;
   final ValueChanged<NmapScanConfig>? onRunSuggestion;
+  final ValueChanged<NmapHost>? onAuditVulnerabilities;
 
   /// Optional externally controlled selection (live scan app bar).
   final int? selectedIndex;
@@ -167,6 +169,7 @@ class _NmapResultScreenState extends State<NmapResultScreen> {
         showHeader: widget.showTopBar,
         onRescanHost: widget.onRescanHost,
         onRunSuggestion: widget.onRunSuggestion,
+        onAuditVulnerabilities: widget.onAuditVulnerabilities,
       );
     }
 
@@ -256,6 +259,7 @@ class _NmapResultScreenState extends State<NmapResultScreen> {
       onNext: _next,
       onRescanHost: widget.onRescanHost,
       onRunSuggestion: widget.onRunSuggestion,
+      onAuditVulnerabilities: widget.onAuditVulnerabilities,
     );
 
     return Row(

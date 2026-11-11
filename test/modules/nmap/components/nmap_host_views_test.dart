@@ -268,6 +268,7 @@ void main() {
     ) async {
       setViewport(tester, const Size(480, 320));
       NmapHost? rescanned;
+      NmapHost? audited;
       NmapScanConfig? suggested;
       final host = NmapHost(
         address: '10.0.0.1',
@@ -325,6 +326,7 @@ void main() {
             onNext: () {},
             onRescanHost: (value) => rescanned = value,
             onRunSuggestion: (value) => suggested = value,
+            onAuditVulnerabilities: (value) => audited = value,
           ),
         ),
       );
@@ -365,6 +367,14 @@ void main() {
       await tester.tap(find.text('CVEs detectados'));
       await tester.pumpAndSettle();
       expect(find.textContaining('…'), findsWidgets);
+
+      await tester.ensureVisible(
+        find.text('Auditoría profunda de vulnerabilidades'),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Auditoría profunda de vulnerabilidades'));
+      await tester.pumpAndSettle();
+      expect(audited?.address, '10.0.0.1');
 
       await tester.ensureVisible(find.text('Repetir escaneo'));
       await tester.pumpAndSettle();

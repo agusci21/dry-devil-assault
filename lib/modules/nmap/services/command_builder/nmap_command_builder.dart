@@ -543,7 +543,6 @@ final class NmapCommandBuilder implements INmapCommandBuilder {
       '--max-retries': config.maxRetries,
       '--max-rtt-timeout': config.maxRttTimeout,
       '--initial-rtt-timeout': config.initialRttTimeout,
-      '--stats-every': config.statsEvery,
     };
     for (final entry in values.entries) {
       if (entry.value.trim().isEmpty) continue;
@@ -589,6 +588,7 @@ final class NmapCommandBuilder implements INmapCommandBuilder {
       '--data-length': config.dataLength,
       '--ttl': config.ttl,
       '--proxies': config.proxies,
+      '--stats-every': config.statsEvery,
     };
     for (final entry in values.entries) {
       if (entry.value.trim().isEmpty) continue;

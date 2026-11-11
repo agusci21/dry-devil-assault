@@ -665,6 +665,7 @@ String _nmapOutcomeLabel(NmapScanOutcome outcome) => switch (outcome) {
   NmapScanOutcome.completed => 'Completado',
   NmapScanOutcome.failed => 'Falló',
   NmapScanOutcome.cancelled => 'Cancelado',
+  NmapScanOutcome.timedOut => 'Sin actividad',
 };
 
 String _hostStatusLabel(NmapHostStatus status) => switch (status) {

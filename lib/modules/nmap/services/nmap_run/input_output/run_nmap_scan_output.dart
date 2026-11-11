@@ -13,6 +13,7 @@ final class RunNmapScanSuccess extends RunNmapScanOutput {
     required this.report,
     required this.record,
     required this.exitCode,
+    this.timedOut = false,
   });
 
   /// Parsed report. `null` when the XML was missing/unreadable, when parsing
@@ -23,6 +24,9 @@ final class RunNmapScanSuccess extends RunNmapScanOutput {
   final NmapScanRecord record;
 
   final int exitCode;
+
+  /// Whether the run was interrupted because it exceeded its deadline.
+  final bool timedOut;
 }
 
 /// The scan could not be started (busy) or failed unexpectedly.

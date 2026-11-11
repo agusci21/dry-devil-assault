@@ -32,6 +32,7 @@ final class NmapUiState {
   NmapScanReport? report;
   int? exitCode;
   String? commandText;
+  bool timedOut = false;
 
   final List<String> _pending = [];
   Timer? _flushTimer;
@@ -266,6 +267,7 @@ final class NmapUiScreen implements IUiScreenDefinition {
           ..error = null
           ..report = null
           ..exitCode = null
+          ..timedOut = false
           .._cancelled = false;
         state.lines.clear();
         state._pending.clear();
@@ -299,6 +301,7 @@ final class NmapUiScreen implements IUiScreenDefinition {
       ..report = null
       ..exitCode = null
       ..commandText = null
+      ..timedOut = false
       .._cancelled = false
       .._runActive = false
       .._runToken = state._runToken + 1;
@@ -328,6 +331,9 @@ final class NmapUiScreen implements IUiScreenDefinition {
         RunNmapScanInput(
           command: command,
           origin: 'remote-ui',
+          // Guardarraíl de sesión de la config vigente: un escaneo lanzado
+          // por SDUI nunca queda ilimitado.
+          timeout: state.config.inactivityTimeout,
           onLine: (line) => _onLine(state, context, line),
         ),
       );
@@ -340,11 +346,17 @@ final class NmapUiScreen implements IUiScreenDefinition {
     _flush(state, context, emit: !cancelled);
 
     switch (output) {
-      case RunNmapScanSuccess(:final report, :final exitCode):
+      case RunNmapScanSuccess(:final report, :final exitCode, :final timedOut):
         state.report = report;
         state.exitCode = exitCode;
+        state.timedOut = timedOut && !cancelled;
         if (!cancelled) {
-          if (exitCode == 0) {
+          if (timedOut) {
+            // La app abortó el escaneo: el reporte es parcial y el exit code
+            // no es un fallo de nmap.
+            state.phase = NmapPhase.finished;
+            state.error = null;
+          } else if (exitCode == 0) {
             state.phase = NmapPhase.finished;
             state.error = null;
           } else {
@@ -469,7 +481,7 @@ final class NmapUiScreen implements IUiScreenDefinition {
 
   UiNode _resultRoot(NmapUiState state) {
     final subtitle = switch (state.phase) {
-      NmapPhase.finished => 'Completado',
+      NmapPhase.finished => state.timedOut ? 'Sin actividad' : 'Completado',
       NmapPhase.cancelled => 'Cancelado',
       NmapPhase.failed => 'Falló',
       NmapPhase.configuring || NmapPhase.running => 'Resultado',
@@ -498,6 +510,15 @@ final class NmapUiScreen implements IUiScreenDefinition {
             ),
           ],
         ),
+        if (state.timedOut)
+          const UiNode(
+            id: 'timeout-alert',
+            type: 'alert',
+            props: {
+              'severity': 'warning',
+              'message': 'Sin actividad: se abortó el escaneo y se conserva el reporte parcial.',
+            },
+          ),
         if (state.error != null)
           UiNode(
             id: 'validation',

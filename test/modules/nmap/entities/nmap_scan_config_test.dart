@@ -9,9 +9,12 @@ void main() {
       expect(config.targets, '192.168.54.0/24');
       expect(config.technique, NmapTechnique.defaultScan);
       expect(config.portPreset, NmapPortPreset.defaultPorts);
-      expect(config.timing, NmapTiming.normal);
+      expect(config.timing, NmapTiming.aggressive);
+      expect(config.maxRetries, '2');
+      expect(config.hostTimeout, isEmpty);
+      expect(config.inactivityTimeout, const Duration(minutes: 2));
       expect(config.sendMode, NmapSendMode.auto);
-      expect(config.verbosity, NmapVerbosity.normal);
+      expect(config.verbosity, NmapVerbosity.verbose);
       expect(config.discoveryFlags, isEmpty);
       expect(config.detectionFlags, isEmpty);
       expect(config.scriptCategories, isEmpty);
@@ -69,6 +72,7 @@ void main() {
         scanFlags: {NmapTcpFlag.syn, NmapTcpFlag.ack},
         proxies: 'http://127.0.0.1:8080',
         verbosity: NmapVerbosity.veryVerbose,
+        inactivityTimeout: const Duration(minutes: 3),
       );
 
       expect(copy.targets, '192.168.1.1');
@@ -116,6 +120,12 @@ void main() {
       expect(copy.scanFlags, {NmapTcpFlag.syn, NmapTcpFlag.ack});
       expect(copy.proxies, 'http://127.0.0.1:8080');
       expect(copy.verbosity, NmapVerbosity.veryVerbose);
+      expect(copy.inactivityTimeout, const Duration(minutes: 3));
+    });
+
+    test('copyWith preserves the inactivity timeout when omitted', () {
+      const base = NmapScanConfig(inactivityTimeout: Duration(minutes: 4));
+      expect(base.copyWith().inactivityTimeout, const Duration(minutes: 4));
     });
 
     test('is value-equal even when sets have a different insertion order', () {

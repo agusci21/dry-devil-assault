@@ -9,13 +9,19 @@ import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_cubit.da
 import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_state.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/widgets/nmap_console_view.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/widgets/nmap_result_screen.dart';
+import 'package:dry_devil/modules/nmap/entities/nmap_host.dart';
 
 /// Live execution screen: status and console in a single compact header, and
 /// the dedicated results screen once nmap finishes.
 final class NmapExecutionView extends StatelessWidget {
-  const NmapExecutionView({super.key, required this.cubit});
+  const NmapExecutionView({
+    super.key,
+    required this.cubit,
+    this.onAuditVulnerabilities,
+  });
 
   final NmapCubit cubit;
+  final ValueChanged<NmapHost>? onAuditVulnerabilities;
 
   @override
   Widget build(BuildContext context) {
@@ -50,6 +56,7 @@ final class NmapExecutionView extends StatelessWidget {
             onDetailOpenChanged: cubit.setHostDetailOpen,
             onRescanHost: cubit.rescanHost,
             onRunSuggestion: cubit.applySuggestion,
+            onAuditVulnerabilities: onAuditVulnerabilities,
           );
         }
         return _ConsolePane(cubit: cubit);
@@ -61,9 +68,12 @@ final class NmapExecutionView extends StatelessWidget {
     final duration = state.elapsed == null
         ? '—'
         : Format.uptime(state.elapsed!.inSeconds);
-    final outcome = state.outcome == NmapRunOutcome.failed
-        ? 'Falló'
-        : 'Completado';
+    final outcome = switch (state.outcome) {
+      NmapRunOutcome.failed => 'Falló',
+      NmapRunOutcome.cancelled => 'Detenido',
+      NmapRunOutcome.timedOut => 'Sin actividad',
+      _ => 'Completado',
+    };
     return '$outcome · $duration';
   }
 }
@@ -86,7 +96,8 @@ class _ConsolePane extends StatelessWidget {
           previous.reportError != current.reportError ||
           previous.lines.length != current.lines.length ||
           previous.lines != current.lines ||
-          previous.truncated != current.truncated,
+          previous.truncated != current.truncated ||
+          previous.config.inactivityTimeout != current.config.inactivityTimeout,
       builder: (context, state) {
         final (color, label, detail) = _status(state);
         final controlSize = DdLayout.isCompact(context) ? 40.0 : 48.0;
@@ -95,6 +106,16 @@ class _ConsolePane extends StatelessWidget {
           children: [
             if (state.reportError != null) ...[
               DdAlert(message: state.reportError!),
+              const SizedBox(height: DdSpacing.sm),
+            ],
+            if (state.phase == NmapPhase.finished &&
+                state.outcome == NmapRunOutcome.timedOut) ...[
+              DdAlert(
+                message:
+                    'Sin actividad durante '
+                    '${Format.uptime(state.config.inactivityTimeout.inSeconds)}. '
+                    'Se abortó el escaneo y se conserva el reporte parcial.',
+              ),
               const SizedBox(height: DdSpacing.sm),
             ],
             Expanded(
@@ -151,6 +172,7 @@ class _ConsolePane extends StatelessWidget {
       (NmapPhase.running, _) => (AppColors.info, 'Ejecutando…'),
       (_, NmapRunOutcome.completed) => (AppColors.success, 'Completado'),
       (_, NmapRunOutcome.cancelled) => (AppColors.warning, 'Detenido'),
+      (_, NmapRunOutcome.timedOut) => (AppColors.warning, 'Sin actividad'),
       (_, NmapRunOutcome.failed) => (
         AppColors.danger,
         state.exitCode == null

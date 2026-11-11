@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_command.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_host.dart';
+import 'package:dry_devil/modules/nmap/entities/nmap_inactivity_watchdog.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_scan_record.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_session.dart';
 import 'package:dry_devil/modules/nmap/services/nmap/i_nmap_service.dart';
@@ -38,8 +39,10 @@ final class NmapRunService implements INmapRunService {
   NmapSession? _session;
   StreamSubscription<String>? _stdoutSubscription;
   StreamSubscription<String>? _stderrSubscription;
+  NmapInactivityWatchdog? _watchdog;
   bool _isRunning = false;
   bool _cancelled = false;
+  bool _stalled = false;
 
   @override
   bool get isRunning => _isRunning;
@@ -52,11 +55,12 @@ final class NmapRunService implements INmapRunService {
 
     _isRunning = true;
     _cancelled = false;
+    _stalled = false;
     final startedAt = DateTime.now();
 
     try {
       final startOutput = await _service.start(
-        StartNmapScanInput(input.command),
+        StartNmapScanInput(input.command, inactivityTimeout: input.timeout),
       );
 
       switch (startOutput) {
@@ -64,12 +68,18 @@ final class NmapRunService implements INmapRunService {
           return RunNmapScanFailed(error);
         case StartNmapScanSuccess(:final session):
           _session = session;
-          final stdoutSubscription = session.stdoutLines.listen(
-            (line) => input.onLine?.call(line),
-          );
-          final stderrSubscription = session.stderrLines.listen(
-            (line) => input.onLine?.call(line),
-          );
+          _watchdog = NmapInactivityWatchdog(
+            timeout: input.timeout,
+            onStall: _onStall,
+          )..arm();
+          final stdoutSubscription = session.stdoutLines.listen((line) {
+            _watchdog?.touch();
+            input.onLine?.call(line);
+          });
+          final stderrSubscription = session.stderrLines.listen((line) {
+            _watchdog?.touch();
+            input.onLine?.call(line);
+          });
           _stdoutSubscription = stdoutSubscription;
           _stderrSubscription = stderrSubscription;
 
@@ -80,6 +90,8 @@ final class NmapRunService implements INmapRunService {
 
           final outcome = _cancelled
               ? NmapScanOutcome.cancelled
+              : _stalled
+              ? NmapScanOutcome.timedOut
               : exitCode == 0
               ? NmapScanOutcome.completed
               : NmapScanOutcome.failed;
@@ -108,6 +120,7 @@ final class NmapRunService implements INmapRunService {
             report: report,
             record: record,
             exitCode: exitCode,
+            timedOut: outcome == NmapScanOutcome.timedOut,
           );
       }
     } on Object catch (error) {
@@ -124,6 +137,12 @@ final class NmapRunService implements INmapRunService {
     if (session == null) return;
     _cancelled = true;
     session.stop();
+  }
+
+  void _onStall() {
+    if (!_isRunning) return;
+    _stalled = true;
+    _session?.interrupt();
   }
 
   Future<NmapScanReport?> _parseReport(NmapSession session) async {
@@ -158,6 +177,9 @@ final class NmapRunService implements INmapRunService {
   }
 
   Future<void> _cleanup() async {
+    _watchdog?.cancel();
+    _watchdog = null;
+    _stalled = false;
     _session = null;
     final stdoutSubscription = _stdoutSubscription;
     final stderrSubscription = _stderrSubscription;

@@ -42,6 +42,9 @@ NmapScanConfig _maxConfig() {
     scriptCategories: {NmapScriptCategory.vuln},
     advancedFlags: {NmapAdvancedFlag.ipv6, NmapAdvancedFlag.fragment},
     mtu: '24',
+    // El stepper parte de "Auto" para probar el ciclo vacío → 0 → 1 → vacío,
+    // independiente del valor por defecto de reintentos del operador.
+    maxRetries: '',
     sendMode: NmapSendMode.eth,
     scanFlags: {NmapTcpFlag.syn},
     verbosity: NmapVerbosity.verbose,
@@ -294,6 +297,36 @@ void main() {
     expect(config.scanFlags, isNot(contains(NmapTcpFlag.syn)));
     expect(config.scanFlags, contains(NmapTcpFlag.ack));
 
+    expect(find.byType(TextField), findsNothing);
+  });
+
+  testWidgets('advanced step edits the inactivity timeout', (tester) async {
+    setViewport(tester, const Size(480, 320));
+    var config = const NmapScanConfig();
+    await tester.pumpWidget(
+      _wrapStep(
+        StatefulBuilder(
+          builder: (context, setState) => NmapAdvancedStep(
+            config: config,
+            onChanged: (next) => setState(() => config = next),
+          ),
+        ),
+      ),
+    );
+
+    expect(config.inactivityTimeout, const Duration(minutes: 2));
+    await _tap(
+      tester,
+      find.byKey(const ValueKey<String>('nmap-session-timeout-inc')),
+    );
+    expect(config.inactivityTimeout, const Duration(minutes: 3));
+    await _tap(
+      tester,
+      find.byKey(const ValueKey<String>('nmap-session-timeout-inc')),
+    );
+    expect(config.inactivityTimeout, const Duration(minutes: 4));
+    expect(find.text('4'), findsOneWidget);
+    expect(find.textContaining('no es un flag de nmap'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
   });
 

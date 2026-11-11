@@ -8,9 +8,11 @@ import 'package:dry_devil/modules/software/components/software_requirements_pane
 import 'package:dry_devil/modules/software/components/software_requirements_panel/cubit/software_requirements_state.dart';
 import 'package:dry_devil/core/entities/router_audit_tool.dart';
 import 'package:dry_devil/modules/software/components/software_requirements_panel/software_requirements_panel.dart';
+import 'package:dry_devil/modules/software/entities/audit_tool.dart';
 import 'package:dry_devil/modules/software/entities/router_optional_software.dart';
 import 'package:dry_devil/modules/software/entities/software_tool.dart';
 import 'package:dry_devil/modules/software/services/software/input_output/check_software/check_software_output.dart';
+import 'package:dry_devil/modules/software/services/software/input_output/install_audit_tools/install_audit_tools_output.dart';
 import 'package:dry_devil/modules/software/services/software/input_output/install_software/install_software_output.dart';
 
 import '../../../test_helpers.dart';
@@ -67,6 +69,47 @@ void main() {
     expect(find.text('(Requiere instalar software)'), findsOneWidget);
     expect(find.textContaining('Descargá nuclei'), findsOneWidget);
     expect(find.text('Instalado · integración pendiente'), findsOneWidget);
+  });
+
+  testWidgets('shows audit tools and downloads the missing ones', (
+    tester,
+  ) async {
+    final service = FakeSoftwareService()
+      ..checkOutput = CheckSoftwareSuccess(
+        reportWith(
+          auditTools: auditToolsWith(
+            missing: {AuditToolId.nuclei, AuditToolId.searchsploit},
+          ),
+        ),
+      )
+      ..auditInstallOutput = InstallAuditToolsSuccess(
+        reportWith(auditTools: auditToolsWith()),
+      );
+    final cubit = SoftwareRequirementsCubit(service: service);
+    addTearDown(cubit.close);
+    await tester.pumpWidget(panel(cubit));
+    await tester.pump();
+
+    expect(find.text('Herramientas de auditoría'), findsOneWidget);
+    expect(find.text('Nuclei'), findsOneWidget);
+    expect(find.text('SearchSploit'), findsOneWidget);
+    expect(find.text('No instalado'), findsNWidgets(2));
+    expect(find.byIcon(Icons.download), findsNWidgets(2));
+
+    final nucleiDownload = find.byKey(
+      const ValueKey<String>('audit-download-nuclei'),
+    );
+    await tester.ensureVisible(nucleiDownload);
+    await tester.pumpAndSettle();
+    await tester.tap(nucleiDownload);
+    await tester.pump();
+
+    expect(service.installAuditCalls, 1);
+    expect(service.lastInstallAuditInput?.tools, [AuditToolId.nuclei]);
+    expect(
+      find.textContaining('Nuclei instalada correctamente'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('shows missing tools and installs them', (tester) async {

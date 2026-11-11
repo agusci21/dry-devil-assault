@@ -36,8 +36,13 @@ final class FakeProcessHandle implements IProcessHandle {
       StreamController<String>.broadcast();
   final Completer<int> exitCompleter = Completer<int>();
   int killCalls = 0;
+  int interruptCalls = 0;
   int pauseCalls = 0;
   int resumeCalls = 0;
+
+  /// Invoked after [interrupt] is requested (lets a test simulate SIGINT
+  /// terminating the process).
+  void Function()? onInterrupt;
 
   @override
   Stream<String> get stdoutLines => stdoutController.stream;
@@ -49,7 +54,10 @@ final class FakeProcessHandle implements IProcessHandle {
   Future<int> get exitCode => exitCompleter.future;
 
   @override
-  void interrupt() => kill();
+  void interrupt() {
+    interruptCalls++;
+    onInterrupt?.call();
+  }
 
   @override
   void kill() => killCalls++;
@@ -144,6 +152,7 @@ final class FakeNmapService implements INmapService {
   Completer<StartNmapScanOutput>? startCompleter;
   int privilegeCalls = 0;
   int startCalls = 0;
+  StartNmapScanInput? lastStartInput;
 
   @override
   Future<CheckNmapPrivilegeOutput> checkPrivilege(
@@ -156,6 +165,7 @@ final class FakeNmapService implements INmapService {
   @override
   Future<StartNmapScanOutput> start(StartNmapScanInput input) {
     startCalls++;
+    lastStartInput = input;
     return startCompleter?.future ??
         Future.value(
           startOutput ??
@@ -230,6 +240,7 @@ NmapSession fakeSession(
     stderrLines: handle.stderrLines,
     exitCode: handle.exitCode,
     stop: handle.kill,
+    interrupt: handle.interrupt,
     reportXml: reportXml ?? Future<String?>.value(),
   );
 }

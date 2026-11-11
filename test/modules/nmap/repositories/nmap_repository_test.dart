@@ -163,5 +163,23 @@ void main() {
 
       expect(await result.valueOrNull!.reportXml, isNull);
     });
+
+    test('expone interrupt cableado al handle del proceso', () async {
+      final handle = FakeProcessHandle();
+      final runner = FakeProcessRunner()..startHandle = handle;
+      final repository = NmapRepository(
+        processRunner: runner,
+        xmlOutputFactory: FakeNmapXmlOutputFactory(),
+      );
+
+      final result = await repository.start(StartNmapQuery(fakeCommand()));
+      final session = result.valueOrNull!;
+
+      session.interrupt();
+      expect(handle.interruptCalls, 1);
+
+      await handle.finish(0);
+      expect(await session.exitCode, 0);
+    });
   });
 }

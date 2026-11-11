@@ -57,6 +57,41 @@ las reporta con `installed`):
   `omp`.
 
 
+## Herramientas de auditoría descargables
+
+Además de las herramientas requeridas y del software opcional de Router Audit,
+la tarjeta muestra **Herramientas de auditoría**. No son obligatorias para
+arrancar, pero alimentan el perfil profundo de Vulnerabilidades.
+
+| Herramienta | Origen | Instalación |
+|---|---|---|
+| **Nuclei** | Release oficial de ProjectDiscovery | Binario en `/usr/local/bin`, actualización de templates |
+| **Naabu** | Release oficial de ProjectDiscovery | Binario en `/usr/local/bin` + `cap_net_raw,cap_net_admin` |
+| **Nikto** | Release oficial de `sullo/nikto` | `/opt/nikto` + enlace en `/usr/local/bin` |
+| **Wapiti** | `wapiti3` en PyPI | `pipx` global con binarios en `/usr/local/bin` |
+| **SearchSploit** | ExploitDB | `/opt/exploitdb` + enlace en `/usr/local/bin` |
+
+Comportamiento:
+
+- La arquitectura se resuelve en runtime con `uname -m`: `amd64`, `arm64` o
+  `armv7`. Nunca se hardcodea el modelo de equipo.
+- Cada herramienta faltante tiene su propio botón de descarga. Solo se
+  instala esa herramienta; las demás quedan disponibles para descargar por
+  separado.
+- Cada descarga ejecuta las dependencias apt necesarias (`curl`, `unzip`,
+  `pipx`, `git`, Perl, `libcap2-bin`, …) y después instala la herramienta
+  elegida.
+- Mientras una herramienta se descarga, su fila muestra «Descargando…» y los
+  demás botones quedan deshabilitados para evitar instalaciones simultáneas.
+- Si la app no es root usa `sudo -n`; si no hay privilegios, Internet o una
+  arquitectura soportada, devuelve un `AppError` normalizado y mantiene el
+  resto del reporte.
+- Al terminar se vuelve a sondear el estado y se muestran versiones/rutas.
+- OpenVAS, ZAP y RouterSploit no entran en la descarga automática: siguen como
+  instalación manual.
+- SearchSploit se instala y se detecta, pero su consumo desde el catálogo de
+  exploits todavía está pendiente (ver deuda técnica de Vulnerabilidades).
+
 ## Flujo de usuario
 
 1. Se abre **Inicio**. La tarjeta **Software requerido** aparece antes de la
@@ -75,7 +110,13 @@ las reporta con `installed`):
      `install -y --no-install-recommends` con los paquetes deduplicados y
      ordenados,
    - al terminar vuelve a ejecutar `check` y actualiza la tarjeta.
-5. El botón de refrescar vuelve a lanzar `check` sin instalar nada.
+5. **Descargar una herramienta de auditoría**:
+   - cada fila de Nuclei, Naabu, Nikto, Wapiti y SearchSploit tiene su propio
+     botón de descarga si falta;
+   - la fila activa muestra «Descargando…», los demás botones se deshabilitan y
+     se avisa que puede tardar varios minutos;
+   - al terminar refresca la versión y el estado de esa herramienta.
+6. El botón de refrescar vuelve a lanzar `check` sin instalar nada.
 
 La instalación desde la app usa los paquetes de la distribución (en Raspberry
 Pi OS/Debian bookworm, hcxdumptool 6.x). Para 7.x compilado desde upstream hay
@@ -91,16 +132,22 @@ flowchart TD
   Cubit -->|check / install| Service[SoftwareService]
   Service -->|Result| Repo[SoftwareRepository]
   Service -->|detectAll| Detector[IRouterToolDetector]
+  Service -->|check / installAuditTools| Audit[AuditToolInstaller]
   Repo -->|nmap --version, hashcat --version,<br/>hcxdumptool -v, hcxpcapngtool -v, iw --version| Runner[IProcessRunner]
   Repo -->|apt-get update / install| Runner
   Repo -->|id -u| Runner
+  Audit -->|which, uname, curl, git,<br/>apt-get, pipx, setcap| Runner
 ```
 
-- El repositorio es el único que ejecuta procesos.
+- `SoftwareRepository` y `AuditToolInstaller` son los únicos que ejecutan
+  procesos, siempre con listas de argumentos y sin shell.
 - `check` devuelve siempre un `SoftwareReport`; una herramienta ausente es un
   estado normal, no un `AppError`.
 - `install` devuelve `software_install_failed` o
   `software_privilege_check_failed` si apt/sudo fallan.
+- `installAuditTools` devuelve `audit_tool_dependencies_failed`,
+  `audit_tool_platform_unsupported` o `audit_tool_install_failed` según el
+  punto de fallo.
 
 ## Estados
 
@@ -110,7 +157,7 @@ stateDiagram-v2
   Initial --> Loading: load
   Loading --> Loaded: check OK
   Loading --> Failed: check error
-  Loaded --> Loaded: install (installing)
+  Loaded --> Loaded: install / installAuditTools (installing)
   Loaded --> Loaded: install OK / error
   Failed --> Loading: retry
 ```
@@ -122,6 +169,9 @@ stateDiagram-v2
 | `id -u` falla | `CouldNotExecute('software_privilege_check_failed')` | `DdAlert` |
 | `apt-get update` falla | se ignora; se intenta instalar | — |
 | `apt-get install` falla | `CouldNotExecute('software_install_failed')` | `DdAlert` |
+| Faltan dependencias de auditoría | `CouldNotExecute('audit_tool_dependencies_failed')` | `DdAlert` |
+| Arquitectura no soportada | `CouldNotExecute('audit_tool_platform_unsupported')` | `DdAlert` |
+| Descarga/instalación de auditoría falla | `CouldNotExecute('audit_tool_install_failed')` | `DdAlert` |
 | Comprobación imposible | `CouldNotExecute('software_check_failed')` | `DdAlert` + reintentar |
 
 ## Límites

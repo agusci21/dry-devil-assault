@@ -15,6 +15,7 @@ final class VulnScanContext extends Equatable {
     this.openPorts = const [],
     this.webUrls = const [],
     this.probeHttps = false,
+    this.deepScan = false,
   });
 
   /// Texto crudo para Naabu/Nmap (`80,443,8000-8100`).
@@ -32,6 +33,10 @@ final class VulnScanContext extends Equatable {
   final List<int> openPorts;
   final List<String> webUrls;
   final bool probeHttps;
+
+  /// Activa los comandos del perfil profundo (Nuclei con todas las
+  /// severidades y Nmap `vuln,vulners` en un solo paso).
+  final bool deepScan;
 
   /// URLs que deben usar Nuclei/Nikto/Wapiti.
   ///
@@ -68,6 +73,7 @@ final class VulnScanContext extends Equatable {
     List<int>? openPorts,
     List<String>? webUrls,
     bool? probeHttps,
+    bool? deepScan,
   }) {
     return VulnScanContext(
       scanPortsText: scanPortsText ?? this.scanPortsText,
@@ -77,6 +83,7 @@ final class VulnScanContext extends Equatable {
       openPorts: openPorts ?? this.openPorts,
       webUrls: webUrls ?? this.webUrls,
       probeHttps: probeHttps ?? this.probeHttps,
+      deepScan: deepScan ?? this.deepScan,
     );
   }
 
@@ -99,6 +106,7 @@ final class VulnScanContext extends Equatable {
     openPorts,
     webUrls,
     probeHttps,
+    deepScan,
   ];
 }
 

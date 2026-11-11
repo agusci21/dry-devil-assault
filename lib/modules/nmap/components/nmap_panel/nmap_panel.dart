@@ -13,6 +13,7 @@ import 'package:dry_devil/modules/nmap/components/nmap_panel/steps/nmap_detectio
 import 'package:dry_devil/modules/nmap/components/nmap_panel/steps/nmap_scan_step.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/steps/nmap_target_step.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/widgets/nmap_execution_view.dart';
+import 'package:dry_devil/modules/nmap/entities/nmap_host.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_scan_config.dart';
 
 /// Nmap feature component.
@@ -21,9 +22,17 @@ import 'package:dry_devil/modules/nmap/entities/nmap_scan_config.dart';
 /// a live execution console. Step navigation lives in the app bar; each step
 /// is independently scrollable with on-screen scroll controls.
 final class NmapPanel extends StatefulWidget {
-  const NmapPanel({super.key, this.cubit, this.ownsCubit = true});
+  const NmapPanel({
+    super.key,
+    this.cubit,
+    this.ownsCubit = true,
+    this.onAuditVulnerabilities,
+  });
 
   final NmapCubit? cubit;
+
+  /// Precarga el módulo de Vulnerabilidades para un host descubierto.
+  final ValueChanged<NmapHost>? onAuditVulnerabilities;
 
   /// Whether this component must close the cubit when disposed.
   ///
@@ -76,7 +85,10 @@ class _NmapPanelState extends State<NmapPanel> {
       },
       builder: (context, state) {
         if (state.phase != NmapPhase.configuring) {
-          return NmapExecutionView(cubit: _cubit);
+          return NmapExecutionView(
+            cubit: _cubit,
+            onAuditVulnerabilities: widget.onAuditVulnerabilities,
+          );
         }
         return DdScrollArea(
           key: ValueKey(state.step),

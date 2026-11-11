@@ -3,7 +3,7 @@ import 'package:equatable/equatable.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_host.dart';
 
 /// How a persisted scan ended.
-enum NmapScanOutcome { completed, failed, cancelled }
+enum NmapScanOutcome { completed, failed, cancelled, timedOut }
 
 /// One saved nmap scan, including its parsed discoveries.
 ///

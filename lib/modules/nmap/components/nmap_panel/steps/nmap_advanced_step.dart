@@ -9,7 +9,8 @@ import 'package:dry_devil/modules/nmap/components/nmap_panel/widgets/nmap_number
 import 'package:dry_devil/modules/nmap/components/nmap_panel/widgets/nmap_toggle_button.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_scan_config.dart';
 
-/// Step 4: timing first, every niche option inside a collapsed advanced panel.
+/// Step 4: timing first, the app-level inactivity watchdog always visible,
+/// every niche nmap option inside a collapsed advanced panel.
 final class NmapAdvancedStep extends StatelessWidget {
   const NmapAdvancedStep({
     super.key,
@@ -38,6 +39,33 @@ final class NmapAdvancedStep extends StatelessWidget {
             ],
             onChanged: (timing) => onChanged(config.copyWith(timing: timing)),
           ),
+        ),
+        const SizedBox(height: DdSpacing.sm),
+        NmapNumberStepper(
+          id: 'session-timeout',
+          label: 'Sin actividad (min)',
+          value: '${config.inactivityTimeout.inMinutes}',
+          min: 0,
+          max: 10,
+          step: 1,
+          nullable: false,
+          fallback: 2,
+          onChanged: (value) {
+            final minutes = int.tryParse(value);
+            if (minutes == null) return;
+            onChanged(
+              config.copyWith(
+                inactivityTimeout: Duration(minutes: minutes),
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: DdSpacing.xs),
+        const DdText(
+          'Aborta si nmap no emite salida durante este tiempo '
+          '(no es un flag de nmap). 0 = deshabilitado.',
+          variant: DdTextVariant.caption,
+          color: AppColors.textSecondary,
         ),
         const SizedBox(height: DdSpacing.sm),
         DdExpansionPanel(

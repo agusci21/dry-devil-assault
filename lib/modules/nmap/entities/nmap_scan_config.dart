@@ -446,7 +446,7 @@ final class NmapScanConfig extends Equatable {
     this.customScripts = const [],
     this.scriptArgs = const [],
     this.scriptTimeout = '',
-    this.timing = NmapTiming.normal,
+    this.timing = NmapTiming.aggressive,
     this.minRate = '',
     this.maxRate = '',
     this.minParallelism = '',
@@ -455,7 +455,7 @@ final class NmapScanConfig extends Equatable {
     this.maxHostgroup = '',
     this.hostTimeout = '',
     this.scanDelay = '',
-    this.maxRetries = '',
+    this.maxRetries = '2',
     this.maxRttTimeout = '',
     this.initialRttTimeout = '',
     this.statsEvery = '',
@@ -471,7 +471,8 @@ final class NmapScanConfig extends Equatable {
     this.sendMode = NmapSendMode.auto,
     this.scanFlags = const {},
     this.proxies = '',
-    this.verbosity = NmapVerbosity.normal,
+    this.verbosity = NmapVerbosity.verbose,
+    this.inactivityTimeout = const Duration(minutes: 2),
   });
 
   final String targets;
@@ -520,6 +521,13 @@ final class NmapScanConfig extends Equatable {
   final String proxies;
   final NmapVerbosity verbosity;
 
+  /// Tiempo sin actividad que la app tolera antes de abortar el escaneo.
+  ///
+  /// `Duration.zero` deshabilita el guardarraíl. Es una decisión de la
+  /// aplicación, no un flag de nmap: no se emite en el comando y no debe
+  /// confundirse con `hostTimeout`.
+  final Duration inactivityTimeout;
+
   NmapScanConfig copyWith({
     String? targets,
     String? excludeTargets,
@@ -566,6 +574,7 @@ final class NmapScanConfig extends Equatable {
     Set<NmapTcpFlag>? scanFlags,
     String? proxies,
     NmapVerbosity? verbosity,
+    Duration? inactivityTimeout,
   }) {
     return NmapScanConfig(
       targets: targets ?? this.targets,
@@ -613,6 +622,7 @@ final class NmapScanConfig extends Equatable {
       scanFlags: scanFlags ?? this.scanFlags,
       proxies: proxies ?? this.proxies,
       verbosity: verbosity ?? this.verbosity,
+      inactivityTimeout: inactivityTimeout ?? this.inactivityTimeout,
     );
   }
 
@@ -663,6 +673,7 @@ final class NmapScanConfig extends Equatable {
     _enumSetKey(scanFlags),
     proxies,
     verbosity,
+    inactivityTimeout,
   ];
 }
 

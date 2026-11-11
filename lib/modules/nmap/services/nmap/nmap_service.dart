@@ -26,7 +26,9 @@ final class NmapService implements INmapService {
 
   @override
   Future<StartNmapScanOutput> start(StartNmapScanInput input) async {
-    final result = await _repository.start(StartNmapQuery(input.command));
+    final result = await _repository.start(
+      StartNmapQuery(input.command, inactivityTimeout: input.inactivityTimeout),
+    );
     return result.fold(
       onSuccess: StartNmapScanSuccess.new,
       onFailure: StartNmapScanFailed.new,

@@ -139,12 +139,17 @@ void main() {
         _context(arguments: const {'target': '10.0.0.0/24'}, outputs: outputs),
       );
 
-      expect(result.valueOrNull, {'hosts': 3, 'exitCode': 0});
+      expect(result.valueOrNull, {
+        'hosts': 3,
+        'exitCode': 0,
+        'timedOut': false,
+      });
       expect(builder.lastInput?.config.targets, '10.0.0.0/24');
       expect(builder.lastInput?.config.detectionFlags, isEmpty);
       expect(builder.lastInput?.useSudo, isFalse);
       expect(runService.lastInput?.command, same(command));
       expect(runService.lastInput?.origin, 'remote');
+      expect(runService.lastInput?.timeout, const Duration(minutes: 2));
 
       runService.lastInput?.onLine?.call('Starting Nmap');
       expect(outputs, ['stdout:Starting Nmap\n']);
@@ -185,7 +190,11 @@ void main() {
 
       final result = await operation.execute(_context());
 
-      expect(result.valueOrNull, {'hosts': 0, 'exitCode': 1});
+      expect(result.valueOrNull, {
+        'hosts': 0,
+        'exitCode': 1,
+        'timedOut': false,
+      });
     });
 
     test('rejects a non-boolean OS detection flag', () async {

@@ -250,6 +250,18 @@ void main() {
       expect(command.isSudo, isFalse);
     });
 
+    test('default config emits conservative guardrails', () {
+      final output = _build(const NmapScanConfig());
+      expect(output, isA<BuildNmapCommandSuccess>());
+      final command = (output as BuildNmapCommandSuccess).command;
+
+      expect(command.arguments, contains('-v'));
+      expect(command.arguments, contains('-T4'));
+      expect(command.arguments, containsAllInOrder(['--max-retries', '2']));
+      expect(command.arguments, isNot(contains('--stats-every')));
+      expect(command.arguments, isNot(contains('--host-timeout')));
+    });
+
     test('uses aggressive only without duplicate detection flags', () {
       final config = _ok(
         _base(

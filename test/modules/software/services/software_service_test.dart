@@ -5,8 +5,11 @@ import 'package:dry_devil/core/entities/router_tool_availability.dart';
 import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/core/result/result.dart';
 import 'package:dry_devil/integrations/router_admin/i_router_tool_detector.dart';
+import 'package:dry_devil/modules/software/entities/audit_tool.dart';
 import 'package:dry_devil/modules/software/services/software/input_output/check_software/check_software_input.dart';
 import 'package:dry_devil/modules/software/services/software/input_output/check_software/check_software_output.dart';
+import 'package:dry_devil/modules/software/services/software/input_output/install_audit_tools/install_audit_tools_input.dart';
+import 'package:dry_devil/modules/software/services/software/input_output/install_audit_tools/install_audit_tools_output.dart';
 import 'package:dry_devil/modules/software/services/software/input_output/install_software/install_software_input.dart';
 import 'package:dry_devil/modules/software/services/software/input_output/install_software/install_software_output.dart';
 import 'package:dry_devil/modules/software/services/software/software_service.dart';
@@ -73,6 +76,55 @@ void main() {
       (install as InstallSoftwareSuccess).report.optionalRouterTools,
       hasLength(6),
     );
+  });
+
+  test(
+    'merges downloadable audit tools and installs the missing ones',
+    () async {
+      final installer = FakeAuditToolInstaller()
+        ..checkResult = Success(
+          auditToolsWith(missing: {AuditToolId.nuclei, AuditToolId.wapiti}),
+        )
+        ..installResult = Success(auditToolsWith());
+      final service = SoftwareService(
+        repository: FakeSoftwareRepository(),
+        auditToolInstaller: installer,
+      );
+
+      final checked = await service.check(const CheckSoftwareInput());
+      expect(checked, isA<CheckSoftwareSuccess>());
+      final report = (checked as CheckSoftwareSuccess).report;
+      expect(report.missingAuditTools, hasLength(2));
+      expect(report.auditTools, hasLength(AuditToolId.values.length));
+
+      final installed = await service.installAuditTools(
+        const InstallAuditToolsInput([AuditToolId.nuclei, AuditToolId.wapiti]),
+      );
+      expect(installed, isA<InstallAuditToolsSuccess>());
+      expect(
+        (installed as InstallAuditToolsSuccess).report.auditToolsInstalled,
+        isTrue,
+      );
+      expect(installer.lastInstallTools, [
+        AuditToolId.nuclei,
+        AuditToolId.wapiti,
+      ]);
+    },
+  );
+
+  test('audit tool check failure keeps the rest of the report', () async {
+    final installer = FakeAuditToolInstaller()
+      ..checkResult = const Failure(GenericError());
+    final service = SoftwareService(
+      repository: FakeSoftwareRepository(),
+      auditToolInstaller: installer,
+    );
+
+    final output = await service.check(const CheckSoftwareInput());
+    expect(output, isA<CheckSoftwareSuccess>());
+    final report = (output as CheckSoftwareSuccess).report;
+    expect(report.auditTools, hasLength(AuditToolId.values.length));
+    expect(report.missingAuditTools, hasLength(AuditToolId.values.length));
   });
 
   test('optional detection failure keeps the base report', () async {

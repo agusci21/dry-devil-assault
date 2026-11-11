@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:dry_devil/core/errors/app_error.dart';
+import 'package:dry_devil/core/formatters/format.dart';
 import 'package:dry_devil/modules/home/services/system_info/i_system_info_service.dart';
 import 'package:dry_devil/modules/home/services/system_info/input_output/get_system_info/get_system_info_input.dart';
 import 'package:dry_devil/modules/home/services/system_info/input_output/get_system_info/get_system_info_output.dart';
 import 'package:dry_devil/modules/nmap/components/nmap_panel/cubit/nmap_state.dart';
+import 'package:dry_devil/modules/nmap/entities/nmap_inactivity_watchdog.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_scan_config.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_host.dart';
 import 'package:dry_devil/modules/nmap/entities/nmap_ip_target.dart';
@@ -59,9 +61,11 @@ final class NmapCubit extends Cubit<NmapState> {
   StreamSubscription<String>? _stdoutSubscription;
   StreamSubscription<String>? _stderrSubscription;
   Timer? _elapsedTimer;
+  NmapInactivityWatchdog? _watchdog;
   bool _initialized = false;
   bool _starting = false;
   bool _cancelled = false;
+  bool _stalled = false;
 
   /// Once the operator edits the target, the local subnet suggestion must not
   /// overwrite it when the system snapshot arrives.
@@ -111,8 +115,15 @@ final class NmapCubit extends Cubit<NmapState> {
     if (!state.canExecute || command == null || _starting) return;
     _starting = true;
     _cancelled = false;
+    _stalled = false;
+    _cancelWatchdog();
 
-    final output = await _service.start(StartNmapScanInput(command));
+    final output = await _service.start(
+      StartNmapScanInput(
+        command,
+        inactivityTimeout: state.config.inactivityTimeout,
+      ),
+    );
     if (isClosed) {
       _starting = false;
       return;
@@ -142,13 +153,19 @@ final class NmapCubit extends Cubit<NmapState> {
             historyError: null,
           ),
         );
+        _watchdog = NmapInactivityWatchdog(
+          timeout: state.config.inactivityTimeout,
+          onStall: _onStall,
+        )..arm();
         _startElapsedTimer();
-        final stdoutSubscription = session.stdoutLines.listen(
-          (line) => _append(line, isError: false),
-        );
-        final stderrSubscription = session.stderrLines.listen(
-          (line) => _append(line, isError: true),
-        );
+        final stdoutSubscription = session.stdoutLines.listen((line) {
+          _watchdog?.touch();
+          _append(line, isError: false);
+        });
+        final stderrSubscription = session.stderrLines.listen((line) {
+          _watchdog?.touch();
+          _append(line, isError: true);
+        });
         _stdoutSubscription = stdoutSubscription;
         _stderrSubscription = stderrSubscription;
         unawaited(
@@ -176,6 +193,7 @@ final class NmapCubit extends Cubit<NmapState> {
   void stop() {
     if (state.phase != NmapPhase.running) return;
     _cancelled = true;
+    _cancelWatchdog();
     _session?.stop();
     _session = null;
     _cancelElapsedTimer();
@@ -355,24 +373,52 @@ final class NmapCubit extends Cubit<NmapState> {
     emit(state.copyWith(lines: lines, truncated: truncated));
   }
 
+  void _onStall() {
+    if (isClosed || state.phase != NmapPhase.running) return;
+    _stalled = true;
+    _append(
+      'Sin actividad durante '
+      '${Format.uptime(state.config.inactivityTimeout.inSeconds)}. '
+      'Abortando el escaneo.',
+      isError: true,
+    );
+    _session?.interrupt();
+  }
+
   void _finish(int exitCode) {
     if (isClosed || state.phase != NmapPhase.running) return;
+    final session = _session;
     final outcome = _cancelled
         ? NmapRunOutcome.cancelled
+        : _stalled
+        ? NmapRunOutcome.timedOut
         : exitCode == 0
         ? NmapRunOutcome.completed
         : NmapRunOutcome.failed;
-    final session = _session;
     _session = null;
+    _stalled = false;
+    _cancelWatchdog();
     _cancelElapsedTimer();
     _cleanupSubscriptions();
     final finishedAt = DateTime.now();
     final elapsed = _elapsedUntil(finishedAt) ?? Duration.zero;
     final shouldParse = outcome != NmapRunOutcome.cancelled && session != null;
+    final lines = outcome == NmapRunOutcome.timedOut
+        ? [
+            ...state.lines,
+            NmapConsoleLine(
+              'Sin actividad durante '
+              '${Format.uptime(state.config.inactivityTimeout.inSeconds)}. '
+              'Se conserva el reporte parcial.',
+              isError: true,
+            ),
+          ]
+        : state.lines;
     emit(
       state.copyWith(
         phase: NmapPhase.finished,
         outcome: outcome,
+        lines: lines,
         exitCode: exitCode,
         finishedAt: finishedAt,
         elapsed: elapsed,
@@ -498,6 +544,7 @@ final class NmapCubit extends Cubit<NmapState> {
     return switch (outcome) {
       NmapRunOutcome.completed => NmapScanOutcome.completed,
       NmapRunOutcome.cancelled => NmapScanOutcome.cancelled,
+      NmapRunOutcome.timedOut => NmapScanOutcome.timedOut,
       NmapRunOutcome.failed || NmapRunOutcome.none => NmapScanOutcome.failed,
     };
   }
@@ -533,7 +580,13 @@ final class NmapCubit extends Cubit<NmapState> {
     _elapsedTimer = null;
   }
 
+  void _cancelWatchdog() {
+    _watchdog?.cancel();
+    _watchdog = null;
+  }
+
   void _stopAndCleanup() {
+    _cancelWatchdog();
     _cancelElapsedTimer();
     if (state.phase == NmapPhase.running) {
       _cancelled = true;
@@ -605,6 +658,7 @@ final class NmapCubit extends Cubit<NmapState> {
 
   @override
   Future<void> close() {
+    _cancelWatchdog();
     _cancelElapsedTimer();
     _stopAndCleanup();
     return super.close();

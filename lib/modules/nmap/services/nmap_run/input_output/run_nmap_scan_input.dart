@@ -6,6 +6,7 @@ final class RunNmapScanInput {
     required this.command,
     this.origin = 'local',
     this.onLine,
+    this.timeout = Duration.zero,
   });
 
   /// Fully-built command to execute.
@@ -17,4 +18,9 @@ final class RunNmapScanInput {
 
   /// Receives every stdout/stderr line as it is produced.
   final void Function(String line)? onLine;
+
+  /// Maximum time without output before the scan is interrupted.
+  ///
+  /// [Duration.zero] disables the watchdog (default).
+  final Duration timeout;
 }

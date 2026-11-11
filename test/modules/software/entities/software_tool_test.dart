@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:dry_devil/modules/software/entities/audit_tool.dart';
 import 'package:dry_devil/modules/software/entities/software_tool.dart';
 
 import '../software_test_helpers.dart';
@@ -50,6 +51,19 @@ void main() {
       const SoftwareTool.missing(SoftwareToolId.nmap),
       const SoftwareTool(id: SoftwareToolId.nmap, installed: false),
     );
+  });
+
+  test('audit tools are optional and have their own missing list', () {
+    final report = reportWith(
+      auditTools: auditToolsWith(missing: {AuditToolId.nuclei}),
+    );
+    expect(report.allInstalled, isTrue);
+    expect(report.missingAuditTools, hasLength(1));
+    expect(report.missingAuditTools.first.id, AuditToolId.nuclei);
+    expect(report.auditToolsInstalled, isFalse);
+    expect(AuditToolId.nuclei.versionArguments, ['-version']);
+    expect(AuditToolId.searchsploit.versionArguments, isEmpty);
+    expect(AuditToolId.searchsploit.executable, 'searchsploit');
   });
 
   test('flags mismatched hcxdumptool/hcxpcapngtool versions', () {

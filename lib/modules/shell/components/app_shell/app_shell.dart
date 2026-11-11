@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -11,6 +12,7 @@ import 'package:dry_devil/core/widgets/dd_icon_button.dart';
 import 'package:dry_devil/core/widgets/dd_info_row.dart';
 import 'package:dry_devil/core/widgets/dd_panel.dart';
 import 'package:dry_devil/core/widgets/dd_scaffold.dart';
+import 'package:dry_devil/core/widgets/dd_scroll_area.dart';
 import 'package:dry_devil/core/widgets/dd_speed_dial.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
@@ -49,6 +51,8 @@ import 'package:dry_devil/modules/shell/entities/feature_option.dart';
 import 'package:dry_devil/modules/vulnerabilities/components/vulnerabilities_panel/cubit/vulnerabilities_cubit.dart';
 import 'package:dry_devil/modules/vulnerabilities/components/vulnerabilities_panel/cubit/vulnerabilities_state.dart';
 import 'package:dry_devil/modules/vulnerabilities/components/vulnerabilities_panel/vulnerabilities_panel.dart';
+import 'package:dry_devil/modules/vulnerabilities/entities/vuln_scan_seed.dart';
+import 'package:dry_devil/modules/vulnerabilities/services/host_seed/vuln_scan_seed_mapper.dart';
 
 /// App shell: fullscreen layout with an overlay feature panel and a content
 /// area.
@@ -142,6 +146,10 @@ class _AppShellState extends State<AppShell> {
   SettingsCubit _settingsCubitFor() =>
       _settingsCubit ??= IoCManager.get<SettingsCubit>();
 
+  /// Cubit cacheado de Vulnerabilidades, recreado al salir de la feature.
+  VulnerabilitiesCubit _vulnerabilitiesCubitFor() =>
+      _vulnerabilitiesCubit ??= IoCManager.get<VulnerabilitiesCubit>();
+
   void _rescanHost(NmapHost host) {
     _scanCubit().rescanHost(host);
     _cubit.select(FeatureOption.networkScan);
@@ -150,6 +158,131 @@ class _AppShellState extends State<AppShell> {
   void _runSuggestion(NmapScanConfig config) {
     _scanCubit().applySuggestion(config);
     _cubit.select(FeatureOption.networkScan);
+  }
+
+  /// Precarga Vulnerabilidades con el host elegido en Nmap.
+  ///
+  /// No inicia el escaneo: pide confirmación, aplica el seed y deja al
+  /// operador revisar el plan en el panel de Vulnerabilidades.
+  Future<void> _auditHost(NmapHost host) async {
+    final seed = const VulnScanSeedMapper().fromNmapHost(host);
+    if (seed == null) {
+      await _showAuditUnavailable(host);
+      return;
+    }
+    final confirmed = await _confirmAuditHost(host, seed);
+    if (!mounted || !confirmed) return;
+
+    _disposeVulnerabilitiesCubit();
+    final cubit = _vulnerabilitiesCubitFor();
+    unawaited(cubit.applySeed(seed));
+    _cubit.select(FeatureOption.vulnerabilityScan);
+    if (_cubit.state.panelExpanded) _cubit.togglePanel();
+  }
+
+  Future<bool> _confirmAuditHost(NmapHost host, VulnScanSeed seed) async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.all(DdSpacing.md),
+        child: DdPanel(
+          title: 'Auditar ${host.displayName}',
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(dialogContext).height * 0.62,
+            ),
+            child: DdScrollArea(
+              buttonSize: 40,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const DdText(
+                    'Se precargará el perfil Profundo con lo que Nmap ya '
+                    'descubrió. Después podés cambiar de perfil, activar '
+                    'OpenVAS o editar el plan antes de escanear.',
+                    variant: DdTextVariant.caption,
+                    color: AppColors.textSecondary,
+                  ),
+                  const SizedBox(height: DdSpacing.sm),
+                  DdInfoRow(label: 'IPv4', value: seed.address, mono: true),
+                  if (seed.hostname != null)
+                    DdInfoRow(label: 'Hostname', value: seed.hostname!),
+                  DdInfoRow(
+                    label: 'Puertos abiertos',
+                    value: seed.openTcpPorts.isEmpty
+                        ? 'Sin puertos abiertos'
+                        : _portsSummary(seed.openTcpPorts),
+                    mono: true,
+                  ),
+                  DdInfoRow(
+                    label: 'Puertos web',
+                    value: seed.webPorts.isEmpty
+                        ? 'Sin servicios web detectados'
+                        : _portsSummary(seed.webPorts),
+                    mono: true,
+                  ),
+                  if (seed.findings.isNotEmpty)
+                    DdInfoRow(
+                      label: 'Hallazgos NSE',
+                      value: '${seed.findings.length} ya conocidos',
+                    ),
+                  const SizedBox(height: DdSpacing.md),
+                  DdButton(
+                    label: 'Precargar auditoría',
+                    icon: Icons.security,
+                    onPressed: () => Navigator.of(dialogContext).pop(true),
+                  ),
+                  const SizedBox(height: DdSpacing.sm),
+                  DdButton(
+                    label: 'Cancelar',
+                    onPressed: () => Navigator.of(dialogContext).pop(false),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    return result ?? false;
+  }
+
+  Future<void> _showAuditUnavailable(NmapHost host) async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.all(DdSpacing.md),
+        child: DdPanel(
+          title: 'Auditoría no disponible',
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              DdText(
+                'El host ${host.displayName} no tiene una IPv4 válida para el '
+                'módulo de Vulnerabilidades. Por ahora solo se admiten hosts '
+                'IPv4.',
+                variant: DdTextVariant.body,
+              ),
+              const SizedBox(height: DdSpacing.md),
+              DdButton(
+                label: 'Cerrar',
+                onPressed: () => Navigator.of(dialogContext).pop(),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _portsSummary(List<int> ports) {
+    const limit = 16;
+    final shown = ports.take(limit).join(', ');
+    return ports.length > limit ? '$shown +${ports.length - limit}' : shown;
   }
 
   void _toggleFeaturePanel() {
@@ -188,6 +321,16 @@ class _AppShellState extends State<AppShell> {
               state.resultPane == NmapResultPane.topology,
           onPressed: () => cubit.showResultPane(NmapResultPane.topology),
         ),
+        if (state.selectedHost != null)
+          DdSpeedDialAction(
+            icon: Icons.security,
+            label: 'Auditar host seleccionado',
+            onPressed: () {
+              _speedDialOpen.value = false;
+              final host = state.selectedHost;
+              if (host != null) unawaited(_auditHost(host));
+            },
+          ),
       ],
       DdSpeedDialAction(
         icon: Icons.power_settings_new,
@@ -404,7 +547,7 @@ class _AppShellState extends State<AppShell> {
         : null;
     final vulnerabilitiesCubit =
         state.selected == FeatureOption.vulnerabilityScan
-        ? (_vulnerabilitiesCubit ??= IoCManager.get<VulnerabilitiesCubit>())
+        ? _vulnerabilitiesCubitFor()
         : null;
     final handshakeCubit = state.selected == FeatureOption.handshakeCapture
         ? _captureCubit()
@@ -1422,7 +1565,11 @@ class _AppShellState extends State<AppShell> {
     VulnerabilitiesCubit? vulnerabilitiesCubit,
   ) => switch (option) {
     FeatureOption.home => const HomePanel(),
-    FeatureOption.networkScan => NmapPanel(cubit: nmapCubit, ownsCubit: false),
+    FeatureOption.networkScan => NmapPanel(
+      cubit: nmapCubit,
+      ownsCubit: false,
+      onAuditVulnerabilities: _auditHost,
+    ),
     FeatureOption.handshakeCapture => HandshakePanel(
       cubit: handshakeCubit,
       ownsCubit: false,
@@ -1443,6 +1590,7 @@ class _AppShellState extends State<AppShell> {
       initialFeature: _historyFeature,
       onRescanHost: _rescanHost,
       onRunSuggestion: _runSuggestion,
+      onAuditVulnerabilities: _auditHost,
       onDetailChanged: (open) {
         if (_historyDetailOpen != open) {
           setState(() => _historyDetailOpen = open);

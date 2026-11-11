@@ -270,6 +270,24 @@ void main() {
       await cubit.close();
     });
 
+    test('forwards the inactivity timeout to the service', () async {
+      final handle = FakeProcessHandle();
+      final service = FakeNmapService()
+        ..startOutput = StartNmapScanSuccess(fakeSession(handle));
+      final cubit = _cubit(service: service);
+      await _ready(cubit);
+      await cubit.start();
+
+      expect(
+        service.lastStartInput?.inactivityTimeout,
+        const Duration(minutes: 2),
+      );
+
+      await handle.finish(0);
+      await _flush();
+      await cubit.close();
+    });
+
     test('reports a start failure as a console error', () async {
       final service = FakeNmapService()
         ..startOutput = const StartNmapScanFailed(
@@ -956,6 +974,78 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 20));
 
       expect(cubit.state.elapsed, stoppedElapsed);
+      await cubit.close();
+    });
+  });
+
+  group('NmapCubit inactivity watchdog', () {
+    test('interrupts a silent scan and finishes as timed out', () async {
+      final handle = FakeProcessHandle();
+      final service = FakeNmapService()
+        ..startOutput = StartNmapScanSuccess(fakeSession(handle));
+      final history = FakeNmapHistoryService();
+      final cubit = _cubit(service: service, historyService: history);
+      await _ready(cubit);
+      cubit.updateConfig(
+        const NmapScanConfig(
+          targets: '192.168.1.1',
+          inactivityTimeout: Duration(milliseconds: 40),
+        ),
+      );
+      await cubit.start();
+      expect(cubit.state.phase, NmapPhase.running);
+
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+
+      expect(handle.interruptCalls, 1);
+      expect(cubit.state.phase, NmapPhase.running);
+
+      await handle.finish(130);
+      await _flush();
+      await _flush();
+
+      expect(cubit.state.phase, NmapPhase.finished);
+      expect(cubit.state.outcome, NmapRunOutcome.timedOut);
+      expect(cubit.state.exitCode, 130);
+      expect(cubit.state.report, isNull);
+      expect(cubit.state.reportLoading, isFalse);
+      expect(
+        cubit.state.lines.last.text,
+        contains('Se conserva el reporte parcial.'),
+      );
+      expect(history.lastRecord?.outcome, NmapScanOutcome.timedOut);
+      await cubit.close();
+    });
+
+    test('keeps the scan alive while lines keep arriving', () async {
+      final handle = FakeProcessHandle();
+      final service = FakeNmapService()
+        ..startOutput = StartNmapScanSuccess(fakeSession(handle));
+      final cubit = _cubit(service: service);
+      await _ready(cubit);
+      cubit.updateConfig(
+        const NmapScanConfig(
+          targets: '192.168.1.1',
+          inactivityTimeout: Duration(milliseconds: 40),
+        ),
+      );
+      await cubit.start();
+
+      final ticker = Timer.periodic(
+        const Duration(milliseconds: 15),
+        (_) => handle.emitStdout('tick'),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      ticker.cancel();
+      await _flush();
+
+      expect(handle.interruptCalls, 0);
+
+      await handle.finish(0);
+      await _flush();
+
+      expect(cubit.state.phase, NmapPhase.finished);
+      expect(cubit.state.outcome, NmapRunOutcome.completed);
       await cubit.close();
     });
   });

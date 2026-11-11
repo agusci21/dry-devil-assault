@@ -1,12 +1,16 @@
 import 'dart:async';
 
 import 'package:dry_devil/core/result/result.dart';
+import 'package:dry_devil/integrations/audit_tools/i_audit_tool_installer.dart';
 import 'package:dry_devil/integrations/process/i_process_runner.dart';
+import 'package:dry_devil/modules/software/entities/audit_tool.dart';
 import 'package:dry_devil/modules/software/entities/software_tool.dart';
 import 'package:dry_devil/modules/software/repositories/software/i_software_repository.dart';
 import 'package:dry_devil/modules/software/services/software/i_software_service.dart';
 import 'package:dry_devil/modules/software/services/software/input_output/check_software/check_software_input.dart';
 import 'package:dry_devil/modules/software/services/software/input_output/check_software/check_software_output.dart';
+import 'package:dry_devil/modules/software/services/software/input_output/install_audit_tools/install_audit_tools_input.dart';
+import 'package:dry_devil/modules/software/services/software/input_output/install_audit_tools/install_audit_tools_output.dart';
 import 'package:dry_devil/modules/software/services/software/input_output/install_software/install_software_input.dart';
 import 'package:dry_devil/modules/software/services/software/input_output/install_software/install_software_output.dart';
 
@@ -14,6 +18,7 @@ SoftwareReport reportWith({
   Set<SoftwareToolId> missing = const {},
   String? dumpVersion,
   String? convertVersion,
+  List<AuditToolStatus> auditTools = const [],
 }) {
   return SoftwareReport([
     for (final id in SoftwareToolId.values)
@@ -30,17 +35,37 @@ SoftwareReport reportWith({
           SoftwareToolId.bettercap => 'bettercap 2.32',
         },
       ),
-  ]);
+  ], auditTools: auditTools);
+}
+
+List<AuditToolStatus> auditToolsWith({Set<AuditToolId> missing = const {}}) {
+  return [
+    for (final id in AuditToolId.values)
+      AuditToolStatus(
+        id: id,
+        installed: !missing.contains(id),
+        version: missing.contains(id) ? null : '${id.label} 1.0',
+        executablePath: missing.contains(id)
+            ? null
+            : '/usr/local/bin/${id.executable}',
+      ),
+  ];
 }
 
 final class FakeSoftwareService implements ISoftwareService {
   CheckSoftwareOutput checkOutput = CheckSoftwareSuccess(reportWith());
   InstallSoftwareOutput installOutput = InstallSoftwareSuccess(reportWith());
+  InstallAuditToolsOutput auditInstallOutput = InstallAuditToolsSuccess(
+    reportWith(),
+  );
   int checkCalls = 0;
   int installCalls = 0;
+  int installAuditCalls = 0;
   Completer<CheckSoftwareOutput>? checkCompleter;
   InstallSoftwareInput? lastInstallInput;
   Completer<InstallSoftwareOutput>? installCompleter;
+  InstallAuditToolsInput? lastInstallAuditInput;
+  Completer<InstallAuditToolsOutput>? auditInstallCompleter;
 
   @override
   Future<CheckSoftwareOutput> check(CheckSoftwareInput input) async {
@@ -55,6 +80,18 @@ final class FakeSoftwareService implements ISoftwareService {
     lastInstallInput = input;
     if (installCompleter != null) return installCompleter!.future;
     return installOutput;
+  }
+
+  @override
+  Future<InstallAuditToolsOutput> installAuditTools(
+    InstallAuditToolsInput input,
+  ) async {
+    installAuditCalls++;
+    lastInstallAuditInput = input;
+    if (auditInstallCompleter != null) {
+      return auditInstallCompleter!.future;
+    }
+    return auditInstallOutput;
   }
 }
 
@@ -78,6 +115,27 @@ final class QueuedSoftwareProcessRunner implements IProcessRunner {
   @override
   Future<IProcessHandle> start(String executable, List<String> arguments) {
     throw UnimplementedError('start is not used by SoftwareRepository');
+  }
+}
+
+final class FakeAuditToolInstaller implements IAuditToolInstaller {
+  Result<List<AuditToolStatus>> checkResult = Success(auditToolsWith());
+  Result<List<AuditToolStatus>> installResult = Success(auditToolsWith());
+  int checkCalls = 0;
+  int installCalls = 0;
+  List<AuditToolId>? lastInstallTools;
+
+  @override
+  Future<Result<List<AuditToolStatus>>> check() async {
+    checkCalls++;
+    return checkResult;
+  }
+
+  @override
+  Future<Result<List<AuditToolStatus>>> install(List<AuditToolId> tools) async {
+    installCalls++;
+    lastInstallTools = tools;
+    return installResult;
   }
 }
 

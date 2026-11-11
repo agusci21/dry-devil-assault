@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:dry_devil/modules/vulnerabilities/components/vulnerabilities_panel/cubit/vulnerabilities_state.dart';
 import 'package:dry_devil/modules/vulnerabilities/components/vulnerabilities_panel/steps/vuln_detection_step.dart';
+import 'package:dry_devil/modules/vulnerabilities/entities/vuln_scan_profile.dart';
 import 'package:dry_devil/modules/vulnerabilities/entities/vuln_tool.dart';
 
 import '../../../test_helpers.dart';
@@ -35,6 +36,8 @@ void main() {
       ],
     );
 
+    VulnScanProfile? selectedProfile;
+
     await tester.pumpWidget(
       wrap(
         SingleChildScrollView(
@@ -46,6 +49,7 @@ void main() {
             onWebPortsChanged: (_) {},
             onProbeHttpsChanged: (_) {},
             onResetPlan: () {},
+            onProfileSelected: (profile) => selectedProfile = profile,
             onTargetChanged: (_) {},
             onStart: () {},
             onCancel: () {},
@@ -56,9 +60,15 @@ void main() {
       ),
     );
 
+    expect(find.text('Perfil de auditoría'), findsOneWidget);
     expect(find.text('Plan de detección'), findsOneWidget);
     expect(find.text('Naabu'), findsWidgets);
     expect(find.text('Descubrir webs'), findsWidgets);
     expect(find.text('Escanear plan'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Profundo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Profundo'));
+    expect(selectedProfile, VulnScanProfile.deep);
   });
 }

@@ -28,6 +28,7 @@ final class NmapHostDetailView extends StatelessWidget {
     this.showHeader = true,
     this.onRescanHost,
     this.onRunSuggestion,
+    this.onAuditVulnerabilities,
   });
 
   final NmapHost host;
@@ -47,6 +48,9 @@ final class NmapHostDetailView extends StatelessWidget {
 
   /// Applies a follow-up suggestion (uses [NmapHostSuggestion.configFor]).
   final ValueChanged<NmapScanConfig>? onRunSuggestion;
+
+  /// Precarga la auditoría de vulnerabilidades para este host.
+  final ValueChanged<NmapHost>? onAuditVulnerabilities;
 
   static const int _maxRenderedPorts = 300;
   static const int _maxRenderedHops = 30;
@@ -131,6 +135,7 @@ final class NmapHostDetailView extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _summary(),
+                if (onAuditVulnerabilities != null) _auditCta(),
                 if (host.vulnerabilities.isNotEmpty) ...[
                   const SizedBox(height: DdSpacing.sm),
                   _vulnerabilities(),
@@ -249,6 +254,32 @@ final class NmapHostDetailView extends StatelessWidget {
             if (index > 0) const SizedBox(height: DdSpacing.xs),
             _VulnerabilityEntry(vulnerability: vulnerabilities[index]),
           ],
+        ],
+      ),
+    );
+  }
+
+  Widget _auditCta() {
+    return Padding(
+      padding: const EdgeInsets.only(top: DdSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          DdButton(
+            key: const ValueKey<String>('nmap-audit-host'),
+            label: 'Auditoría profunda de vulnerabilidades',
+            icon: Icons.security,
+            onPressed: () => onAuditVulnerabilities!(host),
+          ),
+          const SizedBox(height: DdSpacing.xs),
+          const DdText(
+            'Abre Vulnerabilidades con este host, sus puertos abiertos y sus '
+            'servicios web. Precarga el perfil profundo; no inicia el escaneo '
+            'automáticamente.',
+            variant: DdTextVariant.caption,
+            color: AppColors.textSecondary,
+          ),
         ],
       ),
     );
