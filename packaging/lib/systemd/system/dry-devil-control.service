@@ -7,6 +7,9 @@ After=local-fs.target
 Type=simple
 Environment=HOME=/root
 Environment=DRY_DEVIL_DATA_DIR=/root/.local/share/com.example.dry_devil
+LogsDirectory=dry_devil
+LogsDirectoryMode=0755
+SyslogIdentifier=dry_devil_control
 ExecStart=/opt/dry_devil/dry_devil_control --port 8765
 Restart=on-failure
 RestartSec=3

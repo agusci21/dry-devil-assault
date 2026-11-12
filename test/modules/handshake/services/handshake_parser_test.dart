@@ -57,10 +57,20 @@ Wiphy phy0
 	Supported interface modes:
 		 * IBSS
 		 * managed
+	Band 1:
+		Frequencies:
+			* 2412 MHz [1]
+			* 2437 MHz [6]
 Wiphy phy1
 	Supported interface modes:
 		 * managed
 		 * monitor
+	Band 1:
+		Frequencies:
+			* 2412 MHz [1]
+	Band 2:
+		Frequencies:
+			* 5180 MHz [36]
 ''',
       );
       expect(interfaces, hasLength(2));
@@ -70,9 +80,11 @@ Wiphy phy1
       expect(interfaces.first.channel, 6);
       expect(interfaces.first.frequencyMhz, 2437);
       expect(interfaces.first.monitorSupported, isFalse);
+      expect(interfaces.first.bands, {1});
       expect(interfaces.last.name, 'wlan1');
       expect(interfaces.last.isMonitor, isTrue);
       expect(interfaces.last.monitorSupported, isTrue);
+      expect(interfaces.last.bands, {1, 2});
     });
 
     test('handles empty and phy-less output', () {
@@ -87,6 +99,49 @@ Wiphy phy1
       expect(interfaces, hasLength(1));
       expect(interfaces.single.phy, isNull);
       expect(interfaces.single.monitorSupported, isFalse);
+    });
+  });
+
+  group('phy supported bands', () {
+    test('detects a 2.4-only adapter (Pi Zero 2 W BCM43430)', () {
+      expect(
+        parser.parseSupportedBands('''
+Wiphy phy0
+	Band 1:
+		Capabilities: 0x1062
+		Frequencies:
+			* 2412 MHz [1] (20.0 dBm)
+			* 2417 MHz [2] (20.0 dBm)
+			* 2437 MHz [6] (20.0 dBm)
+			* 2472 MHz [13] (20.0 dBm)
+'''),
+        {1},
+      );
+    });
+
+    test('detects dual-band adapters and ignores unknown bands', () {
+      expect(
+        parser.parseSupportedBands('''
+Wiphy phy1
+	Band 1:
+		Frequencies:
+			* 2412 MHz [1] (20.0 dBm)
+	Band 2:
+		Frequencies:
+			* 5180 MHz [36] (20.0 dBm)
+	Band 4:
+		Frequencies:
+			* 5955 MHz [1] (20.0 dBm)
+'''),
+        {1, 2},
+      );
+      expect(parser.parseSupportedBands(''), isEmpty);
+      expect(
+        parser.parseSupportedBands(
+          'Wiphy phy0\n\tSupported interface modes:\n',
+        ),
+        isEmpty,
+      );
     });
   });
 

@@ -7,6 +7,7 @@ import 'package:dry_devil/core/result/result.dart';
 import 'package:dry_devil/integrations/hcx_output/i_hcx_capture_files.dart';
 import 'package:dry_devil/integrations/process/i_process_runner.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_backend.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_band.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_config.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_session.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_tool_info.dart';
@@ -31,6 +32,9 @@ final class HandshakeRepository implements IHandshakeRepository {
         const CaptureCommandBuilderResolver(),
     IAppLogger? logger,
     this.liveHashProbeInterval = const Duration(seconds: 3),
+    this.liveHashEmitInterval = const Duration(seconds: 15),
+    this.deauthRetryInterval = const Duration(seconds: 15),
+    this.deauthMaxDuration = const Duration(seconds: 8),
   }) : _processRunner = processRunner,
        _captureFiles = captureFiles,
        _parser = parser,
@@ -46,6 +50,21 @@ final class HandshakeRepository implements IHandshakeRepository {
   /// How often the airmon live probe re-runs `hcxpcapngtool` on the growing
   /// `.cap` so the UI can notify a handshake before the capture ends.
   final Duration liveHashProbeInterval;
+
+  /// Minimum time between `handshake.live_hash` emissions. The probe still
+  /// runs at [liveHashProbeInterval] (needed for the auto-stop), but repeated
+  /// detections inside this window are coalesced so the UI is not spammed.
+  final Duration liveHashEmitInterval;
+
+  /// How often an active airmon capture re-sends the deauth burst while it
+  /// lasts. Each burst is one `aireplay-ng --deauth 5` per target.
+  final Duration deauthRetryInterval;
+
+  /// How long a single `aireplay-ng` burst may stay alive before the
+  /// repository kills it. Some drivers keep `aireplay-ng --deauth 5` running
+  /// for minutes, which would otherwise block every subsequent burst because
+  /// the previous handle stays in the active-map.
+  final Duration deauthMaxDuration;
 
   /// Dialect detected by the last [detectEnvironment] call. Command builders
   /// need it because 6.3.x still reports major version 6 but uses the new CLI.
@@ -454,6 +473,27 @@ final class HandshakeRepository implements IHandshakeRepository {
     final prefix = _stripExtension(paths.pcapngPath, '.pcapng');
     final capPath = '$prefix-01.cap';
     String? monitor;
+    final deauthHandles = <String, IProcessHandle>{};
+    IProcessHandle? injectionHandle;
+    Timer? deauthTimer;
+    var deauthRunning = false;
+    var deauthStopped = false;
+    var deauthWarned = false;
+    // Cancels the retry timer and interrupts every live `aireplay-ng`. Safe to
+    // call more than once; the session calls it on stop, on airodump-ng exit
+    // and on any startup failure.
+    void stopDeauth() {
+      deauthStopped = true;
+      deauthTimer?.cancel();
+      deauthTimer = null;
+      injectionHandle?.interrupt();
+      injectionHandle = null;
+      for (final deauth in deauthHandles.values) {
+        deauth.interrupt();
+      }
+      deauthHandles.clear();
+    }
+
     try {
       await _releaseInterface(interfaceName);
       await _runQuietly('airmon-ng', const ['check', 'kill']);
@@ -553,46 +593,190 @@ final class HandshakeRepository implements IHandshakeRepository {
           'airmonStderr': airmonStart.stderrTrimmed,
         },
       );
-      final builder = _builderResolver.resolve(HandshakeBackend.airmon)!;
+      final builder =
+          _builderResolver.resolve(HandshakeBackend.airmon)!
+              as AirMonCommandBuilder;
+      final resolvedBand = await _resolveAdapterBand(query.config, monitorName);
       final command = builder.buildCapture(
-        query.config.copyWith(interfaceName: monitorName),
+        query.config.copyWith(interfaceName: monitorName, band: resolvedBand),
         prefix,
       );
       final handle = await _start(command, unbuffered: true);
-      final deauthHandles = <IProcessHandle>[];
-      for (final target in query.config.targets) {
-        final deauthCommand = const AirMonCommandBuilder().buildDeauth(
+      // Active mode: `aireplay-ng` runs beside airodump-ng for the whole
+      // capture. Check injection once and repeat one deauth burst per target
+      // every [deauthRetryInterval] so the handshake keeps flowing.
+      Future<void> runInjectionTest() async {
+        final testCommand = builder.buildInjectionTest(
           query.config,
-          monitorName,
-          target: target,
+          monitorName!,
         );
-        if (deauthCommand == null) continue;
-        try {
-          final deauthHandle = await _start(deauthCommand);
-          deauthHandles.add(deauthHandle);
-          deauthHandle.stdoutLines.listen((_) {});
-          deauthHandle.stderrLines.listen((_) {});
-          _logger.info(
-            'handshake.deauth_started',
-            'Desautenticación activa iniciada.',
-            data: <String, Object?>{
-              'monitor': monitorName,
-              'target': target.bssid,
-            },
+        final output = <String>[];
+        final subscriptions = <StreamSubscription<String>>[];
+        IProcessHandle? testHandle;
+        void onStreamError(Object error) {
+          _logger.warning(
+            'handshake.injection_stream_error',
+            'Error en el stream de aireplay-ng --test.',
+            data: <String, Object?>{'monitor': monitorName, 'error': '$error'},
           );
+        }
+
+        try {
+          testHandle = await _start(testCommand);
+          injectionHandle = testHandle;
+          subscriptions
+            ..add(
+              testHandle.stdoutLines.listen(output.add, onError: onStreamError),
+            )
+            ..add(
+              testHandle.stderrLines.listen(output.add, onError: onStreamError),
+            );
+          final finished = await Future.any<bool>([
+            testHandle.exitCode.then((_) => true),
+            Future<bool>.delayed(const Duration(seconds: 12), () => false),
+          ]);
+          if (!finished) testHandle.interrupt();
+          final exit = finished ? await testHandle.exitCode : null;
+          if (deauthStopped) return;
+          final data = <String, Object?>{
+            'monitor': monitorName,
+            'exitCode': exit,
+            'timedOut': !finished,
+            'output': _truncateLog(output.join(' ')),
+          };
+          if (exit == 0) {
+            _logger.info(
+              'handshake.injection_test',
+              'Inyección verificada con aireplay-ng --test.',
+              data: data,
+            );
+          } else {
+            _logger.warning(
+              'handshake.injection_test',
+              'La verificación de inyección no confirmó ACKs.',
+              data: data,
+            );
+          }
+        } catch (error) {
+          testHandle?.interrupt();
+          _logger.warning(
+            'handshake.injection_test',
+            'No se pudo ejecutar aireplay-ng --test.',
+            data: <String, Object?>{'monitor': monitorName, 'error': '$error'},
+          );
+        } finally {
+          if (identical(injectionHandle, testHandle)) injectionHandle = null;
+          for (final subscription in subscriptions) {
+            await subscription.cancel();
+          }
+        }
+      }
+
+      void inspectDeauthLine(String line) {
+        if (deauthWarned) return;
+        final ackMatch = RegExp(
+          r'(\d+)\s+ACKs',
+          caseSensitive: false,
+        ).firstMatch(line);
+        final zeroAcks = ackMatch?.group(1) == '0';
+        final lower = line.toLowerCase();
+        final injectionError =
+            lower.contains('no such device') ||
+            lower.contains('not on channel') ||
+            lower.contains('injection is not working') ||
+            lower.contains('monitor mode');
+        if (!zeroAcks && !injectionError) return;
+        deauthWarned = true;
+        _logger.warning(
+          'handshake.deauth_warning',
+          'La desautenticación no está confirmando ACKs.',
+          data: <String, Object?>{
+            'line': _truncateLog(line),
+            'zeroAcks': zeroAcks,
+            'injectionError': injectionError,
+          },
+        );
+      }
+
+      Future<void> sendDeauthBurst() async {
+        if (deauthStopped || deauthRunning) return;
+        deauthRunning = true;
+        try {
+          for (final target in query.config.targets) {
+            if (deauthStopped) break;
+            if (deauthHandles.containsKey(target.bssid)) continue;
+            final deauthCommand = builder.buildDeauth(
+              query.config,
+              monitorName!,
+              target: target,
+            );
+            if (deauthCommand == null) continue;
+            final deauthHandle = await _start(deauthCommand);
+            if (deauthStopped) {
+              deauthHandle.interrupt();
+              continue;
+            }
+            deauthHandles[target.bssid] = deauthHandle;
+            void onStreamError(Object error) {
+              _logger.warning(
+                'handshake.deauth_stream_error',
+                'Error en el stream de desautenticación de aireplay-ng.',
+                data: <String, Object?>{
+                  'monitor': monitorName,
+                  'target': target.bssid,
+                  'error': '$error',
+                },
+              );
+            }
+
+            deauthHandle.stdoutLines.listen(
+              inspectDeauthLine,
+              onError: onStreamError,
+            );
+            deauthHandle.stderrLines.listen(
+              inspectDeauthLine,
+              onError: onStreamError,
+            );
+            unawaited(() async {
+              try {
+                await deauthHandle.exitCode.timeout(deauthMaxDuration);
+              } on TimeoutException {
+                deauthHandle.kill();
+              } finally {
+                if (identical(deauthHandles[target.bssid], deauthHandle)) {
+                  deauthHandles.remove(target.bssid);
+                }
+              }
+            }());
+            _logger.info(
+              'handshake.deauth_started',
+              'Desautenticación activa iniciada.',
+              data: <String, Object?>{
+                'monitor': monitorName,
+                'target': target.bssid,
+              },
+            );
+          }
         } catch (error) {
           _logger.warning(
             'handshake.deauth_failed',
             'No se pudo iniciar la desautenticación de un objetivo.',
-            data: <String, Object?>{'target': target.bssid, 'error': '$error'},
+            data: <String, Object?>{'error': '$error'},
           );
-          for (final started in deauthHandles) {
-            started.kill();
-          }
-          handle.kill();
-          rethrow;
+        } finally {
+          deauthRunning = false;
         }
       }
+
+      if (!query.config.passive && query.config.targets.isNotEmpty) {
+        unawaited(runInjectionTest());
+        unawaited(sendDeauthBurst());
+        deauthTimer = Timer.periodic(
+          deauthRetryInterval,
+          (_) => unawaited(sendDeauthBurst()),
+        );
+      }
+      unawaited(handle.exitCode.then((_) => stopDeauth()));
       // Live probe: airodump-ng appends to the `.cap`, so a second
       // hcxpcapngtool pass on the growing file lets the UI notify a handshake
       // long before the capture ends. It is best-effort; the final conversion
@@ -604,6 +788,7 @@ final class HandshakeRepository implements IHandshakeRepository {
       var liveProbing = false;
       var lastEapol = -1;
       var lastPmkid = -1;
+      DateTime? lastEmit;
       Future<void> stopLive() async {
         if (liveStopped) return;
         liveStopped = true;
@@ -655,6 +840,15 @@ final class HandshakeRepository implements IHandshakeRepository {
                 conversion.pmkidCount == lastPmkid) {
               return;
             }
+            final now = DateTime.now();
+            final previousEmit = lastEmit;
+            if (previousEmit != null &&
+                now.difference(previousEmit) < liveHashEmitInterval) {
+              // Keep `lastEapol`/`lastPmkid` untouched so the next probe past
+              // the throttle window reports the accumulated counts.
+              return;
+            }
+            lastEmit = now;
             lastEapol = conversion.eapolCount;
             lastPmkid = conversion.pmkidCount;
             _logger.info(
@@ -690,6 +884,9 @@ final class HandshakeRepository implements IHandshakeRepository {
           'targets': query.config.targets.length,
           'passive': query.config.passive,
           'backend': query.backend.name,
+          'stopAfterFirstHandshake': query.config.stopAfterFirstHandshake,
+          'band': resolvedBand.name,
+          'durationMinutes': query.config.durationMinutes,
         },
       );
       return Success(
@@ -701,8 +898,10 @@ final class HandshakeRepository implements IHandshakeRepository {
           stderrLines: handle.stderrLines,
           exitCode: handle.exitCode,
           liveHashes: liveController?.stream,
+          effectiveBand: resolvedBand,
           stop: () {
             unawaited(stopLive());
+            stopDeauth();
             _logger.info(
               'handshake.capture_stop_requested',
               'Detención de captura solicitada.',
@@ -713,13 +912,11 @@ final class HandshakeRepository implements IHandshakeRepository {
               },
             );
             handle.interrupt();
-            for (final deauth in deauthHandles) {
-              deauth.interrupt();
-            }
           },
         ),
       );
     } catch (error) {
+      stopDeauth();
       final activeMonitor = monitor;
       if (activeMonitor != null) {
         await _runQuietly('airmon-ng', ['stop', activeMonitor]);
@@ -914,6 +1111,59 @@ final class HandshakeRepository implements IHandshakeRepository {
     }
   }
 
+  /// Resolves [config]'s `auto` band against the real adapter capabilities.
+  ///
+  /// `airodump-ng --band abg` makes the BCM43430 of the Pi Zero 2 W fail to
+  /// hop bands, so an `auto` request is narrowed with `iw` to `bg` (2.4 only)
+  /// or `a` (5 only). Detection never aborts the capture: any failure keeps
+  /// the legacy `abg` behaviour and is logged as a warning.
+  Future<HandshakeBand> _resolveAdapterBand(
+    HandshakeConfig config,
+    String interfaceName,
+  ) async {
+    if (config.band != HandshakeBand.auto) return config.band;
+    Set<int>? bands;
+    try {
+      final info = await _tryRun('iw', ['dev', interfaceName, 'info']);
+      final phy = info == null || !info.isSuccess
+          ? null
+          : RegExp(r'wiphy\s+(\d+)').firstMatch(info.stdout)?.group(1);
+      if (phy != null) {
+        final phyInfo = await _tryRun('iw', ['phy', 'phy$phy', 'info']);
+        if (phyInfo != null && phyInfo.isSuccess) {
+          bands = _parser.parseSupportedBands(phyInfo.stdout);
+        }
+      }
+    } catch (error) {
+      _logger.warning(
+        'handshake.band_detection_failed',
+        'No se pudieron detectar las bandas del adaptador.',
+        data: <String, Object?>{'interface': interfaceName, 'error': '$error'},
+      );
+      return HandshakeBand.auto;
+    }
+    if (bands == null || bands.isEmpty) {
+      _logger.warning(
+        'handshake.band_detection_failed',
+        'No se pudieron detectar las bandas del adaptador.',
+        data: <String, Object?>{'interface': interfaceName},
+      );
+      return HandshakeBand.auto;
+    }
+    final resolved = resolveBandForAdapter(config.band, bands);
+    _logger.info(
+      'handshake.band_resolved',
+      'Banda de captura ajustada al adaptador.',
+      data: <String, Object?>{
+        'interface': interfaceName,
+        'requested': config.band.name,
+        'resolved': resolved.name,
+        'bands': bands.toList()..sort(),
+      },
+    );
+    return resolved;
+  }
+
   Future<CommandResult?> _tryRun(
     String executable,
     List<String> arguments,
@@ -1016,6 +1266,14 @@ final class HandshakeRepository implements IHandshakeRepository {
       'No se pudo verificar la interfaz monitor; se usa $candidate.',
     );
     return candidate;
+  }
+
+  /// Keeps log evidence short enough for a 3.5" console and the log file.
+  String _truncateLog(String value, [int maxLength = 300]) {
+    final clean = value.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return clean.length <= maxLength
+        ? clean
+        : '${clean.substring(0, maxLength)}…';
   }
 
   String _firstLine(String output) {

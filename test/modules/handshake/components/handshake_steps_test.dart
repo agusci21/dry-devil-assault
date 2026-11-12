@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:dry_devil/core/widgets/dd_button.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_cubit.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_state.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/steps/handshake_adapter_step.dart';
@@ -9,6 +10,7 @@ import 'package:dry_devil/modules/handshake/components/handshake_panel/steps/han
 import 'package:dry_devil/modules/handshake/components/handshake_panel/steps/handshake_target_step.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/widgets/handshake_option_tile.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_backend.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_band.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_config.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_step.dart';
 import 'package:dry_devil/modules/handshake/entities/hcx_command.dart';
@@ -333,4 +335,79 @@ void main() {
     );
     expect(find.text('Esperando redes…'), findsOneWidget);
   });
+
+  testWidgets('options step offers the band selector', (tester) async {
+    final cubit = await _cubit(FakeHandshakeService());
+    final state = HandshakeState.initial().copyWith(
+      step: HandshakeStep.options,
+      config: const HandshakeConfig(interfaceName: 'wlan1'),
+      effectiveBand: HandshakeBand.only24,
+    );
+    await tester.pumpWidget(
+      _wrap(HandshakeOptionsStep(state: state, cubit: cubit)),
+    );
+    expect(find.widgetWithText(DdButton, 'Auto'), findsOneWidget);
+    expect(find.widgetWithText(DdButton, '2,4 GHz'), findsOneWidget);
+    expect(find.widgetWithText(DdButton, '5 GHz'), findsOneWidget);
+    expect(find.text('Banda efectiva'), findsOneWidget);
+    expect(find.text('2,4 GHz'), findsNWidgets(2));
+    await tester.tap(find.widgetWithText(DdButton, '2,4 GHz'));
+    await tester.pump();
+    expect(cubit.state.config.band, HandshakeBand.only24);
+  });
+
+  testWidgets('options step disables 5 GHz on a 2.4-only adapter', (
+    tester,
+  ) async {
+    final cubit = await _cubit(FakeHandshakeService());
+    final state = HandshakeState.initial().copyWith(
+      step: HandshakeStep.options,
+      interfaces: const [
+        WirelessInterface(name: 'wlan1', bands: {1}),
+      ],
+      config: const HandshakeConfig(interfaceName: 'wlan1'),
+    );
+    await tester.pumpWidget(
+      _wrap(HandshakeOptionsStep(state: state, cubit: cubit)),
+    );
+    final button = tester.widget<DdButton>(
+      find.widgetWithText(DdButton, '5 GHz'),
+    );
+    expect(button.onPressed, isNull);
+    expect(find.textContaining('no soporta 5 GHz'), findsOneWidget);
+  });
+
+  testWidgets(
+    'options step warns that active airmon global capture is passive',
+    (tester) async {
+      final cubit = await _cubit(FakeHandshakeService());
+      final state = HandshakeState.initial().copyWith(
+        step: HandshakeStep.options,
+        backend: HandshakeBackend.airmon,
+        config: const HandshakeConfig(interfaceName: 'wlan1', passive: false),
+      );
+      await tester.pumpWidget(
+        _wrap(HandshakeOptionsStep(state: state, cubit: cubit)),
+      );
+      expect(
+        find.textContaining('no se enviarán desautenticaciones'),
+        findsOneWidget,
+      );
+
+      final targeted = state.copyWith(
+        config: const HandshakeConfig(
+          interfaceName: 'wlan1',
+          passive: false,
+          targets: [_target],
+        ),
+      );
+      await tester.pumpWidget(
+        _wrap(HandshakeOptionsStep(state: targeted, cubit: cubit)),
+      );
+      expect(
+        find.textContaining('no se enviarán desautenticaciones'),
+        findsNothing,
+      );
+    },
+  );
 }

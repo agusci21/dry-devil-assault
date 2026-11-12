@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:dry_devil/application/theme/app_theme.dart';
+import 'package:dry_devil/core/widgets/dd_alert.dart';
 import 'package:dry_devil/core/widgets/dd_button.dart';
 import 'package:dry_devil/core/widgets/dd_expansion_panel.dart';
 import 'package:dry_devil/core/widgets/dd_info_row.dart';
@@ -8,7 +9,10 @@ import 'package:dry_devil/core/widgets/dd_number_stepper.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_cubit.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_state.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_backend.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_band.dart';
 import 'package:dry_devil/modules/handshake/entities/wifi_access_point.dart';
+import 'package:dry_devil/modules/handshake/entities/wireless_interface.dart';
 
 /// Step 3: aggressiveness, auto-stop and time limit.
 final class HandshakeOptionsStep extends StatelessWidget {
@@ -27,6 +31,22 @@ final class HandshakeOptionsStep extends StatelessWidget {
     final targets = config.targets;
     final target = config.target;
     final scope = _targetLabel(targets);
+    WirelessInterface? selectedInterface;
+    for (final interface in state.interfaces) {
+      if (interface.name == config.interfaceName) {
+        selectedInterface = interface;
+        break;
+      }
+    }
+    final knownBands = selectedInterface?.bands ?? const <int>{};
+    final supports5 = knownBands.isEmpty || knownBands.contains(2);
+    final globalShortDuration =
+        targets.isEmpty &&
+        (config.durationMinutes == 0 || config.durationMinutes < 15);
+    final activeAirmonWithoutTarget =
+        !config.passive &&
+        targets.isEmpty &&
+        state.backend == HandshakeBackend.airmon;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -61,6 +81,15 @@ final class HandshakeOptionsStep extends StatelessWidget {
                 variant: DdTextVariant.caption,
                 color: AppColors.textSecondary,
               ),
+              if (activeAirmonWithoutTarget) ...[
+                const SizedBox(height: DdSpacing.sm),
+                const DdAlert(
+                  message:
+                      'Con airmon-ng y «Todas las redes» no se enviarán '
+                      'desautenticaciones; la captura será pasiva. Seleccioná '
+                      'una red concreta para forzar el handshake.',
+                ),
+              ],
               const SizedBox(height: DdSpacing.sm),
               if (targets.isEmpty)
                 DdText(
@@ -100,6 +129,76 @@ final class HandshakeOptionsStep extends StatelessWidget {
                   cubit.setDurationMinutes(next);
                 },
               ),
+              if (globalShortDuration) ...[
+                const SizedBox(height: DdSpacing.xs),
+                const DdText(
+                  'Para un barrido global se recomienda una duración de 15-20 '
+                  'minutos; con menos tiempo es probable que no se capture '
+                  'ningún handshake.',
+                  variant: DdTextVariant.caption,
+                  color: AppColors.textSecondary,
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: DdSpacing.sm),
+        DdExpansionPanel(
+          title: 'Banda',
+          subtitle: config.band.label,
+          icon: Icons.wifi,
+          initiallyExpanded: true,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const DdText(
+                'Banda de captura',
+                variant: DdTextVariant.caption,
+                color: AppColors.textSecondary,
+              ),
+              const SizedBox(height: DdSpacing.xs),
+              for (final band in HandshakeBand.values) ...[
+                DdButton(
+                  label: band.label,
+                  icon: band == HandshakeBand.auto
+                      ? Icons.autorenew
+                      : Icons.wifi,
+                  selected: config.band == band,
+                  dense: true,
+                  onPressed: band == HandshakeBand.only5 && !supports5
+                      ? null
+                      : () => cubit.setBand(band),
+                ),
+                if (band != HandshakeBand.values.last)
+                  const SizedBox(height: DdSpacing.xs),
+              ],
+              if (config.band == HandshakeBand.auto &&
+                  state.effectiveBand != null) ...[
+                const SizedBox(height: DdSpacing.xs),
+                DdText(
+                  'Auto se resolvió a ${state.effectiveBand!.label} para este '
+                  'adaptador.',
+                  variant: DdTextVariant.caption,
+                  color: AppColors.textSecondary,
+                ),
+              ],
+              if (!supports5) ...[
+                const SizedBox(height: DdSpacing.xs),
+                const DdText(
+                  'El adaptador seleccionado no soporta 5 GHz; esa opción '
+                  'queda deshabilitada.',
+                  variant: DdTextVariant.caption,
+                  color: AppColors.textSecondary,
+                ),
+              ],
+              if (target != null) ...[
+                const SizedBox(height: DdSpacing.xs),
+                const DdText(
+                  'En captura dirigida se usa el canal de la red elegida.',
+                  variant: DdTextVariant.caption,
+                  color: AppColors.textSecondary,
+                ),
+              ],
             ],
           ),
         ),
@@ -131,6 +230,12 @@ final class HandshakeOptionsStep extends StatelessWidget {
                     ? 'Sin límite'
                     : '${config.durationMinutes} min',
               ),
+              DdInfoRow(label: 'Banda', value: config.band.label),
+              if (state.effectiveBand != null)
+                DdInfoRow(
+                  label: 'Banda efectiva',
+                  value: state.effectiveBand!.label,
+                ),
             ],
           ),
         ),

@@ -57,6 +57,12 @@ abstract interface class IHandshakeParser {
 
   /// Reads the `type` field from `iw dev <iface> info`.
   WirelessInterfaceMode parseInterfaceMode(String output);
+
+  /// Returns the bands advertised by `iw phy <phy> info`.
+  ///
+  /// Uses the `iw` numbering: `1` = 2.4 GHz (`Band 1:`) and `2` = 5 GHz
+  /// (`Band 2:`). Empty when the output has no band sections.
+  Set<int> parseSupportedBands(String phyInfo);
 }
 
 /// Pure parser implementation shared by the repository and the cubit.
@@ -147,6 +153,7 @@ final class HandshakeParser implements IHandshakeParser {
     required String listOutput,
   }) {
     final monitorPhys = _parseMonitorPhys(listOutput);
+    final bandsByPhy = _parseBandsByPhy(listOutput);
     final interfaces = <WirelessInterface>[];
     int? phy;
     String? name;
@@ -165,6 +172,7 @@ final class HandshakeParser implements IHandshakeParser {
           channel: channel,
           frequencyMhz: frequency,
           monitorSupported: phy != null && monitorPhys.contains(phy),
+          bands: phy == null ? const {} : bandsByPhy[phy] ?? const {},
         ),
       );
     }
@@ -610,6 +618,19 @@ final class HandshakeParser implements IHandshakeParser {
     return WirelessInterfaceMode.unknown;
   }
 
+  @override
+  Set<int> parseSupportedBands(String phyInfo) {
+    final bands = <int>{};
+    for (final raw in phyInfo.split('\n')) {
+      final line = _clean(raw).trimLeft();
+      final match = RegExp(r'^Band\s+(\d+)\s*:').firstMatch(line);
+      if (match == null) continue;
+      final band = int.tryParse(match.group(1)!);
+      if (band != null && (band == 1 || band == 2)) bands.add(band);
+    }
+    return bands;
+  }
+
   HandshakeEvent? _parseV7Capture(String line, DateTime timestamp) {
     final match = _v7Capture.firstMatch(line);
     if (match == null) return null;
@@ -778,6 +799,28 @@ final class HandshakeParser implements IHandshakeParser {
       signalDbm: rssi,
       security: 'WPA/WPA2',
     );
+  }
+
+  /// Maps each `Wiphy phyN` block of `iw list` to its advertised bands.
+  Map<int, Set<int>> _parseBandsByPhy(String output) {
+    final byPhy = <int, Set<int>>{};
+    int? current;
+    for (final raw in output.split('\n')) {
+      final line = _clean(raw).trimLeft();
+      final phyMatch = RegExp(r'^Wiphy\s+phy(\d+)').firstMatch(line);
+      if (phyMatch != null) {
+        current = int.tryParse(phyMatch.group(1)!);
+        if (current != null) byPhy.putIfAbsent(current, () => <int>{});
+        continue;
+      }
+      final bandMatch = RegExp(r'^Band\s+(\d+)\s*:').firstMatch(line);
+      if (bandMatch == null || current == null) continue;
+      final band = int.tryParse(bandMatch.group(1)!);
+      if (band != null && (band == 1 || band == 2)) {
+        byPhy[current]!.add(band);
+      }
+    }
+    return byPhy;
   }
 
   Set<int> _parseMonitorPhys(String output) {

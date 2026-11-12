@@ -461,6 +461,7 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
             managementMessage: null,
             interfaceMode: WirelessInterfaceMode.monitor,
             command: _buildCommand(config, session.pcapngPath),
+            effectiveBand: session.effectiveBand,
             events: const [],
             eventsTruncated: false,
             stats: const HandshakeStats(),
@@ -527,6 +528,7 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
             outcome: HandshakeOutcome.failed,
             autoStopped: false,
             managementMessage: null,
+            effectiveBand: null,
             events: [
               HandshakeEvent(
                 text: _message(error),

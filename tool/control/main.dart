@@ -17,6 +17,7 @@ import 'dart:io';
 import 'package:hive/hive.dart';
 
 import 'package:dry_devil/infrastructure/remote_ui_composition.dart';
+import 'package:dry_devil/integrations/logging/daemon_logging.dart';
 import 'package:dry_devil/integrations/process/process_runner.dart';
 import 'package:dry_devil/integrations/security/token_generator.dart';
 import 'package:dry_devil/integrations/storage/hive_settings_store.dart';
@@ -42,9 +43,16 @@ Future<void> main(List<String> arguments) async {
   Hive.init(dataDir);
 
   final processRunner = ProcessRunner();
+  final logger = await initDaemonLogger();
   final bundle = buildRemoteUiBundle(
     processRunner: processRunner,
     dataDir: dataDir,
+    logger: logger,
+  );
+  logger.info(
+    'daemon.start',
+    'Daemon de control iniciado.',
+    data: <String, Object?>{'port': options.port, 'dataDir': dataDir},
   );
 
   final uiBus = OperationUiBus();
@@ -123,6 +131,8 @@ Future<void> main(List<String> arguments) async {
     await server.stop();
     await httpServer.stop();
     await Hive.close();
+    await logger.flush();
+    await logger.close();
     exit(0);
   }
 

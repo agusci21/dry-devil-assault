@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 
+import 'package:dry_devil/modules/handshake/entities/handshake_band.dart';
 import 'package:dry_devil/modules/handshake/entities/wifi_access_point.dart';
 import 'package:dry_devil/modules/handshake/entities/wireless_interface.dart';
 
@@ -14,6 +15,7 @@ final class HandshakeSession {
     required this.stop,
     this.monitorInterface,
     this.liveHashes,
+    this.effectiveBand,
   });
 
   final String pcapngPath;
@@ -31,6 +33,14 @@ final class HandshakeSession {
   /// Only the airmon backend exposes it; it is `null` for hcx backends or when
   /// `hcxpcapngtool` is not installed. The final conversion stays authoritative.
   final Stream<HandshakeConversion>? liveHashes;
+
+  /// Band finally used by the capture after resolving [HandshakeBand.auto]
+  /// against the adapter capabilities.
+  ///
+  /// `null` for hcx backends, which do not resolve the band. It is
+  /// informational for the UI; the capture command was already built with this
+  /// value.
+  final HandshakeBand? effectiveBand;
 }
 
 /// A running discovery phase.

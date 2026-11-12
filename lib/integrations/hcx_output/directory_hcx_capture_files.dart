@@ -4,6 +4,11 @@
 //
 // Lo usa el daemon headless (`dart compile exe`), que no puede depender de
 // Flutter ni de `path_provider`. El kiosco sigue usando `HcxCaptureFiles`.
+//
+// Es el equivalente puro-`dart:io` de `HcxCaptureFiles`: comparte con la app la
+// carpeta `handshakes/captures/` para que las capturas tomadas por Bluetooth
+// sean persistentes y visibles desde la UI, en vez de quedar en un `tmp/` que
+// el sistema puede limpiar.
 import 'dart:io';
 
 import 'package:dry_devil/integrations/hcx_output/i_hcx_capture_files.dart';
@@ -17,11 +22,11 @@ final class DirectoryHcxCaptureFiles implements IHcxCaptureFiles {
   @override
   Future<HcxCaptureFilesPaths> prepare(String captureId) async {
     final root = await _root();
-    final tmp = Directory('${root.path}/tmp');
-    await tmp.create(recursive: true);
+    final captures = Directory('${root.path}/captures');
+    await captures.create(recursive: true);
     final safeId = _safeId(captureId);
     return HcxCaptureFilesPaths(
-      pcapngPath: '${tmp.path}/$safeId.pcapng',
+      pcapngPath: '${captures.path}/$safeId.pcapng',
       hashPath: '${root.path}/$safeId.hc22000',
     );
   }

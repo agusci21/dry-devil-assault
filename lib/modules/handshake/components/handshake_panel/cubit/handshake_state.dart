@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 
 import 'package:dry_devil/modules/handshake/entities/handshake_backend.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_band.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_config.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_event.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_record.dart';
@@ -43,6 +44,7 @@ final class HandshakeState extends Equatable {
     required this.outcome,
     required this.autoStopped,
     required this.command,
+    this.effectiveBand,
     required this.events,
     required this.eventsTruncated,
     required this.stats,
@@ -81,6 +83,7 @@ final class HandshakeState extends Equatable {
       outcome = HandshakeOutcome.none,
       autoStopped = false,
       command = null,
+      effectiveBand = null,
       events = const [],
       eventsTruncated = false,
       stats = const HandshakeStats(),
@@ -120,6 +123,13 @@ final class HandshakeState extends Equatable {
   final HandshakeOutcome outcome;
   final bool autoStopped;
   final HcxCommand? command;
+
+  /// Band actually used by the running capture, resolved from
+  /// [HandshakeConfig.band] against the adapter capabilities.
+  ///
+  /// `null` before the capture starts and for backends that do not resolve the
+  /// band (hcx).
+  final HandshakeBand? effectiveBand;
 
   final List<HandshakeEvent> events;
   final bool eventsTruncated;
@@ -210,6 +220,7 @@ final class HandshakeState extends Equatable {
     HandshakeOutcome? outcome,
     bool? autoStopped,
     Object? command = _unset,
+    Object? effectiveBand = _unset,
     List<HandshakeEvent>? events,
     bool? eventsTruncated,
     HandshakeStats? stats,
@@ -261,6 +272,9 @@ final class HandshakeState extends Equatable {
       command: identical(command, _unset)
           ? this.command
           : command as HcxCommand?,
+      effectiveBand: identical(effectiveBand, _unset)
+          ? this.effectiveBand
+          : effectiveBand as HandshakeBand?,
       events: events ?? this.events,
       eventsTruncated: eventsTruncated ?? this.eventsTruncated,
       stats: stats ?? this.stats,
@@ -315,6 +329,7 @@ final class HandshakeState extends Equatable {
     outcome,
     autoStopped,
     command,
+    effectiveBand,
     Object.hashAll(events),
     eventsTruncated,
     stats,

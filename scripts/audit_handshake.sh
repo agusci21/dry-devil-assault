@@ -260,6 +260,7 @@ collect() {
   section "Logs de la aplicación"
   LOG_FILES=()
   for candidate in /var/log/dry_devil/dry_devil.log \
+    /var/log/dry_devil/dry_devil_control.log \
     /root/.local/share/com.example.dry_devil/dry_devil/logs/dry_devil.log \
     /home/*/.local/share/com.example.dry_devil/dry_devil/logs/dry_devil.log; do
     [[ -f "$candidate" ]] && LOG_FILES+=("$candidate")
@@ -267,13 +268,14 @@ collect() {
   while IFS= read -r found; do
     [[ -n "$found" ]] && LOG_FILES+=("$found")
   done < <(find_root /var/log /root/.local/share /home -maxdepth 7 -type f \
-    -name 'dry_devil.log' -print 2>/dev/null || true)
+    \( -name 'dry_devil.log' -o -name 'dry_devil_control.log' \) \
+    -print 2>/dev/null || true)
   if ((${#LOG_FILES[@]} > 1)); then
     mapfile -t LOG_FILES < <(printf '%s\n' "${LOG_FILES[@]}" | sort -u)
   fi
 
   if ((${#LOG_FILES[@]} == 0)); then
-    printf '\nNo se encontró `dry_devil.log`.\n'
+    printf '\nNo se encontró log de la aplicación (`dry_devil*.log`).\n'
     if ((${#ROOT[@]} == 0)); then
       printf '\n> Repetí con `RASPI_SUDO=1` para leer el log root y `/var/log/dry_devil`.\n'
     fi
@@ -295,6 +297,15 @@ collect() {
   printf '```text\n'
   if have journalctl; then
     run_root journalctl -u dry_devil -n 700 --no-pager 2>&1 || true
+  else
+    printf 'journalctl no disponible\n'
+  fi
+  printf '```\n'
+
+  sub "journalctl dry-devil-control"
+  printf '```text\n'
+  if have journalctl; then
+    run_root journalctl -u dry-devil-control -n 100 --no-pager 2>&1 || true
   else
     printf 'journalctl no disponible\n'
   fi

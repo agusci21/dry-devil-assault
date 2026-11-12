@@ -30,6 +30,7 @@ final class WirelessInterface extends Equatable {
     this.channel,
     this.frequencyMhz,
     this.monitorSupported = false,
+    this.bands = const {},
   });
 
   final String name;
@@ -38,6 +39,10 @@ final class WirelessInterface extends Equatable {
   final int? channel;
   final int? frequencyMhz;
   final bool monitorSupported;
+
+  /// Bands advertised by this interface's phy, using `iw` numbering:
+  /// `1` = 2.4 GHz and `2` = 5 GHz. Empty when undetected.
+  final Set<int> bands;
 
   bool get isMonitor => type.toLowerCase() == 'monitor';
 
@@ -65,5 +70,6 @@ final class WirelessInterface extends Equatable {
     channel,
     frequencyMhz,
     monitorSupported,
+    bands,
   ];
 }

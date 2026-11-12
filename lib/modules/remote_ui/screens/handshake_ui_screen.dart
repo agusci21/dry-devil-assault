@@ -76,6 +76,7 @@ final class HandshakeUiState {
   String? scanError;
 
   HandshakeOutcome outcome = HandshakeOutcome.none;
+  HandshakeBand? effectiveBand;
   bool autoStopped = false;
   HandshakeStats stats = const HandshakeStats();
   final List<HandshakeEvent> events = [];
@@ -835,6 +836,7 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
     if (token != state._captureToken ||
         state.phase != HandshakeUiPhase.configuring) {
       if (output case StartHandshakeCaptureSuccess(:final session)) {
+        state.effectiveBand = session.effectiveBand;
         session.stop();
       }
       return UiReduceResult(state: state, screen: build(state));
@@ -846,6 +848,7 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
         state
           .._session = session
           .._captureActive = true
+          ..effectiveBand = session.effectiveBand
           ..phase = HandshakeUiPhase.capturing
           ..step = HandshakeUiStep.running
           ..startedAt = now
@@ -1395,6 +1398,7 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
       .._cancelled = false
       ..autoStopped = false
       ..outcome = HandshakeOutcome.none
+      ..effectiveBand = null
       ..stats = const HandshakeStats()
       ..conversion = null
       ..conversionError = null
@@ -1684,9 +1688,38 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
             min: 0,
             max: 120,
           ),
+          if (state.config.targets.isEmpty &&
+              (state.config.durationMinutes == 0 ||
+                  state.config.durationMinutes < 15))
+            const UiNode(
+              id: 'handshake.duration.recommendation',
+              type: 'text',
+              props: {
+                'text':
+                    'Para un barrido global se recomienda una duración de '
+                    '15-20 minutos; con menos tiempo es probable que no se '
+                    'capture ningún handshake.',
+              },
+            ),
           _enumField('handshake.band', 'Banda', state.config.band.name, [
             for (final band in HandshakeBand.values) (band.name, band.label),
           ]),
+          if (state.effectiveBand != null)
+            _info(
+              'handshake.band.effective',
+              'Banda efectiva',
+              state.effectiveBand!.label,
+            ),
+          if (!state.config.passive &&
+              state.config.targets.isEmpty &&
+              state.backend == HandshakeBackend.airmon)
+            _alert(
+              'handshake.band.noDeauth',
+              'Con airmon-ng y «Todas las redes» no se enviarán '
+                  'desautenticaciones; la captura será pasiva. Seleccioná una '
+                  'red concreta para forzar el handshake.',
+              severity: 'warning',
+            ),
         ],
       ),
       UiNode(
@@ -1783,6 +1816,12 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
               finishing ? 'Finalizando' : 'Capturando',
             ),
             _info('handshake.stats', 'Métricas', _statsText(state.stats)),
+            if (state.effectiveBand != null)
+              _info(
+                'handshake.band.effective',
+                'Banda efectiva',
+                state.effectiveBand!.label,
+              ),
             _info(
               'handshake.elapsed',
               'Duración',

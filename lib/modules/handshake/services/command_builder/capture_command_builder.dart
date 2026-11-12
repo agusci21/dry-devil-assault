@@ -120,6 +120,24 @@ final class AirMonCommandBuilder implements ICaptureCommandBuilder {
     );
   }
 
+  /// One-shot injection check for the monitor interface.
+  ///
+  /// `aireplay-ng --test` sends probe requests and reports whether the card can
+  /// inject frames. The repository runs it once at the start of an active
+  /// capture, without blocking `airodump-ng`.
+  HcxCommand buildInjectionTest(
+    HandshakeConfig config,
+    String monitorInterface,
+  ) {
+    return HcxCommand(
+      executable: 'aireplay-ng',
+      arguments: ['--test', _monitorInterface(monitorInterface)],
+      summary:
+          'Comprobación de inyección con aireplay-ng --test sobre '
+          '${_monitorInterface(monitorInterface)} antes de desautenticar.',
+    );
+  }
+
   /// Accepts both the base interface and the monitor interface resolved by the
   /// repository, so the command always targets a `…mon` device.
   String _monitorInterface(String interfaceName) {

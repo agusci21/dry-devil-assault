@@ -263,6 +263,13 @@ void main() {
       );
     });
 
+    test('builds one injection test against the monitor interface', () {
+      final command = air.buildInjectionTest(target, 'wlan1mon');
+      expect(command.executable, 'aireplay-ng');
+      expect(command.arguments, ['--test', 'wlan1mon']);
+      expect(command.summary, contains('inyección'));
+    });
+
     test('builds one --bssid per target and unique channels', () {
       final command = air.buildCapture(multi, '/tmp/capture-01');
       expect(command.arguments, [
