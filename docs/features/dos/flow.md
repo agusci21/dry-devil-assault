@@ -7,9 +7,9 @@ configurar el objetivo y sus parámetros, confirmar el riesgo, ejecutarla y
 detenerla en cualquier momento. La UI local es touch-first (480x320) y el mismo
 contrato `IDosService` alimenta también la SDUI y la control API.
 
-Hoy el backend real cubre **solo la familia transporte (L4)**, con opciones
-avanzadas. Las demás familias están declaradas en el catálogo, pero
-deshabilitadas.
+Hoy el backend real cubre las familias **transporte (L4)** y **aplicación
+(L7)**, con opciones avanzadas. Recursos, inalámbrico y amplificación están
+declaradas en el catálogo, pero deshabilitadas.
 
 > **Uso autorizado únicamente.** Redes propias, auditorías contratadas o
 > réplicas de laboratorio. El operador conserva la autorización escrita.
@@ -39,20 +39,27 @@ flowchart TD
 - **UI local:** `DosPanel` usa `DosCubit`; el cubit llama a `IDosService`.
 - **Servicio:** `DosService` valida confirmación y sesión única, consulta el
   catálogo, ejecuta el probe de capacidades, elige el builder y delega en el
-  supervisor. Solo acepta familias con backend real.
+  supervisor. Solo acepta familias con backend real (transporte y aplicación).
 - **Catálogo:** `DosTechniqueCatalog` es la única fuente de técnicas, familias,
-  requisitos, parámetros y defaults. `supportsFamily` habilita solo
-  `DosFamily.transport`; el resto devuelve `pendingBackendReason`.
+  requisitos, parámetros y defaults. `supportsFamily` habilita transporte (L4) y
+  aplicación (L7); recursos, inalámbrico y amplificación devuelven
+  `pendingBackendReason`.
 - **Disponibilidad:** se calcula con `DosCapabilities`. El probe real comprueba
-  root con `id -u` y presencia/versión de `hping3` y `nping` con `which`. Una
-  técnica no disponible se muestra deshabilitada con el motivo.
+  root con `id -u` y presencia/versión de `hping3`, `nping`, `siege` y
+  `slowhttptest` con `which`. Una técnica no disponible se muestra deshabilitada
+  con el motivo (root, binario ausente o familia sin backend).
 - **Builders:** traducen `DosRunConfig` a `Result<List<String>>`; no lanzan
   procesos y nunca usan un shell.
-- **Repositorio de procesos:** `DosRepository` usa `IProcessRunner` para lanzar
-  argv y `IDosToolProbe` para capacidades; no crea procesos directamente.
+- **Repositorio de procesos:** `DosRepository` usa
+  `IDetachedProcessRunner.startDetached` cuando está disponible (`setsid`, sin
+  `-w`, PGID = PID) para lanzar argv, y `IDosToolProbe` para capacidades; no crea
+  procesos directamente ni usa shell. Si el runner no soporta el modo detached,
+  degrada a `IProcessRunner.start` con señales directas.
 - **Supervisor:** `DosProcessSupervisor` mantiene una única sesión activa,
   recoge stdout/stderr con throttle de 20 líneas/s, aplica el corte por duración
-  y garantiza un único evento final.
+  y garantiza un único evento final. Al detener envía las señales al grupo de
+  procesos (`Process.killPid(-pid, signal)`) para no dejar workers de
+  `siege`/`slowhttptest` huérfanos.
 - **Historial:** `DosHistoryRepository` persiste en Hive `dos_history` con
   retención de 50 registros y lectura tolerante.
 
@@ -68,14 +75,16 @@ es la confirmación explícita.
    verifica que la familia tenga backend (`dos_family_pending_backend`).
 2. El probe real determina root y binarios. Si la técnica no está disponible,
    devuelve `dos_unavailable` con el motivo.
-3. El builder produce el argv; `DosRepository` lo lanza con `IProcessRunner`
-   (sin shell).
+3. El builder produce el argv; `DosRepository` lo lanza en una sesión propia con
+   `startDetached` (`setsid`, sin `-w`) cuando el runner lo soporta, o con
+   `IProcessRunner.start` como fallback (sin shell).
 4. El supervisor encola la salida y emite como máximo 20 líneas/s. La duración
    configurada programa el corte; al vencer, la sesión termina como
    `completed`.
-5. **Detener:** `stop()` llama a `interrupt()` (SIGINT). `ProcessRunner` escala a
-   SIGKILL si el proceso sigue vivo a los 5 s; el supervisor espera y refuerza
-   con `kill()` si hace falta. El resultado es `cancelled`.
+5. **Detener:** `stop()` llama a `interrupt()` (SIGINT al PGID). Si el proceso
+   sigue vivo a los 3 s, el supervisor llama a `forceKill()` (SIGKILL al PGID) y
+   espera 1 s más. El resultado es `cancelled`. Los workers de `siege` no
+   sobreviven porque comparten el PGID del líder creado por `setsid`.
 6. `dispose()` y el cierre de la app detienen la sesión como `interrupted`.
    Nunca queda más de una sesión activa.
 
@@ -140,7 +149,7 @@ rechaza con `CouldNotExecute('dos_session_already_running')`.
 | Sesión activa | `CouldNotExecute('dos_session_already_running')` | Aviso, no inicia otra |
 | Confirmación ausente | `InvalidOperation('dos_confirmation_required')` | Bloqueo del `start` |
 | Bandera TCP inválida | `InvalidOperation('dos_invalid_tcpFlag')` | `DdAlert` y avance deshabilitado |
-| Flags L4 fuera de rango | `InvalidOperation('dos_invalid_<flag>')` | `DdAlert` con el campo |
+| Flags L4/opciones L7 fuera de rango | `InvalidOperation('dos_invalid_<flag>')` | `DdAlert` con el campo |
 | Sin sesión activa al detener | `InvalidOperation('dos_no_active_session')` | Aviso, no hay nada que detener |
 | El proceso no arranca | `CouldNotExecute('dos_start_failed')` | Consola con error |
 | El proceso falla o sale con código ≠ 0 | `dos_process_failed` en el evento/registro | Resultado `failed` con el código |
@@ -158,27 +167,34 @@ remoto una sesión iniciada localmente usando `capabilities.activeSessionId`.
 1. **Familia:** cinco tarjetas con icono y descripción. La advertencia de uso
    autorizado vive en el README, no se duplica en la UI.
 2. **Técnica:** lista filtrada por familia; las no disponibles se deshabilitan
-   con el motivo devuelto por `availability`. Las familias sin backend muestran
-   `Backend pendiente para esta familia.`. El avance es un botón icónico
-   (flecha/check/bloqueo) en la misma fila que «Riesgo …», sin texto redundante;
-   el `Semantics` conserva la etiqueta accesible.
-3. **Objetivo:** IP para L4 y, cuando aplica, puerto. Arranca en la IP local
-   detectada (no loopback) y respeta la edición manual del operador. El resto de
-   objetivos pertenece a familias todavía deshabilitadas.
+   con el motivo devuelto por `availability`. Transporte y aplicación muestran
+   sus técnicas ejecutables (con root/binario presente); recursos, inalámbrico y
+   amplificación muestran `Backend pendiente para esta familia.`. El avance es un
+   botón icónico (flecha/check/bloqueo) en la misma fila que «Riesgo …», sin
+   texto redundante; el `Semantics` conserva la etiqueta accesible.
+3. **Objetivo:** para L4, IP y, cuando aplica, puerto; para L7, IP + puerto
+   HTTP(S) + ruta + `tls` (la URL se compone internamente). Arranca en la IP
+   local detectada (no loopback) y respeta la edición manual del operador. El
+   objetivo con hostname/vhost en la UI local sigue pendiente; SDUI y control API
+   sí aceptan host. BSSID/cliente e interfaz pertenecen a familias todavía
+   deshabilitadas.
 4. **Parámetros:** se renderizan desde `DosParamSpec` con defaults conservadores
    (duración 30 s, tasa 100, concurrencia 10). Los flags L4 (`flood`,
    `randSource`, `portSweep`, `tcpFlag`, `dataSize`, `ttl`, `sourcePort`,
-   `window`, `fragment`, `tos`, `sourceIp`, `dataLength`) viven en **Opciones
-   avanzadas**; los valores numéricos aceptan steppers y edición manual.
-5. **Confirmación:** resumen plegable de técnica, objetivo, puerto, duración,
-   tasa, flags activos e interfaz. La acción `Iniciar` en el app bar es la
-   confirmación explícita; no hay switch de autorización ni de riesgo.
+   `window`, `fragment`, `tos`, `sourceIp`, `dataLength`) y las opciones L7
+   (`path`, `concurrency`, `interval`, `tls`, `rate` en conn/s) viven en
+   **Opciones avanzadas**; los valores numéricos aceptan steppers y edición
+   manual.
+5. **Confirmación:** resumen plegable de técnica, objetivo, puerto, ruta, TLS,
+   intervalo, duración, tasa, flags activos e interfaz. La acción `Iniciar` en el
+   app bar es la confirmación explícita; no hay switch de autorización ni de
+   riesgo.
 6. **Ejecución:** consola viva, elapsed y estado. La acción `Detener` vive en el
    app bar, no en el cuerpo ni en el footer. Al terminar, resultado, motivo y
    acceso al historial.
 
 **Navegación:** «Atrás» y «Siguiente» viven en el app bar del shell (chevrons
-izquierdo/derecho), no en el footer. En DoS L4 las acciones primarias `Iniciar`
+izquierdo/derecho), no en el footer. En DoS las acciones primarias `Iniciar`
 y `Detener` también viven en el app bar y no se duplican en el footer ni en el
 cuerpo; el cuerpo solo muestra estado, resumen, consola e historial. Esta regla
 es global y está documentada en `AGENTS.md` y en el skill `design-system`.

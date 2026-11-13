@@ -4,7 +4,18 @@ import 'package:dry_devil/modules/software/entities/audit_tool.dart';
 import 'package:dry_devil/modules/software/entities/router_optional_software.dart';
 
 /// Native tools required by the auditing modules.
-enum SoftwareToolId { nmap, hashcat, hcxdumptool, hcxpcapngtool, iw, bettercap }
+enum SoftwareToolId {
+  nmap,
+  hashcat,
+  hcxdumptool,
+  hcxpcapngtool,
+  iw,
+  bettercap,
+  hping3,
+  nping,
+  siege,
+  slowhttptest,
+}
 
 extension SoftwareToolInfo on SoftwareToolId {
   String get label => switch (this) {
@@ -14,6 +25,10 @@ extension SoftwareToolInfo on SoftwareToolId {
     SoftwareToolId.hcxpcapngtool => 'hcxpcapngtool (hcxtools)',
     SoftwareToolId.iw => 'iw',
     SoftwareToolId.bettercap => 'Bettercap',
+    SoftwareToolId.hping3 => 'hping3',
+    SoftwareToolId.nping => 'Nping',
+    SoftwareToolId.siege => 'Siege',
+    SoftwareToolId.slowhttptest => 'Slowhttptest',
   };
 
   String get executable => switch (this) {
@@ -23,11 +38,16 @@ extension SoftwareToolInfo on SoftwareToolId {
     SoftwareToolId.hcxpcapngtool => 'hcxpcapngtool',
     SoftwareToolId.iw => 'iw',
     SoftwareToolId.bettercap => 'bettercap',
+    SoftwareToolId.hping3 => 'hping3',
+    SoftwareToolId.nping => 'nping',
+    SoftwareToolId.siege => 'siege',
+    SoftwareToolId.slowhttptest => 'slowhttptest',
   };
 
   List<String> get versionArguments => switch (this) {
     SoftwareToolId.hcxdumptool || SoftwareToolId.hcxpcapngtool => const ['-v'],
     SoftwareToolId.bettercap => const ['-version'],
+    SoftwareToolId.slowhttptest => const ['-h'],
     _ => const ['--version'],
   };
 
@@ -39,6 +59,7 @@ extension SoftwareToolInfo on SoftwareToolId {
   /// Debian/Raspberry Pi OS package that provides the tool.
   String get packageName => switch (this) {
     SoftwareToolId.hcxpcapngtool => 'hcxtools',
+    SoftwareToolId.nping => 'nmap',
     _ => executable,
   };
 }

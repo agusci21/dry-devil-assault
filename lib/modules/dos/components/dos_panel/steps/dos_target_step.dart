@@ -60,6 +60,8 @@ final class DosTargetStep extends StatelessWidget {
 
   DosParamSpec? get _pathParam => spec.param('path');
 
+  DosParamSpec? get _tlsParam => spec.param('tls');
+
   List<String> get _interfaceOptions {
     final caps = capabilities;
     if (caps == null) return const [];
@@ -78,7 +80,8 @@ final class DosTargetStep extends StatelessWidget {
   Widget build(BuildContext context) {
     final sections = <Widget>[
       if (_needsTargetIp) _buildTargetSection(),
-      if (_portParam != null || _pathParam != null) _buildServiceSection(),
+      if (_portParam != null || _pathParam != null || _tlsParam != null)
+        _buildServiceSection(),
       if (_needsInterface) _buildInterfaceSection(),
       if (spec.family == DosFamily.wireless) ...[
         if (spec.param('bssid') != null) _buildBssidSection(),
@@ -133,6 +136,7 @@ final class DosTargetStep extends StatelessWidget {
   Widget _buildServiceSection() {
     final port = _portParam;
     final path = _pathParam;
+    final tls = _tlsParam;
     return DdPanel(
       title: 'Servicio',
       child: Column(
@@ -144,14 +148,23 @@ final class DosTargetStep extends StatelessWidget {
               value: params[port.name],
               onChanged: (next) => onParamChanged(port.name, next),
             ),
-          if (port != null && path != null)
-            const SizedBox(height: DdSpacing.sm),
-          if (path != null)
+          if (path != null) ...[
+            if (port != null) const SizedBox(height: DdSpacing.sm),
             DosParamField(
               spec: path,
               value: params[path.name],
               onChanged: (next) => onParamChanged(path.name, next),
             ),
+          ],
+          if (tls != null) ...[
+            if (port != null || path != null)
+              const SizedBox(height: DdSpacing.sm),
+            DosParamField(
+              spec: tls,
+              value: params[tls.name],
+              onChanged: (next) => onParamChanged(tls.name, next),
+            ),
+          ],
         ],
       ),
     );

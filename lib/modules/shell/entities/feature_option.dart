@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 ///
 /// `home`, `networkScan` (Nmap), `history` (selector por servicio),
 /// `handshakeCapture` (hcxtools), `hashcat`, `bettercap`, `routerAudit` y `dos`
-/// (L4 real con hping3/nping) están implementados. La red WiFi propia no es una opción
-/// del sidebar: vive en Ajustes → Control remoto.
+/// (L4 y L7: hping3/nping, siege/slowhttptest) están implementados. La red WiFi
+/// propia no es una opción del sidebar: vive en Ajustes → Control remoto.
 /// El resto son "opciones potenciales": al seleccionarlas se renderiza un
 /// marcador `ComingSoon` hasta que un módulo las implemente y las enrute.
 enum FeatureOption {

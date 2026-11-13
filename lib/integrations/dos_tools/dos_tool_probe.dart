@@ -22,7 +22,20 @@ final class DosToolProbe implements IDosToolProbe {
   static const List<DosToolId> _probedTools = [
     DosToolId.hping3,
     DosToolId.nping,
+    DosToolId.siege,
+    DosToolId.slowhttptest,
   ];
+
+  /// Argumentos que cada binario usa para imprimir su versión. Sin entrada se
+  /// prueban los genéricos `--version` y `-v`.
+  static const Map<DosToolId, List<List<String>>> _versionArguments = {
+    DosToolId.siege: [
+      ['--version'],
+    ],
+    DosToolId.slowhttptest: [
+      ['-h'],
+    ],
+  };
 
   final IProcessRunner _processRunner;
   final IAppLogger _logger;
@@ -80,7 +93,7 @@ final class DosToolProbe implements IDosToolProbe {
         );
         return DosToolStatus(toolId: toolId, installed: false);
       }
-      final version = await _probeVersion(toolId.binary);
+      final version = await _probeVersion(toolId);
       _logger.debug(
         'dos.probe_tool',
         '${toolId.binary} disponible en $path.',
@@ -101,12 +114,15 @@ final class DosToolProbe implements IDosToolProbe {
     }
   }
 
-  Future<String?> _probeVersion(String binary) async {
-    for (final arguments in const <List<String>>[
-      ['--version'],
-      ['-v'],
-    ]) {
-      final line = await _runVersion(binary, arguments);
+  Future<String?> _probeVersion(DosToolId toolId) async {
+    final attempts =
+        _versionArguments[toolId] ??
+        const <List<String>>[
+          ['--version'],
+          ['-v'],
+        ];
+    for (final arguments in attempts) {
+      final line = await _runVersion(toolId.binary, arguments);
       if (line != null) return line;
     }
     return null;

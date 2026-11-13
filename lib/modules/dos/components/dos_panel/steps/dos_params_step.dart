@@ -24,6 +24,7 @@ final class DosParamsStep extends StatelessWidget {
   static const Set<String> _targetManagedParams = {
     'port',
     'path',
+    'tls',
     'interface',
     'bssid',
     'client',

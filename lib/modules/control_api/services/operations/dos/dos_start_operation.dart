@@ -17,8 +17,8 @@ import 'package:dry_devil/modules/dos/services/input_output/stop_dos_attack/stop
 
 /// `dos.start`: starts one DoS run from the control API.
 ///
-/// Only L4 (transport) techniques are reachable in this phase; the service
-/// rejects the rest with a normalized error.
+/// Transport (L4) and application (L7) techniques are reachable in this phase;
+/// the service rejects the families without a backend with a normalized error.
 final class DosStartOperation implements IControlOperation {
   DosStartOperation(this._service, this._catalog);
 
@@ -30,6 +30,10 @@ final class DosStartOperation implements IControlOperation {
 
   static const _optionalArguments = <String>{
     'port',
+    'path',
+    'concurrency',
+    'interval',
+    'tls',
     'rate',
     'duration',
     'dataSize',
@@ -70,11 +74,37 @@ final class DosStartOperation implements IControlOperation {
         max: 65535,
       ),
       ControlArgumentSchema(
+        name: 'path',
+        label: 'Ruta HTTP',
+        type: ControlArgumentType.string,
+        defaultValue: '/',
+      ),
+      ControlArgumentSchema(
         name: 'rate',
-        label: 'Tasa (pps)',
+        label: 'Tasa (pps o conn/s)',
         type: ControlArgumentType.integer,
         min: 1,
         max: 1000000,
+      ),
+      ControlArgumentSchema(
+        name: 'concurrency',
+        label: 'Concurrencia',
+        type: ControlArgumentType.integer,
+        min: 1,
+        max: 1000,
+      ),
+      ControlArgumentSchema(
+        name: 'interval',
+        label: 'Intervalo (s)',
+        type: ControlArgumentType.integer,
+        min: 1,
+        max: 300,
+      ),
+      ControlArgumentSchema(
+        name: 'tls',
+        label: 'Usar HTTPS',
+        type: ControlArgumentType.boolean,
+        defaultValue: false,
       ),
       ControlArgumentSchema(
         name: 'duration',

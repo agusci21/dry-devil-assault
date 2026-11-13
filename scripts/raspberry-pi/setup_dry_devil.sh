@@ -13,7 +13,7 @@
 # Opciones:
 #   --app-only        instalar solo la app (no configurar escritorio)
 #   --pi              forzar la configuración de Raspberry Pi
-#   --no-tools        no instalar nmap/aircrack-ng/hashcat/...
+#   --no-tools        no instalar nmap/hping3/slowhttptest/siege/hashcat/...
 #   --no-lcd          no activar dtoverlay=waveshare35a
 #   --no-usb-gadget   no configurar el puerto USB como gadget
 #   --dry-run         mostrar el plan sin aplicar cambios
@@ -168,7 +168,8 @@ log "configurando Raspberry Pi"
 
 if [ "$WITH_TOOLS" -eq 1 ]; then
   log "instalando herramientas de auditoría"
-  run apt-get install -y nmap aircrack-ng hashcat pocl-opencl-icd hcxtools
+  run apt-get install -y nmap aircrack-ng hashcat pocl-opencl-icd hcxtools \
+    hping3 slowhttptest siege
 fi
 
 CFG=/boot/firmware/config.txt

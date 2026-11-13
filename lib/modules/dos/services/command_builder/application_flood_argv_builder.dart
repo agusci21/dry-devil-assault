@@ -5,8 +5,11 @@ import 'package:dry_devil/modules/dos/services/command_builder/i_dos_argv_builde
 
 /// Builds L7 HTTP flood and slow-request invocations.
 ///
-/// The URL is composed from the structured target + port + path. No free-text
-/// URL is accepted, which keeps the argv allowlisted and touch-friendly.
+/// The URL is composed from the structured target + port + path; the scheme
+/// comes from the `tls` parameter (`http` by default, `https` when true). No
+/// free-text URL is accepted, which keeps the argv allowlisted and
+/// touch-friendly. The argv is never run through a shell, so no quoting or
+/// escaping is applied to the composed URL.
 final class ApplicationFloodArgvBuilder implements IDosArgvBuilder {
   const ApplicationFloodArgvBuilder();
 
@@ -22,6 +25,8 @@ final class ApplicationFloodArgvBuilder implements IDosArgvBuilder {
   }
 
   Result<List<String>> _siege(DosRunConfig config) {
+    // The `tls` flag decides the scheme inside the helper; the URL stays a
+    // single argv entry and is never shell-interpreted.
     final resolved = DosArgvSupport.httpUrlFromConfig(config);
     if (resolved.invalidField != null) {
       return DosArgvSupport.invalid(resolved.invalidField!);
@@ -53,6 +58,7 @@ final class ApplicationFloodArgvBuilder implements IDosArgvBuilder {
   }
 
   Result<List<String>> _slow(DosRunConfig config, String modeFlag) {
+    // Same URL resolution as siege: `tls` picks http/https, no shell involved.
     final resolved = DosArgvSupport.httpUrlFromConfig(config);
     if (resolved.invalidField != null) {
       return DosArgvSupport.invalid(resolved.invalidField!);

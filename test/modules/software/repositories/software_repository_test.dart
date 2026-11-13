@@ -60,7 +60,7 @@ void main() {
       report.valueOrNull!.tool(SoftwareToolId.bettercap)?.version,
       'bettercap 2.32',
     );
-    expect(runner.calls, hasLength(6));
+    expect(runner.calls, hasLength(SoftwareToolId.values.length));
   });
 
   test('missing tools are reported instead of failing the check', () async {
@@ -239,6 +239,6 @@ void main() {
         .install(const InstallSoftwareQuery([]));
     expect(result.isSuccess, isTrue);
     expect(runner.calls.where((call) => call.executable == 'apt-get'), isEmpty);
-    expect(runner.calls, hasLength(6));
+    expect(runner.calls, hasLength(SoftwareToolId.values.length));
   });
 }

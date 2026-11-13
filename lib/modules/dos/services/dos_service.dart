@@ -43,7 +43,11 @@ final class DosService implements IDosService {
   static const int _defaultDurationSeconds = 30;
   static const int _minDurationSeconds = 1;
   static const int _maxDurationSeconds = 86400;
-  static const List<String> _l4OptionNames = [
+
+  /// Primitive operational parameters kept in the run history.
+  ///
+  /// Payloads, credentials and local filesystem paths never enter this list.
+  static const List<String> _optionNames = [
     'flood',
     'randSource',
     'portSweep',
@@ -56,6 +60,10 @@ final class DosService implements IDosService {
     'tos',
     'sourceIp',
     'dataLength',
+    'path',
+    'concurrency',
+    'interval',
+    'tls',
   ];
 
   final IDosRepository _repository;
@@ -176,9 +184,9 @@ final class DosService implements IDosService {
     return _historyRepository.findAll(FindDosHistoryQuery(limit: limit));
   }
 
-  Map<String, Object?> _l4Options(DosRunConfig config) {
+  Map<String, Object?> _runOptions(DosRunConfig config) {
     final options = <String, Object?>{};
-    for (final name in _l4OptionNames) {
+    for (final name in _optionNames) {
       final value = config.param(name);
       if (value == null) continue;
       if (value is String || value is num || value is bool) {
@@ -208,7 +216,7 @@ final class DosService implements IDosService {
       exitCode: event.exitCode,
       outcome: event.outcome,
       errorCode: event.errorCode,
-      options: _l4Options(config),
+      options: _runOptions(config),
     );
 
     final result = await _historyRepository.save(SaveDosRunCommand(record));

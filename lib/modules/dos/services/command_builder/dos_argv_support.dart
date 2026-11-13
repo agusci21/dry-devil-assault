@@ -121,7 +121,12 @@ abstract final class DosArgvSupport {
     return asBool(config.param(name), fallback: fallback);
   }
 
-  /// Resolves `http://<target>:<port><path>` for application-layer techniques.
+  /// Resolves `<scheme>://<target>:<port><path>` for application-layer
+  /// techniques.
+  ///
+  /// The scheme is configurable: `https` when the boolean `tls` parameter is
+  /// present and true, `http` otherwise (absent or false). The value is never
+  /// shell-interpreted; the builder passes it as a single argv entry.
   ///
   /// Returns the invalid field name instead of throwing; exactly one of [url]
   /// and [invalidField] is non-null.
@@ -138,7 +143,8 @@ abstract final class DosArgvSupport {
     if (path == null || !isPath(path)) {
       return (url: null, invalidField: 'path');
     }
-    return (url: 'http://$host:$port$path', invalidField: null);
+    final scheme = boolParam(config, 'tls') ? 'https' : 'http';
+    return (url: '$scheme://$host:$port$path', invalidField: null);
   }
 
   /// hping3 pacing: `-i u<microseconds>` instead of `--flood` when a rate is

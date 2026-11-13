@@ -1,7 +1,7 @@
 # Plan: módulo DoS (pruebas de denegación de servicio autorizadas)
 
-> Estado: **L4 implementado con opciones avanzadas, SDUI/control API y entrada
-> híbrida; familias no-L4 planificadas**.
+> Estado: **L4 y L7 implementados con opciones avanzadas, SDUI/control API y
+> entrada híbrida; recursos/inalámbrico/amplificación planificadas**.
 > Este documento es el plan de ejecución para el pipeline
 > `explore → planner → implementer → headless-reviewer + sdui-reviewer`.
 > No autoriza por sí mismo el uso contra terceros: todo ensayo debe ocurrir en
@@ -9,19 +9,25 @@
 > laboratorio.
 >
 > **Implementado al 2026-11-13:** `DosService` real en IoC (sustituye a
-> `MockDosService`), probe con `id -u` + `which`/versión de `hping3` y `nping`,
-> ejecución de `syn_flood`, `udp_flood`, `icmp_flood` y `tcp_connect_flood`,
+> `MockDosService`), probe con `id -u` + `which`/versión de `hping3`, `nping`,
+> `siege` y `slowhttptest`, ejecución de `syn_flood`, `udp_flood`, `icmp_flood`,
+> `tcp_connect_flood`, `http_flood`, `slowloris`, `slow_read` y `slow_post`,
 > `DosProcessSupervisor` con sesión única, throttle de 20 líneas/s, corte por
-> duración y detención (SIGINT → SIGKILL), historial Hive `dos_history` con retención
-> de 50 registros, flags L4 avanzados (`flood`, `randSource`, `portSweep`,
-> `tcpFlag`, `dataSize`, `ttl`, `sourcePort`, `window`, `fragment`, `tos`),
-> operaciones `dos.*`, pantalla SDUI `dos` y entrada híbrida en los controles
-> de valor. El objetivo por defecto es la IP local detectada. No hay switch de
-> autorización/riesgo: la autorización vive en el README raíz.
+> duración y detención (SIGINT → 3 s → SIGKILL → 1 s), historial Hive
+> `dos_history` con retención de 50 registros, flags L4 avanzados (`flood`,
+> `randSource`, `portSweep`, `tcpFlag`, `dataSize`, `ttl`, `sourcePort`,
+> `window`, `fragment`, `tos`) y opciones L7 (`port`, `path`, `tls`,
+> `concurrency`, `rate`, `interval`, `duration`), arranque en sesión propia
+> (`setsid`/PGID) con señales al grupo para no dejar workers huérfanos,
+> provisioning de las cuatro herramientas, operaciones `dos.*`,
+> pantalla SDUI `dos` y entrada híbrida en los controles de valor. El objetivo
+> por defecto es la IP local detectada. No hay switch de autorización/riesgo: la
+> autorización vive en el README raíz.
 >
-> **Pendiente:** backend de L7/recursos/inalámbrico/amplificación y provisioning
-> de `hping3`/`nmap`. El supervisor se registra en
-> `IAppShutdownCoordinator` y fuerza SIGKILL dentro del timeout de apagado.
+> **Pendiente:** backend de recursos/inalámbrico/amplificación y provisioning
+> de sus herramientas (`yersinia`, `arping`, `macof`, `mdk4`, `aireplay-ng`). El
+> supervisor se registra en `IAppShutdownCoordinator` y fuerza SIGKILL dentro del
+> timeout de apagado.
 
 ## 1. Objetivo
 
@@ -37,7 +43,7 @@ touch-first), por SDUI y por la control API/daemon headless.
 |---|---|
 | Vectores v1 | L4 (SYN/UDP/ICMP), L7 (HTTP flood, slowloris, slow read), agotamiento (DHCP, ARP/MAC, conexiones TCP), inalámbrico (deauth/auth/beacon) y amplificación/reflection (DNS/NTP/memcached). |
 | Motor | Envolver **binarios del sistema**; no se implementan floods nativos en Dart. |
-| Salvaguardas | **Solo confirmación explícita.** Sin topes de producto adicionales; los máximos de validación del catálogo son 1.000.000 pps y 86.400 s. Sí: pantalla de confirmación, acción `Detener` en el app bar, cancelación real (SIGINT → SIGKILL), cleanup al salir y registro en historial. |
+| Salvaguardas | **Solo confirmación explícita.** Sin topes de producto adicionales; los máximos de validación del catálogo son 1.000.000 pps y 86.400 s. Sí: pantalla de confirmación, acción `Detener` en el app bar, cancelación real (SIGINT → 3 s → SIGKILL → 1 s al PGID), cleanup al salir y registro en historial. |
 | Alcance remoto | **Paridad completa desde el inicio**: `FeatureOption`, `app_shell`, `UiScreenRegistry`, `OperationRegistry` y ambos composition roots. |
 | Tests | No se escriben salvo pedido explícito; queda un paso final opcional de gate. |
 | Cobertura de opciones | Toda opción operativa del binario debe ser seleccionable desde UI/SDUI; las avanzadas van en `Opciones avanzadas`. |
@@ -67,8 +73,11 @@ touch-first), por SDUI y por la control API/daemon headless.
 5. **Nada de shell.** argv como lista, allowlist por técnica y validación de
    tipos/rangos antes de lanzar (`IProcessRunner` no usa shell).
 6. **Cleanup obligatorio.** `stop()` en dispose, cambio de feature, cierre de la
-   app y cancelación remota; SIGINT y, a los 5 s, SIGKILL (árbol de procesos
-   incluido).
+   app y cancelación remota. `DosRepository` arranca con
+   `IDetachedProcessRunner.startDetached` (`setsid`, sin `-w`), el proceso lidera
+   su propio grupo (PGID = PID) y las señales van al PGID: SIGINT, espera de 3 s
+   y SIGKILL, con 1 s adicional de gracia. Los workers de `siege`/`slowhttptest`
+   no quedan huérfanos.
 
 ## 3. Arquitectura
 
@@ -111,8 +120,9 @@ target, la técnica queda deshabilitada (no se vendoriza nada en v1).
 > sus builders reales. `nping` agrega `--count = rate × duración` (acotado
 > 1..10.000.000) para no terminar a los 5 paquetes. Root es requisito de las
 > cuatro; si falta `hping3` o `nping`, la técnica se deshabilita con el motivo.
-> No hay provisioning automático todavía. Las familias siguientes siguen
-> declaradas pero sin backend.
+> El provisioning de `hping3` y `nping` (paquete `nmap`) ya está cubierto; ver
+> §10. La familia aplicación también está implementada (§4.2). Recursos,
+> inalámbrico y amplificación siguen declaradas pero sin backend.
 >
 > **Opciones L4 implementadas:** `flood`, `randSource`, `portSweep`, `tcpFlag`
 > (`syn`/`ack`/`fin`/`rst`/`push`/`urg`/`xmas`/`ymas`), `dataSize`, `ttl`,
@@ -126,12 +136,19 @@ target, la técnica queda deshabilitada (no se vendoriza nada en v1).
 | id | Técnica | Binario / paquete | argv base | Requisitos |
 |---|---|---|---|---|
 | `http_flood` | HTTP flood | `siege` / `siege` | `-c <concurrencia> -t <duración>S -b <url>` | url |
-| `slowloris` | Slowloris (headers lentos) | `slowhttptest` / `slowhttptest` | `-H -c <conexiones> -r <rate> -i <intervalo> -u <url> -p <puerto>` | url |
-| `slow_read` | Slow read | `slowhttptest` | `-X -c <conexiones> -r <rate> -i <intervalo> -u <url> -p <puerto>` | url |
-| `slow_post` | Slow body (POST lento) | `slowhttptest` | `-B -c <conexiones> -r <rate> -i <intervalo> -u <url> -p <puerto>` | url |
+| `slowloris` | Slowloris (headers lentos) | `slowhttptest` / `slowhttptest` | `-H -c <concurrencia> -r <rate> -i <intervalo> -l <duración> -u <url>` | url |
+| `slow_read` | Slow read | `slowhttptest` | `-X -c <concurrencia> -r <rate> -i <intervalo> -l <duración> -u <url>` | url |
+| `slow_post` | Slow body (POST lento) | `slowhttptest` | `-B -c <concurrencia> -r <rate> -i <intervalo> -l <duración> -u <url>` | url |
 
-> La duración/`timeout` exactos de `slowhttptest` se confirman en el builder
-> (paso 5) con `slowhttptest -h`; el supervisor impone el corte por tiempo.
+> **Estado (2026-11-13): implementado.** Las cuatro técnicas L7 se ejecutan con
+> `siege` y `slowhttptest`. La URL se compone como
+> `http(s)://<target>:<port><path>` (`tls` elige el esquema), `path` se
+> restringe a `/`, `/login`, `/api`, `/search` y el puerto se elige a mano.
+> Opciones: `port`, `path`, `tls`, `concurrency`, `rate` (conn/s), `interval` y
+> `duration`; `slowhttptest` no usa `-p`. `siege`/`slowhttptest` se detectan en
+> el probe y se provisionan en `setup_dry_devil.sh` + `Recommends`. La UI local
+> sigue aceptando solo IPv4 como objetivo (sin hostname/vhost) y `tls` no
+> autoconmuta el puerto.
 
 ### 4.3 Recursos
 
@@ -230,7 +247,7 @@ No se persisten: payloads completos, credenciales, claves ni rutas locales.
   - `resource_exhaustion_argv_builder.dart`
   - `wireless_argv_builder.dart`
   - `amplification_argv_builder.dart`
-- `supervisor/dos_process_supervisor.dart` — lanza con `IProcessRunner.start`, impone corte por duración (opcional, configurable), recoge salida, y al detener: SIGINT → espera 5 s → SIGKILL + limpieza de descendientes (`pkill -TERM -P`, luego `pkill -KILL -P`).
+- `supervisor/dos_process_supervisor.dart` — lanza con `IDetachedProcessRunner.startDetached` cuando está disponible (`setsid`, PGID = PID; fallback `IProcessRunner.start`), impone corte por duración (opcional, configurable), recoge salida y al detener envía SIGINT al grupo de procesos (`Process.killPid(-pid)`), espera 3 s y fuerza SIGKILL + 1 s; las señales directas son el fallback. Así no quedan workers de `siege`/`slowhttptest` huérfanos.
 - `dos_history_service.dart` — guarda/consulta registros.
 - `dos_preflight_validator.dart` — valida tipos/rangos/allowlist de argv y requisitos de capacidad.
 
@@ -301,18 +318,18 @@ Flujo:
    cuando aplique.
 3. **Objetivo** — host con `DdNumberSpinner` (patrón Nmap); cada octeto se
    edita tocando su valor, sin lápiz ni diálogo de dirección completa. El valor
-   inicial es la IP local detectada y no se pisa si el operador la edita. URL con
-   `DdTextField` y presets para familias futuras; BSSID/cliente con campos hex
-   guiados; selección de interfaz desde las detectadas.
+   inicial es la IP local detectada y no se pisa si el operador la edita. Para L7
+   la URL se compone internamente con IP + puerto + ruta + TLS; BSSID/cliente con
+   campos hex guiados; selección de interfaz desde las detectadas.
 4. **Parámetros** — se generan desde `DosParamSpec`: `DdNumberStepper` para
    enteros/rate/duración con edición manual opcional, `DdSwitch` para bool,
    botones cíclicos para enums, `DdNumberSpinner` para IP/puerto. Defaults
-   conservadores (duración 30 s, rate 100 pps, concurrencia 10). Los flags L4
-   avanzados viven en **Opciones avanzadas**.
-5. **Confirmación** — resumen de técnica, objetivo, puerto, duración, tasa,
-   flags activos e interfaz + nivel de riesgo. La acción `Iniciar` en el app bar
-   del shell es la confirmación explícita. No hay switch de autorización/riesgo;
-   la autorización se declara en el README raíz.
+   conservadores (duración 30 s, rate 100 pps, concurrencia 10). Los flags L4 y
+   las opciones L7 avanzadas viven en **Opciones avanzadas**.
+5. **Confirmación** — resumen de técnica, objetivo, puerto, ruta, TLS, intervalo,
+   duración, tasa, flags activos e interfaz + nivel de riesgo. La acción `Iniciar`
+   en el app bar del shell es la confirmación explícita. No hay switch de
+   autorización/riesgo; la autorización se declara en el README raíz.
 6. **Ejecución** — consola viva, elapsed, PID, estado y `DdProgress` cuando
    aplique. La acción `Detener` vive en el app bar, no en el cuerpo. Al
    terminar: resultado, motivo y acceso al historial.
@@ -321,7 +338,7 @@ Reglas de UI: solo widgets `Dd*`, scroll siempre `DdScrollArea`, targets táctil
 ≥ 48 lpx (excepciones justificadas 36–40 px solo para steppers), `buildWhen`
 para limitar rebuilds y liberación de controllers/cubit al salir. **«Atrás» y
 «Siguiente» viven en el app bar del shell (chevrons izquierdo/derecho), nunca en
-el footer**; en DoS L4 las acciones primarias `Iniciar` y `Detener` también
+el footer**; en DoS las acciones primarias `Iniciar` y `Detener` también
 viven en el app bar y no se duplican en el footer ni en el cuerpo. El footer no
 lleva «Continuar» ni acciones primarias de DoS. Esta regla es global (AGENTS.md
 y skill `design-system`) y no se duplica en el cuerpo del panel.
@@ -338,7 +355,10 @@ y skill `design-system`) y no se duplica en el cuerpo del panel.
 | `dos.history` | `limit` (int, default 20) | registros sin payload, con `options` |
 
 - `dos.start` resuelve los defaults del catálogo para los argumentos omitidos y aplica las mismas validaciones que el builder local.
-- `dos.capabilities` marca las técnicas no-L4 como no disponibles con su motivo.
+- `dos.capabilities` lista todas las familias y técnicas del catálogo; las de
+  transporte (L4) y aplicación (L7) aparecen disponibles (o deshabilitadas por
+  root/binario) y solo recursos, inalámbrico y amplificación quedan como
+  `Backend pendiente para esta familia.` con su motivo.
 - `cancel()` delega en `IDosService.stop`; el cierre de sesión remota también detiene el proceso.
 - Registrar el label `'dos' → 'DoS'` en `OperationRegistry._moduleLabels`.
 
@@ -347,8 +367,9 @@ y skill `design-system`) y no se duplica en el cuerpo del panel.
 `lib/modules/remote_ui/screens/dos_ui_screen.dart`:
 
 - Cabecera + capacidades (root, binarios faltantes, interfaz monitor).
-- Selector de técnica L4 desde el catálogo (las familias sin backend se muestran
-  como no disponibles en `dos.capabilities`).
+- Selector de técnica de todas las familias con backend (L4 y L7) desde el
+  catálogo; recursos, inalámbrico y amplificación se muestran como no
+  disponibles con el motivo de `dos.capabilities`.
 - Formulario de objetivo/parámetros con los mismos tipos del esquema.
 - Acción Iniciar (con confirmación) y acción Detener en el app bar, y consola
   con streaming.
@@ -368,8 +389,12 @@ Registrar en `UiScreenRegistry` en `ioc_manager.dart` y en
   `cancel` remoto y parada al cerrar la app o cambiar de feature.
 - **Una sesión activa**: un segundo `start` devuelve `CouldNotExecute` con
   “ya hay una prueba DoS en curso”.
-- **Cleanup**: SIGINT → 5 s → SIGKILL; limpieza de hijos; se registra el
-  resultado aunque falle el arranque.
+- **Cleanup**: `interrupt()` envía SIGINT, se esperan 3 s y `forceKill()` envía
+  SIGKILL, con 1 s más de gracia. `DosRepository` arranca con
+  `IDetachedProcessRunner.startDetached` (`setsid`, sin `-w`) y las señales van
+  al PGID (`Process.killPid(-pid, signal)`), de modo que los workers de
+  `siege`/`slowhttptest` no sobreviven; con un runner sin esa capacidad se usan
+  señales directas. Se registra el resultado aunque falle el arranque.
 - **Sin topes duros** por decisión del operador. Los defaults son conservadores
   y la UI muestra una recomendación de duración/rate; el operador puede
   subirlos.
@@ -383,18 +408,20 @@ Registrar en `UiScreenRegistry` en `ioc_manager.dart` y en
 
 ## 10. Capacidades y provisioning
 
-- Ampliar `SoftwareToolId` con: `hping3`, `nping`, `slowhttptest`, `siege`,
-  `yersinia`, `arping`, `macof`, `mdk4`, `aireplayNg` (opcionales).
+- **Implementado (2026-11-13):** `SoftwareToolId` incluye `hping3`, `nping`,
+  `slowhttptest` y `siege` como herramientas **no opcionales**. `nping` se
+  provisiona con el paquete `nmap`. `setup_dry_devil.sh` las instala,
+  `packaging/DEBIAN/control` las suma a `Recommends` (no a `Depends`), y la
+  pantalla Software ya las muestra, detecta e instala; un binario ausente
+  deshabilita sus técnicas con el motivo (`AppError.NotFound`).
+- **Pendiente:** `yersinia`, `arping`, `macof`, `mdk4` y `aireplayNg` (paquete
+  `aircrack-ng`) para las familias de recursos, inalámbrico y amplificación.
 - `IDosToolProbe` (o reutilizar `IVulnToolProbe`) con `which` + versión
   (`--version`/`-h` con timeout corto) y caché por sesión.
-- `softwarereport`/pantalla Software: mostrar estas herramientas como
-  opcionales, con el motivo de las técnicas deshabilitadas.
-- `scripts/raspberry-pi/setup_dry_devil.sh`: agregar
-  `hping3 slowhttptest siege yersinia arping dsniff mdk4` (nping viene con
-  `nmap`; aireplay-ng con `aircrack-ng`). Si un paquete no existe en la distro,
-  el script no debe abortar: reporta y continúa.
-- `packaging/DEBIAN/control`: sumar a `Recommends`, **no** a `Depends`.
-- No se vendorizan binarios ni se descargan desde Internet en runtime.
+- `softwarereport`/pantalla Software: reporta las herramientas faltantes y el
+  motivo de las técnicas deshabilitadas.
+- No se vendorizan binarios ni se descargan desde Internet en runtime. Si un
+  paquete no existe en la distro, el script de instalación reporta y continúa.
 
 ## 11. Registro e integración
 
@@ -458,9 +485,9 @@ limpio para los archivos tocados.
 
 ### Paso 6 — Repositorio, supervisor e historial
 
-- `dos_repository.dart` sobre `IProcessRunner`, `DosProcessSupervisor` (corte
-  por duración, SIGINT→SIGKILL, hijos), `dos_history_repository.dart` + caja
-  Hive.
+- `dos_repository.dart` sobre `IProcessRunner`/`IDetachedProcessRunner`,
+  `DosProcessSupervisor` (corte por duración, SIGINT → 3 s → SIGKILL → 1 s al
+  PGID), `dos_history_repository.dart` + caja Hive.
 - **Aceptación:** `start/stop` real con un proceso de prueba (`sleep` o
   `hping3` a localhost), sin huérfanos, historial persistido y acotado a 50.
 
@@ -517,7 +544,7 @@ limpio para los archivos tocados.
 |---|---|---|
 | Spoofing/amplificación mal configurada | Muy alto (terceros) | Familia marcada `high`, confirmación explícita con aviso, texto que distingue resolver vs víctima, payload no persistido. |
 | Saturación de la Pi Zero 2 W | UI congelada, SSH caído | Una sesión, defaults bajos, consola acotada, `buildWhen`, proceso separado y corte por duración sugerido. |
-| `siege`/`mdk4` crean hijos | Huérfanos tras Detener | Supervisor con limpieza de descendientes y SIGKILL a los 5 s. |
+| `siege`/`slowhttptest`/`mdk4` crean workers | Huérfanos tras Detener | Arranque con `setsid` (PGID = PID) y señales al grupo (`killPid(-pid)`); SIGINT, 3 s y SIGKILL, 1 s más. |
 | `IProcessRunner` no soporta env/timeout | Falta control | Supervisor con `Timer` y cancelación; no se modifica la interfaz salvo necesidad justificada. |
 | Paquetes ausentes según distro | Técnicas inutilizables | Probe + estado deshabilitado con motivo; `Recommends`, no `Depends`; script tolerante. |
 | Monitor mode no activo | Wireless falla | Preflight bloquea y explica; no se activa desde DoS. |
@@ -531,8 +558,11 @@ limpio para los archivos tocados.
    `dhcpig` queda como alternativa si está instalado. No se vendoriza.
 2. **Monitor mode:** se exige ya activo; Handshake es el único dueño del cambio
    de modo.
-3. **Árbol de procesos:** el supervisor limpia descendientes con `pkill -P`
-   antes de escalar a SIGKILL; no se cambia `IProcessRunner` en v1.
+3. **Árbol de procesos:** `DosRepository` arranca con
+   `IDetachedProcessRunner.startDetached` (`setsid`, sin `-w`, PGID = PID) y el
+   supervisor envía SIGINT/SIGKILL al grupo de procesos
+   (`Process.killPid(-pid, signal)`); con runners sin esa capacidad usa señales
+   directas. No se usa `pkill -P` ni un shell.
 4. **Amplificación:** incluida con confirmación explícita y advertencia; el objetivo
    es el amplificador y la fuente spoofeada es la víctima.
 

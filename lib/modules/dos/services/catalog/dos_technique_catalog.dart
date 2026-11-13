@@ -135,6 +135,7 @@ final class DosTechniqueCatalog {
       params: [
         _httpPortParam,
         _httpPathParam,
+        _tlsParam,
         _concurrencyParam,
         _durationParam,
       ],
@@ -153,6 +154,7 @@ final class DosTechniqueCatalog {
       params: [
         _httpPortParam,
         _httpPathParam,
+        _tlsParam,
         _concurrencyParam,
         _slowRateParam,
         _intervalParam,
@@ -173,6 +175,7 @@ final class DosTechniqueCatalog {
       params: [
         _httpPortParam,
         _httpPathParam,
+        _tlsParam,
         _concurrencyParam,
         _slowRateParam,
         _intervalParam,
@@ -193,6 +196,7 @@ final class DosTechniqueCatalog {
       params: [
         _httpPortParam,
         _httpPathParam,
+        _tlsParam,
         _concurrencyParam,
         _slowRateParam,
         _intervalParam,
@@ -406,10 +410,10 @@ final class DosTechniqueCatalog {
 
   /// Families with a real backend in this phase.
   ///
-  /// Only transport (L4) techniques can run; the remaining families stay
-  /// declared in the catalog but disabled in the UI.
+  /// Transport (L4) and application (L7) techniques can run; the remaining
+  /// families stay declared in the catalog but disabled in the UI.
   bool supportsFamily(DosFamily family) {
-    return family == DosFamily.transport;
+    return family == DosFamily.transport || family == DosFamily.application;
   }
 
   /// Declares whether [family] can run at all in this phase.
@@ -683,14 +687,14 @@ const _udpPortParam = DosParamSpec(
 
 const _httpPortParam = DosParamSpec(
   name: 'port',
-  label: 'Puerto HTTP',
+  label: 'Puerto HTTP(S)',
   type: DosParamType.port,
   required: true,
   defaultValue: 80,
   min: 1,
   max: 65535,
   step: 1,
-  help: 'Puerto del servicio web.',
+  help: 'Puerto del servicio web (80 para HTTP, 443 para HTTPS).',
 );
 
 const _httpPathParam = DosParamSpec(
@@ -699,7 +703,15 @@ const _httpPathParam = DosParamSpec(
   type: DosParamType.choice,
   defaultValue: '/',
   choices: _httpPaths,
-  help: 'Ruta que se añade a http://objetivo:puerto.',
+  help: 'Ruta que se añade a la URL del objetivo.',
+);
+
+const _tlsParam = DosParamSpec(
+  name: 'tls',
+  label: 'Usar HTTPS',
+  type: DosParamType.boolean,
+  defaultValue: false,
+  help: 'Compone https:// en la URL del objetivo.',
 );
 
 const _httpPaths = [

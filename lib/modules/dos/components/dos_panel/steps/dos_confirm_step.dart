@@ -60,6 +60,11 @@ final class DosConfirmStep extends StatelessWidget {
     final missing = state.missingReason;
 
     final port = _intParam('port');
+    final path = _textParam('path').trim();
+    final hasTls = spec.param('tls') != null;
+    final tls = hasTls && _boolParam('tls');
+    final rateLabel = spec.param('rate')?.label ?? 'Tasa';
+    final interval = _intParam('interval');
     final duration = _intParam('duration');
     final rate = _intParam('rate');
     final concurrency = _intParam('concurrency');
@@ -94,11 +99,17 @@ final class DosConfirmStep extends StatelessWidget {
               ),
               if (port != null)
                 DdInfoRow(label: 'Puerto', value: '$port', mono: true),
+              if (spec.param('path') != null && path.isNotEmpty)
+                DdInfoRow(label: 'Ruta', value: path, mono: true),
+              if (hasTls)
+                DdInfoRow(label: 'Esquema', value: tls ? 'HTTPS' : 'HTTP'),
               if (duration != null)
                 DdInfoRow(label: 'Duración', value: '${duration}s'),
-              if (rate != null) DdInfoRow(label: 'Tasa', value: '$rate'),
+              if (rate != null) DdInfoRow(label: rateLabel, value: '$rate'),
               if (concurrency != null)
                 DdInfoRow(label: 'Concurrencia', value: '$concurrency'),
+              if (spec.param('interval') != null && interval != null)
+                DdInfoRow(label: 'Intervalo', value: '${interval}s'),
               if (interfaceName.isNotEmpty)
                 DdInfoRow(label: 'Interfaz', value: interfaceName),
               if (bssid.isNotEmpty)

@@ -2,10 +2,10 @@
 
 # DoS — deuda técnica
 
-> **Estado al 2026-11-13.** Las deudas 1–3 están implementadas para L4 y la
-> SDUI/control API ya existe. Lo que queda fuera de L4 se lista en la sección 5.
-> La autorización de uso vive en el `README` raíz; la app no la vuelve a pedir
-> con un switch.
+> **Estado al 2026-11-13.** Las deudas 1–3 están implementadas para L4 y L7; la
+> SDUI/control API ya existe. Lo que queda fuera de L4/L7 (recursos,
+> inalámbrico y amplificación) se lista en la sección 6. La autorización de uso
+> vive en el `README` raíz; la app no la vuelve a pedir con un switch.
 
 ## 1. Origen aleatorio por paquete (`--rand-source`)
 
@@ -53,14 +53,14 @@ fija; acá el origen cambia paquete a paquete.
 
 ## 2. Cobertura de todas las opciones operativas del binario
 
-**Estado: implementado para L4; cobertura total fuera de L4 pendiente
-(2026-11-13).**
+**Estado: implementado para L4 y L7; cobertura de recursos, inalámbrico y
+amplificación pendiente (2026-11-13).**
 
 **Regla.** Toda opción operativa que afecte la prueba y que acepte la versión
 soportada del binario debe poder seleccionarse desde Dry Devil; no puede quedar
 solo para la CLI.
 
-**Implementado en L4**
+**Implementado en L4 y L7**
 
 | Técnica | Flags expuestos |
 |---|---|
@@ -68,6 +68,8 @@ solo para la CLI.
 | `udp_flood` (`hping3`) | `--udp`, los mismos flags anteriores salvo `tcpFlag`/`window` |
 | `icmp_flood` (`hping3`) | `--icmp`, `--flood`, `--rand-source`, `-d`, `--ttl`, `-f`, `--tos` |
 | `tcp_connect_flood` (`nping`) | `--tcp-connect -p`, `--rate`, `--count`, `--source-ip`, `--source-port`, `--ttl`, `--data-length` |
+| `http_flood` (`siege`) | `-c <concurrency>`, `-t <duration>S`, `-b <url>`; URL `http(s)://<target>:<port><path>` |
+| `slowloris`/`slow_read`/`slow_post` (`slowhttptest`) | `-H`/`-X`/`-B`, `-c <concurrency>`, `-r <rate>`, `-i <interval>`, `-l <duration>`, `-u <url>` |
 
 **Conflictos resueltos explícitamente**
 
@@ -88,9 +90,9 @@ solo para la CLI.
 - Resumen de los flags activos en la confirmación.
 - Historial: los flags operativos quedan en `DosRunRecord.options`.
 
-**Fuera de alcance de esta fase.** Los binarios de L7, recursos, inalámbrico y
+**Fuera de alcance de esta fase.** Los binarios de recursos, inalámbrico y
 amplificación todavía no tienen backend; sus flags se cubrirán cuando se
-implementen (sección 5). La cobertura de la ayuda completa de `hping3`/`nping`
+implementen (sección 6). La cobertura de la ayuda completa de `hping3`/`nping`
 más allá de lo listado también queda pendiente de revisión contra la versión
 instalada.
 
@@ -139,21 +141,43 @@ mano. El teclado es opcional; el camino 100 % táctil sigue existiendo.
 - `dos.start` exige `confirmed=true`; no existe `highRiskAcknowledged`. La
   autorización se declara en el `README` raíz y la acción `Iniciar` en el app
   bar es la confirmación.
-- `dos.start` acepta `technique` y `target` obligatorios, más `port`, `rate`,
-  `duration`, `dataSize`, `ttl`, `sourcePort`, `window`, `tos`, `dataLength`,
+- `dos.start` acepta `technique` y `target` obligatorios, más `port`, `rate`
+  (etiqueta «pps o conn/s»), `duration`, `path`, `concurrency`, `interval`,
+  `tls`, `dataSize`, `ttl`, `sourcePort`, `window`, `tos`, `dataLength`,
   `flood`, `randSource`, `portSweep`, `fragment`, `tcpFlag` y `sourceIp`.
 - `dos.history` devuelve los registros con `options` (solo primitivos, sin
   payloads).
 
-## 5. Pendiente fuera de L4
+## 5. Deudas vigentes de L7
+
+**Estado: pendientes (2026-11-13).** No bloquean la ejecución L4/L7; son
+limitaciones conocidas con workaround manual.
+
+### 5.1 Objetivo IPv4 en la UI local
+
+La UI local acepta solo IPv4 como objetivo. No admite hostname ni vhost, así
+que un sitio que requiere `Host:` distinto de la IP no se puede apuntar desde el
+panel (SDUI y control API sí aceptan un host). El workaround es operar por la
+control API o resolver el nombre fuera de la app y usar la IP con la ruta
+correcta.
+
+### 5.2 TLS no autoconmuta el puerto
+
+Activar `tls` solo cambia el esquema a `https`; no cambia el puerto 80 por 443.
+El operador debe elegir `443` a mano. La confirmación muestra puerto y esquema
+para hacer visible la combinación, pero no hay autoconmutación ni validación de
+coherencia.
+
+## 6. Pendiente fuera de L4/L7
 
 No es deuda de esta fase; son features con backend propio:
 
-- Backend real de las familias L7 (`http_flood`, `slowloris`, `slow_read`,
-  `slow_post`), recursos (`dhcp_starvation`, `arp_flood`, `mac_flood`,
-  `tcp_exhaustion`), inalámbrico (`deauth_flood`, `auth_flood`,
+- Backend real de las familias de recursos (`dhcp_starvation`, `arp_flood`,
+  `mac_flood`, `tcp_exhaustion`), inalámbrico (`deauth_flood`, `auth_flood`,
   `beacon_flood`) y amplificación (`dns_amplification`, `ntp_amplification`,
   `memcached_amplification`).
-- Provisioning de `hping3` y `nmap`/`nping` (paquetes, pantalla de software y
-  script de instalación); hoy solo se detectan.
+- Provisioning de sus herramientas (`yersinia`, `arping`, `macof`, `mdk4`,
+  `aireplay-ng`); las de L4/L7 (`hping3`, `nping`/`nmap`, `siege`,
+  `slowhttptest`) ya están cubiertas por `SoftwareToolId`, la pantalla Software
+  y `setup_dry_devil.sh`.
 - Cobertura de opciones de los binarios de esas familias cuando exista backend.

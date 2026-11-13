@@ -424,6 +424,12 @@ final class DosUiScreen implements IUiScreenDefinition {
           _toolStatus(capabilities, DosToolId.hping3),
         ),
         _info('dos-nping', 'nping', _toolStatus(capabilities, DosToolId.nping)),
+        _info('dos-siege', 'siege', _toolStatus(capabilities, DosToolId.siege)),
+        _info(
+          'dos-slowhttptest',
+          'slowhttptest',
+          _toolStatus(capabilities, DosToolId.slowhttptest),
+        ),
         _info('dos-session', 'Sesión activa', active ?? '—'),
       ],
     );
@@ -441,7 +447,9 @@ final class DosUiScreen implements IUiScreenDefinition {
             type: 'alert',
             props: {
               'severity': 'warning',
-              'message': 'No hay técnicas de transporte disponibles.',
+              'message':
+                  'No hay técnicas ejecutables; revisá capacidades y '
+                  'herramientas instaladas.',
             },
           )
         else
@@ -646,8 +654,10 @@ final class DosUiScreen implements IUiScreenDefinition {
     final capabilities = state.capabilities;
     if (capabilities == null) return const <DosTechniqueSpec>[];
     return [
-      for (final spec in _catalog.forFamily(DosFamily.transport))
-        if (_catalog.availability(spec, capabilities).available) spec,
+      for (final family in DosFamily.values)
+        if (_catalog.supportsFamily(family))
+          for (final spec in _catalog.forFamily(family))
+            if (_catalog.availability(spec, capabilities).available) spec,
     ];
   }
 

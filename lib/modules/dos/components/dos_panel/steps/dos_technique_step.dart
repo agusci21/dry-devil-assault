@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:dry_devil/application/theme/app_theme.dart';
+import 'package:dry_devil/core/widgets/dd_progress.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
 import 'package:dry_devil/modules/dos/components/dos_panel/widgets/dos_technique_card.dart';
 import 'package:dry_devil/modules/dos/entities/dos_capabilities.dart';
@@ -53,26 +54,26 @@ final class DosTechniqueStep extends StatelessWidget {
           color: AppColors.textSecondary,
         ),
         const SizedBox(height: DdSpacing.sm),
-        if (specs.isEmpty)
-          const DdText(
-            'No hay técnicas registradas para esta familia.',
-            variant: DdTextVariant.body,
-            color: AppColors.warning,
-          ),
-        for (final spec in specs)
-          Padding(
-            padding: const EdgeInsets.only(bottom: DdSpacing.sm),
-            child: DosTechniqueCard(
-              spec: spec,
-              availability: caps == null
-                  ? const DosTechniqueAvailability.unavailable(
-                      'Comprobando capacidades…',
-                    )
-                  : catalog.availability(spec, caps),
-              selected: spec.id == selectedTechniqueId,
-              onSelected: () => onSelected(spec),
+        if (caps == null)
+          const DdProgress(label: 'Comprobando capacidades…')
+        else ...[
+          if (specs.isEmpty)
+            const DdText(
+              'No hay técnicas registradas para esta familia.',
+              variant: DdTextVariant.body,
+              color: AppColors.warning,
             ),
-          ),
+          for (final spec in specs)
+            Padding(
+              padding: const EdgeInsets.only(bottom: DdSpacing.sm),
+              child: DosTechniqueCard(
+                spec: spec,
+                availability: catalog.availability(spec, caps),
+                selected: spec.id == selectedTechniqueId,
+                onSelected: () => onSelected(spec),
+              ),
+            ),
+        ],
       ],
     );
   }

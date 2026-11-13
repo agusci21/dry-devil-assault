@@ -33,6 +33,10 @@ SoftwareReport reportWith({
             convertVersion ?? 'hcxpcapngtool 7.1.2',
           SoftwareToolId.iw => 'iw version 6.7',
           SoftwareToolId.bettercap => 'bettercap 2.32',
+          SoftwareToolId.hping3 => 'hping3 version 3.0.0-alpha-1',
+          SoftwareToolId.nping => 'Nping version 7.95',
+          SoftwareToolId.siege => 'SIEGE 4.1.6',
+          SoftwareToolId.slowhttptest => 'slowhttptest version 1.9.0',
         },
       ),
   ], auditTools: auditTools);

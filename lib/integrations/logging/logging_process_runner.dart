@@ -1,6 +1,7 @@
 import 'package:dry_devil/core/logging/app_log_level.dart';
 import 'package:dry_devil/core/logging/i_app_logger.dart';
 import 'package:dry_devil/integrations/logging/log_redactor.dart';
+import 'package:dry_devil/integrations/process/i_detached_process_runner.dart';
 import 'package:dry_devil/integrations/process/i_process_runner.dart';
 
 /// Decorates an [IProcessRunner] with audit logging.
@@ -9,7 +10,11 @@ import 'package:dry_devil/integrations/process/i_process_runner.dart';
 /// leaves a start/finish record with duration, exit code and the stderr tail.
 /// That is usually enough to explain a failed scan over SSH without reproducing
 /// it on the device.
-final class LoggingProcessRunner implements IProcessRunner {
+///
+/// When the wrapped runner supports [IDetachedProcessRunner], that capability
+/// is forwarded too, with the same audit trail.
+final class LoggingProcessRunner
+    implements IProcessRunner, IDetachedProcessRunner {
   LoggingProcessRunner({
     required IProcessRunner inner,
     required IAppLogger logger,
@@ -66,9 +71,32 @@ final class LoggingProcessRunner implements IProcessRunner {
   }
 
   @override
-  Future<IProcessHandle> start(
+  Future<IProcessHandle> start(String executable, List<String> arguments) {
+    return _startWith(executable, arguments, _inner.start);
+  }
+
+  /// Starts the command detached when the wrapped runner can do it; otherwise
+  /// it falls back to a regular start so callers always get a handle.
+  @override
+  Future<IProcessHandle> startDetached(
     String executable,
     List<String> arguments,
+  ) {
+    final inner = _inner;
+    final detached = inner is IDetachedProcessRunner
+        ? inner as IDetachedProcessRunner
+        : null;
+    return _startWith(
+      executable,
+      arguments,
+      detached != null ? detached.startDetached : inner.start,
+    );
+  }
+
+  Future<IProcessHandle> _startWith(
+    String executable,
+    List<String> arguments,
+    Future<IProcessHandle> Function(String, List<String>) launch,
   ) async {
     final startedAt = _clock();
     _logger.info(
@@ -77,7 +105,7 @@ final class LoggingProcessRunner implements IProcessRunner {
       data: _commandData(executable, arguments),
     );
     try {
-      final handle = await _inner.start(executable, arguments);
+      final handle = await launch(executable, arguments);
       return _LoggingProcessHandle(
         inner: handle,
         logger: _logger,

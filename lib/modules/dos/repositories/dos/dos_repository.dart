@@ -3,6 +3,7 @@ import 'package:dry_devil/core/logging/i_app_logger.dart';
 import 'package:dry_devil/core/logging/noop_app_logger.dart';
 import 'package:dry_devil/core/result/result.dart';
 import 'package:dry_devil/integrations/dos_tools/i_dos_tool_probe.dart';
+import 'package:dry_devil/integrations/process/i_detached_process_runner.dart';
 import 'package:dry_devil/integrations/process/i_process_runner.dart';
 import 'package:dry_devil/modules/dos/entities/dos_capabilities.dart';
 import 'package:dry_devil/modules/dos/entities/dos_process_handle.dart';
@@ -45,10 +46,15 @@ final class DosRepository implements IDosRepository {
           'argumentCount': command.arguments.length,
         },
       );
-      final handle = await _processRunner.start(
-        command.executable,
-        command.arguments,
-      );
+      final runner = _processRunner;
+      // Detach when possible: siege/slowhttptest spawn workers, and stopping
+      // only the parent would leave them orphaned. Runners without the optional
+      // capability keep the previous behaviour.
+      final detached = runner is IDetachedProcessRunner
+          ? runner as IDetachedProcessRunner
+          : null;
+      final launch = detached != null ? detached.startDetached : runner.start;
+      final handle = await launch(command.executable, command.arguments);
       return Success(
         DosProcessHandle(
           stdoutLines: handle.stdoutLines,

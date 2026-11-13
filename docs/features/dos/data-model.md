@@ -55,7 +55,7 @@ erDiagram
 | `exitCode` | `int?` | Código de salida del binario. |
 | `outcome` | `DosOutcome` | `completed`, `failed`, `cancelled` o `interrupted`. |
 | `errorCode` | `String?` | Código normalizado cuando falla (`dos_process_failed`, …). |
-| `options` | `Map<String,Object?>` | Flags L4 primitivos (`flood`, `randSource`, `portSweep`, `tcpFlag`, `dataSize`, `ttl`, `sourcePort`, `window`, `fragment`, `tos`, `sourceIp`, `dataLength`). Sin payloads. |
+| `options` | `Map<String,Object?>` | Flags primitivos de L4 y L7 (`flood`, `randSource`, `portSweep`, `tcpFlag`, `dataSize`, `ttl`, `sourcePort`, `window`, `fragment`, `tos`, `sourceIp`, `dataLength`, `path`, `concurrency`, `interval`, `tls`, `rate`). Sin payloads. |
 
 `outcome = none` solo se usa en la sesión viva antes de terminar; un registro de
 historial debe tener un resultado final.

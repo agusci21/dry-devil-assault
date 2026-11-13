@@ -89,14 +89,16 @@ final class DosTechniqueCard extends StatelessWidget {
             variant: DdTextVariant.caption,
             color: AppColors.textSecondary,
           ),
-          const SizedBox(height: DdSpacing.xs),
-          DdText(
-            '${spec.binary} · paquete ${spec.aptPackage}',
-            variant: DdTextVariant.caption,
-            color: AppColors.textSecondary,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
+          if (available) ...[
+            const SizedBox(height: DdSpacing.xs),
+            DdText(
+              '${spec.binary} · paquete ${spec.aptPackage}',
+              variant: DdTextVariant.caption,
+              color: AppColors.textSecondary,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
           if (!available) ...[
             const SizedBox(height: DdSpacing.xs),
             DdText(

@@ -46,7 +46,8 @@ final class DosRunRecord extends Equatable {
   final DosOutcome outcome;
   final String? errorCode;
 
-  /// Only primitive L4 flags are persisted here (no payloads or paths).
+  /// Only primitive operational flags are persisted here (no payloads or
+  /// local filesystem paths).
   final Map<String, Object?> options;
 
   Duration? get duration => finishedAt?.difference(startedAt);
