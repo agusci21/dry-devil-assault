@@ -1045,7 +1045,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('1/3'), findsOneWidget);
+    expect(find.text('1/4'), findsOneWidget);
     expect(find.text('Inicio'), findsOneWidget);
     expect(find.text('Captura de handshakes'), findsNothing);
 
@@ -1053,7 +1053,7 @@ void main() {
       find.byKey(const ValueKey<String>('feature-panel-page-down')),
     );
     await tester.pumpAndSettle();
-    expect(find.text('2/3'), findsOneWidget);
+    expect(find.text('2/4'), findsOneWidget);
     expect(find.text('Captura de handshakes'), findsOneWidget);
     expect(find.text('Ajustes'), findsWidgets);
 
@@ -1061,7 +1061,7 @@ void main() {
       find.byKey(const ValueKey<String>('feature-panel-page-up')),
     );
     await tester.pumpAndSettle();
-    expect(find.text('1/3'), findsOneWidget);
+    expect(find.text('1/4'), findsOneWidget);
   });
 
   testWidgets('renders the own WiFi hotspot inside remote control settings', (

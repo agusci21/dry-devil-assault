@@ -141,6 +141,9 @@ final class _LoggingProcessHandle implements IProcessHandle {
   final int _maxStderrLines;
   final List<String> _stderrTail = <String>[];
 
+  @override
+  int? get pid => _inner.pid;
+
   Map<String, Object?> get _data => <String, Object?>{
     'executable': _executable,
     'args': LogRedactor.redactArguments(_arguments),
@@ -189,6 +192,16 @@ final class _LoggingProcessHandle implements IProcessHandle {
   void kill() {
     _logger.warning('process.stop', 'Deteniendo $_executable.', data: _data);
     _inner.kill();
+  }
+
+  @override
+  void forceKill() {
+    _logger.warning(
+      'process.stop',
+      'Forzando el cierre de $_executable.',
+      data: _data,
+    );
+    _inner.forceKill();
   }
 
   @override

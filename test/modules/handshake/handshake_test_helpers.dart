@@ -465,10 +465,16 @@ final class FakeProcessHandle implements IProcessHandle {
   Future<int> get exitCode => exitCompleter.future;
 
   @override
+  int? get pid => null;
+
+  @override
   void interrupt() => kill();
 
   @override
   void kill() => killCalls++;
+
+  @override
+  void forceKill() {}
 
   @override
   void pause() => pauseCalls++;

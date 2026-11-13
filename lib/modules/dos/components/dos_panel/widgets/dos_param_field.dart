@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:dry_devil/application/theme/app_theme.dart';
 import 'package:dry_devil/core/widgets/dd_button.dart';
@@ -10,10 +11,11 @@ import 'package:dry_devil/modules/dos/components/dos_panel/widgets/dos_ip_picker
 import 'package:dry_devil/modules/dos/components/dos_panel/widgets/dos_mac_picker.dart';
 import 'package:dry_devil/modules/dos/entities/dos_param_spec.dart';
 
-/// Renders one [DosParamSpec] with its touch-only control.
+/// Renders one [DosParamSpec] with its hybrid touch + keyboard control.
 ///
-/// Every type maps to an existing design-system widget; no text field or raw
-/// list is used, so the whole wizard stays operable without a keyboard.
+/// Every type maps to an existing design-system widget, so the whole wizard
+/// stays operable without a keyboard. Numeric values keep their steppers and
+/// can also be typed by tapping the value box, with the same validation.
 final class DosParamField extends StatelessWidget {
   const DosParamField({
     super.key,
@@ -69,14 +71,38 @@ final class DosParamField extends StatelessWidget {
     };
   }
 
+  int get _min => spec.min ?? 0;
+
+  int get _max => spec.max ?? 1000000;
+
+  String? _validateInt(String raw) {
+    final parsed = int.tryParse(raw.trim());
+    if (parsed == null) return 'Número inválido';
+    if (parsed < _min || parsed > _max) {
+      return 'Rango permitido: $_min–$_max';
+    }
+    return null;
+  }
+
+  void _submitInt(String raw) {
+    final parsed = int.tryParse(raw.trim());
+    if (parsed == null || parsed < _min || parsed > _max) return;
+    onChanged(parsed);
+  }
+
   Widget _buildInteger() {
     return _withHelp(
       DdNumberStepper(
         label: spec.label,
         display: '$_currentInt',
+        editValue: '$_currentInt',
         buttonSize: 40,
         valueWidth: 72,
         onStep: _step,
+        keyboardType: TextInputType.number,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        validate: _validateInt,
+        onValueSubmitted: _submitInt,
       ),
       showLabel: false,
     );

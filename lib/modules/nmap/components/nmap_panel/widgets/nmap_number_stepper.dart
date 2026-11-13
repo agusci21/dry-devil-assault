@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:dry_devil/core/widgets/dd_number_stepper.dart';
 
-/// Touch-only stepper bound to one of the string-based numeric fields of
+/// Numeric stepper bound to one of the string-based numeric fields of
 /// [NmapScanConfig].
 ///
 /// Empty values can mean "Auto"/"Sin límite" ([nullable]) or fall back to a
-/// sensible default. Holding the buttons accelerates via [DdNumberStepper].
+/// sensible default. Holding the buttons accelerates via [DdNumberStepper],
+/// and tapping the value box lets the operator type the number with the same
+/// validation. Out-of-range input is rejected, never clamped silently.
 final class NmapNumberStepper extends StatelessWidget {
   const NmapNumberStepper({
     super.key,
@@ -66,14 +69,43 @@ final class NmapNumberStepper extends StatelessWidget {
     onChanged(next?.toString() ?? '');
   }
 
+  String? _validate(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) {
+      return nullable ? null : 'Introduce un número entre $min y $max';
+    }
+    final parsed = int.tryParse(trimmed);
+    if (parsed == null) return 'Número inválido';
+    if (parsed < min || parsed > max) {
+      return 'Rango permitido: $min–$max';
+    }
+    return null;
+  }
+
+  void _submit(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) {
+      if (nullable) onChanged('');
+      return;
+    }
+    final parsed = int.tryParse(trimmed);
+    if (parsed == null || parsed < min || parsed > max) return;
+    onChanged(parsed.toString());
+  }
+
   @override
   Widget build(BuildContext context) {
     return DdNumberStepper(
       label: label,
       display: _display,
+      editValue: _parsed?.toString() ?? '',
       decrementKey: ValueKey<String>('nmap-$id-dec'),
       incrementKey: ValueKey<String>('nmap-$id-inc'),
       onStep: _step,
+      keyboardType: TextInputType.number,
+      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+      validate: _validate,
+      onValueSubmitted: _submit,
     );
   }
 }

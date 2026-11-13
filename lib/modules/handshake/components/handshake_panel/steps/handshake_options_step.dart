@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:dry_devil/application/theme/app_theme.dart';
 import 'package:dry_devil/core/widgets/dd_alert.dart';
@@ -128,6 +129,24 @@ final class HandshakeOptionsStep extends StatelessWidget {
                   if (next > 120) next = 120;
                   cubit.setDurationMinutes(next);
                 },
+                editValue: '${config.durationMinutes}',
+                onValueSubmitted: (raw) {
+                  final parsed = int.tryParse(raw.trim()) ?? 0;
+                  cubit.setDurationMinutes(parsed.clamp(0, 120).toInt());
+                },
+                validate: (raw) {
+                  final value = raw.trim();
+                  if (value.isEmpty) return null;
+                  final parsed = int.tryParse(value);
+                  if (parsed == null || parsed < 0 || parsed > 120) {
+                    return 'Usá 0–120 minutos (0 = sin límite)';
+                  }
+                  return null;
+                },
+                keyboardType: TextInputType.number,
+                inputFormatters: <TextInputFormatter>[
+                  FilteringTextInputFormatter.digitsOnly,
+                ],
               ),
               if (globalShortDuration) ...[
                 const SizedBox(height: DdSpacing.xs),

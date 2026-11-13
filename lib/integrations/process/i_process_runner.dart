@@ -28,6 +28,11 @@ abstract class IProcessHandle {
   Stream<String> get stderrLines;
   Future<int> get exitCode;
 
+  /// Operating-system process id, when the platform exposes one.
+  ///
+  /// Defaults to `null` so fakes and non-POSIX hosts do not have to provide it.
+  int? get pid => null;
+
   /// Requests graceful termination (SIGINT on Linux).
   ///
   /// `hcxdumptool` and `airodump-ng` flush their capture files and exit on
@@ -36,6 +41,12 @@ abstract class IProcessHandle {
 
   /// Requests process termination (SIGTERM on Linux).
   void kill();
+
+  /// Forces immediate termination (SIGKILL on Linux).
+  ///
+  /// Defaults to a no-op so fakes and hosts without SIGKILL do not have to
+  /// provide it.
+  void forceKill() {}
 
   /// Suspends the process with SIGSTOP. No-op if it already finished.
   ///

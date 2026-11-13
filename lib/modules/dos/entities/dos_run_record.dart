@@ -6,8 +6,8 @@ import 'package:dry_devil/modules/dos/entities/dos_session.dart';
 /// One entry of the DoS run history.
 ///
 /// It deliberately stores no payload contents, credentials or local paths.
-/// Persistence is not implemented yet: the UI phase keeps these records in
-/// memory and a future backend can serialize [toJson] into a Hive box.
+/// The record is serialized with [toJson] and read back with [fromJson] by the
+/// Hive-backed history repository.
 final class DosRunRecord extends Equatable {
   const DosRunRecord({
     required this.id,
@@ -26,6 +26,7 @@ final class DosRunRecord extends Equatable {
     this.spoofSource,
     this.exitCode,
     this.errorCode,
+    this.options = const {},
   });
 
   final String id;
@@ -44,6 +45,9 @@ final class DosRunRecord extends Equatable {
   final int? exitCode;
   final DosOutcome outcome;
   final String? errorCode;
+
+  /// Only primitive L4 flags are persisted here (no payloads or paths).
+  final Map<String, Object?> options;
 
   Duration? get duration => finishedAt?.difference(startedAt);
 
@@ -65,7 +69,49 @@ final class DosRunRecord extends Equatable {
       'exitCode': exitCode,
       'outcome': outcome.name,
       'errorCode': errorCode,
+      'options': options,
     };
+  }
+
+  /// Tolerant reader for persisted documents.
+  ///
+  /// Missing or unparsable required fields make the whole entry invalid and it
+  /// is skipped (`null`); optional fields degrade to `null`.
+  static DosRunRecord? fromJson(Map<String, dynamic> json) {
+    final id = _string(json['id']);
+    final startedAt = _date(json['startedAt']);
+    final techniqueId = _string(json['techniqueId']);
+    final family = _family(json['family']);
+    final target = _string(json['target']);
+    final outcome = _outcome(json['outcome']);
+    if (id == null ||
+        startedAt == null ||
+        techniqueId == null ||
+        family == null ||
+        target == null ||
+        outcome == null) {
+      return null;
+    }
+
+    return DosRunRecord(
+      id: id,
+      startedAt: startedAt,
+      finishedAt: _date(json['finishedAt']),
+      techniqueId: techniqueId,
+      family: family,
+      target: target,
+      port: _int(json['port']),
+      durationSeconds: _int(json['durationSeconds']),
+      rate: _int(json['rate']),
+      concurrency: _int(json['concurrency']),
+      interfaceName: _string(json['interfaceName']),
+      bssid: _string(json['bssid']),
+      spoofSource: _string(json['spoofSource']),
+      exitCode: _int(json['exitCode']),
+      outcome: outcome,
+      errorCode: _string(json['errorCode']),
+      options: _options(json['options']),
+    );
   }
 
   @override
@@ -86,5 +132,60 @@ final class DosRunRecord extends Equatable {
     exitCode,
     outcome,
     errorCode,
+    _optionsKey(options),
   ];
+}
+
+String _optionsKey(Map<String, Object?> options) {
+  final entries = options.entries.toList()
+    ..sort((a, b) => a.key.compareTo(b.key));
+  return entries.map((entry) => '${entry.key}=${entry.value}').join('|');
+}
+
+Map<String, Object?> _options(Object? raw) {
+  if (raw is! Map) return const {};
+  final options = <String, Object?>{};
+  for (final entry in raw.entries) {
+    final key = entry.key;
+    if (key is! String) continue;
+    final value = entry.value;
+    if (value == null || value is String || value is num || value is bool) {
+      options[key] = value;
+    }
+  }
+  return options;
+}
+
+String? _string(Object? raw) {
+  final value = raw?.toString().trim();
+  return value == null || value.isEmpty ? null : value;
+}
+
+int? _int(Object? raw) {
+  if (raw is int) return raw;
+  if (raw is num) return raw.toInt();
+  return int.tryParse('$raw');
+}
+
+DateTime? _date(Object? raw) {
+  final value = _string(raw);
+  return value == null ? null : DateTime.tryParse(value);
+}
+
+DosFamily? _family(Object? raw) {
+  final name = _string(raw);
+  if (name == null) return null;
+  for (final family in DosFamily.values) {
+    if (family.name == name) return family;
+  }
+  return null;
+}
+
+DosOutcome? _outcome(Object? raw) {
+  final name = _string(raw);
+  if (name == null) return null;
+  for (final outcome in DosOutcome.values) {
+    if (outcome.name == name) return outcome;
+  }
+  return null;
 }

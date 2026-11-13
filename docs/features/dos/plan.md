@@ -1,11 +1,27 @@
 # Plan: módulo DoS (pruebas de denegación de servicio autorizadas)
 
-> Estado: **planificado, sin implementar**.
+> Estado: **L4 implementado con opciones avanzadas, SDUI/control API y entrada
+> híbrida; familias no-L4 planificadas**.
 > Este documento es el plan de ejecución para el pipeline
 > `explore → planner → implementer → headless-reviewer + sdui-reviewer`.
 > No autoriza por sí mismo el uso contra terceros: todo ensayo debe ocurrir en
 > redes propias, de un cliente que contrató la auditoría o en réplicas de
 > laboratorio.
+>
+> **Implementado al 2026-11-13:** `DosService` real en IoC (sustituye a
+> `MockDosService`), probe con `id -u` + `which`/versión de `hping3` y `nping`,
+> ejecución de `syn_flood`, `udp_flood`, `icmp_flood` y `tcp_connect_flood`,
+> `DosProcessSupervisor` con sesión única, throttle de 20 líneas/s, corte por
+> duración y detención (SIGINT → SIGKILL), historial Hive `dos_history` con retención
+> de 50 registros, flags L4 avanzados (`flood`, `randSource`, `portSweep`,
+> `tcpFlag`, `dataSize`, `ttl`, `sourcePort`, `window`, `fragment`, `tos`),
+> operaciones `dos.*`, pantalla SDUI `dos` y entrada híbrida en los controles
+> de valor. El objetivo por defecto es la IP local detectada. No hay switch de
+> autorización/riesgo: la autorización vive en el README raíz.
+>
+> **Pendiente:** backend de L7/recursos/inalámbrico/amplificación y provisioning
+> de `hping3`/`nmap`. El supervisor se registra en
+> `IAppShutdownCoordinator` y fuerza SIGKILL dentro del timeout de apagado.
 
 ## 1. Objetivo
 
@@ -21,9 +37,11 @@ touch-first), por SDUI y por la control API/daemon headless.
 |---|---|
 | Vectores v1 | L4 (SYN/UDP/ICMP), L7 (HTTP flood, slowloris, slow read), agotamiento (DHCP, ARP/MAC, conexiones TCP), inalámbrico (deauth/auth/beacon) y amplificación/reflection (DNS/NTP/memcached). |
 | Motor | Envolver **binarios del sistema**; no se implementan floods nativos en Dart. |
-| Salvaguardas | **Solo confirmación explícita.** Sin topes duros de tasa ni duración impuestos por la app. Sí: pantalla de confirmación, STOP siempre visible, cancelación real (SIGINT → SIGKILL), cleanup al salir y registro en historial. |
+| Salvaguardas | **Solo confirmación explícita.** Sin topes de producto adicionales; los máximos de validación del catálogo son 1.000.000 pps y 86.400 s. Sí: pantalla de confirmación, acción `Detener` en el app bar, cancelación real (SIGINT → SIGKILL), cleanup al salir y registro en historial. |
 | Alcance remoto | **Paridad completa desde el inicio**: `FeatureOption`, `app_shell`, `UiScreenRegistry`, `OperationRegistry` y ambos composition roots. |
 | Tests | No se escriben salvo pedido explícito; queda un paso final opcional de gate. |
+| Cobertura de opciones | Toda opción operativa del binario debe ser seleccionable desde UI/SDUI; las avanzadas van en `Opciones avanzadas`. |
+| Entrada de valores | Steppers + edición manual; el teclado es opcional. |
 
 ### No objetivos
 
@@ -57,8 +75,8 @@ touch-first), por SDUI y por la control API/daemon headless.
 ```mermaid
 flowchart TD
     UI[DosPanel<br/>wizard touch] --> C[DosCubit]
-    SDUI[dos_ui_screen] --> C
-    OPS[dos.start / dos.stop<br/>ControlOperation] --> S
+    SDUI[dos_ui_screen] --> S
+    OPS[dos.capabilities / start / stop / history<br/>ControlOperation] --> S
     C --> S[IDosService]
     S --> CAT[DosTechniqueCatalog]
     S --> SUP[DosProcessSupervisor]
@@ -84,10 +102,24 @@ target, la técnica queda deshabilitada (no se vendoriza nada en v1).
 
 | id | Técnica | Binario / paquete | argv base | Requisitos |
 |---|---|---|---|---|
-| `syn_flood` | SYN flood | `hping3` / `hping3` | `-S --flood -p <port> <host>`; con tasa: `-i u<intervalo_us>` en lugar de `--flood` | root |
-| `udp_flood` | UDP flood | `hping3` | `--udp --flood -p <port> <host>` | root |
-| `icmp_flood` | ICMP flood | `hping3` | `--icmp --flood <host>` | root |
-| `tcp_connect_flood` | Flood de conexiones TCP | `nping` / `nmap` | `--tcp-connect -p <port> --rate <pps> <host>` | root (raw) |
+| `syn_flood` | SYN flood | `hping3` / `hping3` | flag TCP (`-S` por defecto), `-p <port>` o `-p ++1`, `--flood` o `-i u<intervalo_us>`, extras | root |
+| `udp_flood` | UDP flood | `hping3` | `--udp`, `-p <port>` o `-p ++1`, `--flood` o `-i u<intervalo_us>`, extras | root |
+| `icmp_flood` | ICMP flood | `hping3` | `--icmp`, `--flood` o `-i u<intervalo_us>`, extras | root |
+| `tcp_connect_flood` | Flood de conexiones TCP | `nping` / `nmap` | `--tcp-connect -p <port> --rate <pps> --count <rate×duración>`, extras nping | root (raw) |
+
+> **Estado (2026-11-13): implementado.** Las cuatro técnicas L4 se ejecutan con
+> sus builders reales. `nping` agrega `--count = rate × duración` (acotado
+> 1..10.000.000) para no terminar a los 5 paquetes. Root es requisito de las
+> cuatro; si falta `hping3` o `nping`, la técnica se deshabilita con el motivo.
+> No hay provisioning automático todavía. Las familias siguientes siguen
+> declaradas pero sin backend.
+>
+> **Opciones L4 implementadas:** `flood`, `randSource`, `portSweep`, `tcpFlag`
+> (`syn`/`ack`/`fin`/`rst`/`push`/`urg`/`xmas`/`ymas`), `dataSize`, `ttl`,
+> `sourcePort`, `window`, `fragment` y `tos` para hping3; `sourceIp`,
+> `sourcePort`, `ttl` y `dataLength` para nping. Conflictos: `flood` ignora
+> `rate`; `portSweep` ignora el puerto fijo; `tcpFlag` reemplaza `-S`;
+> `randSource` no aplica a nping. Los flags quedan en `DosRunRecord.options`.
 
 ### 4.2 L7 — aplicación
 
@@ -253,8 +285,10 @@ widgets/
   dos_console_view.dart        # 2000 líneas, auto-follow, DdScrollArea
   dos_technique_card.dart
   dos_param_field.dart         # renderiza según DosParamSpec
-  dos_stop_button.dart         # STOP grande, siempre visible en running
 ```
+
+Las acciones primarias `Iniciar` y `Detener` no son widgets del cuerpo: viven en
+el app bar del shell. El panel solo muestra estado, resumen, consola e historial.
 
 Flujo:
 
@@ -265,26 +299,32 @@ Flujo:
    (flecha/check/bloqueo) en la misma fila que «Riesgo …», sin texto redundante;
    `Semantics` conserva la etiqueta accesible. Navegación con `DdDpad` y botones
    cuando aplique.
-3. **Objetivo** — host con `DdNumberSpinner` (patrón Nmap) o URL con
-   `DdTextField` y presets `http://host:puerto/path`; BSSID/cliente con campos
-   hex guiados; selección de interfaz desde las detectadas.
+3. **Objetivo** — host con `DdNumberSpinner` (patrón Nmap); cada octeto se
+   edita tocando su valor, sin lápiz ni diálogo de dirección completa. El valor
+   inicial es la IP local detectada y no se pisa si el operador la edita. URL con
+   `DdTextField` y presets para familias futuras; BSSID/cliente con campos hex
+   guiados; selección de interfaz desde las detectadas.
 4. **Parámetros** — se generan desde `DosParamSpec`: `DdNumberStepper` para
-   enteros/rate/duración, `DdSwitch` para bool, botones cíclicos para enums,
-   `DdNumberSpinner` para IP/puerto. Defaults conservadores (duración 30 s,
-   rate 100 pps, concurrencia 10).
-5. **Confirmación** — resumen de técnica, objetivo, puerto, duración, tasa e
-   interfaz + nivel de riesgo; toggle extra para amplificación. Botón
-   `Iniciar prueba`. La advertencia de uso autorizado no se duplica en la UI.
-6. **Ejecución** — consola viva, elapsed, PID, estado, `DdProgress` cuando
-   aplique y **STOP grande**. Al terminar: resultado, motivo y acceso al
-   historial.
+   enteros/rate/duración con edición manual opcional, `DdSwitch` para bool,
+   botones cíclicos para enums, `DdNumberSpinner` para IP/puerto. Defaults
+   conservadores (duración 30 s, rate 100 pps, concurrencia 10). Los flags L4
+   avanzados viven en **Opciones avanzadas**.
+5. **Confirmación** — resumen de técnica, objetivo, puerto, duración, tasa,
+   flags activos e interfaz + nivel de riesgo. La acción `Iniciar` en el app bar
+   del shell es la confirmación explícita. No hay switch de autorización/riesgo;
+   la autorización se declara en el README raíz.
+6. **Ejecución** — consola viva, elapsed, PID, estado y `DdProgress` cuando
+   aplique. La acción `Detener` vive en el app bar, no en el cuerpo. Al
+   terminar: resultado, motivo y acceso al historial.
 
 Reglas de UI: solo widgets `Dd*`, scroll siempre `DdScrollArea`, targets táctiles
 ≥ 48 lpx (excepciones justificadas 36–40 px solo para steppers), `buildWhen`
-para limitar rebuilds y liberación de controllers/cubit al salir. **«Atrás»
-vive en el app bar del shell (chevron izquierdo), nunca en el footer**; el
-footer solo lleva «Continuar» o el STOP. Esta regla es global (AGENTS.md y skill
-`design-system`) y no se duplica en el cuerpo del panel.
+para limitar rebuilds y liberación de controllers/cubit al salir. **«Atrás» y
+«Siguiente» viven en el app bar del shell (chevrons izquierdo/derecho), nunca en
+el footer**; en DoS L4 las acciones primarias `Iniciar` y `Detener` también
+viven en el app bar y no se duplican en el footer ni en el cuerpo. El footer no
+lleva «Continuar» ni acciones primarias de DoS. Esta regla es global (AGENTS.md
+y skill `design-system`) y no se duplica en el cuerpo del panel.
 
 ## 8. SDUI y control API
 
@@ -292,12 +332,13 @@ footer solo lleva «Continuar» o el STOP. Esta regla es global (AGENTS.md y ski
 
 | Acción | Argumentos | Salida |
 |---|---|---|
-| `dos.capabilities` | — | root, herramientas/versiones, interfaces, monitor, sesión activa |
-| `dos.start` | `family` (enum), `technique` (enum), `target` (string), `port` (int), `duration` (int), `rate` (int), `concurrency` (int), `interface` (string), `bssid` (string), `client` (string), `spoofSource` (string), `url` (string), `payloadHex` (string), `confirmed` (bool, **obligatorio true**) | `sessionId`, `pid`, `startedAt`, `argvPreview` (sin payload) |
-| `dos.stop` | — (detiene la sesión activa) | `stopped`, `exitCode`, `outcome` |
-| `dos.history` | `limit` (int, default 20) | lista de registros sin payload |
+| `dos.capabilities` | — | root, herramientas/versiones, interfaces, monitor, sesión activa y catálogo con disponibilidad/parámetros |
+| `dos.start` | `technique` y `target` obligatorios; `port`, `rate`, `duration`, `dataSize`, `ttl`, `sourcePort`, `window`, `tos`, `dataLength` (int); `flood`, `randSource`, `portSweep`, `fragment` (bool); `tcpFlag` (enum); `sourceIp` (string); `confirmed` (bool, **obligatorio true**) | `sessionId`, `pid`, `startedAt`, `techniqueId`, `target` |
+| `dos.stop` | — (detiene la sesión activa) | `outcome`, `exitCode` |
+| `dos.history` | `limit` (int, default 20) | registros sin payload, con `options` |
 
-- `execute(ctx)` valida argv con allowlist, emite `emitOutput('stdout'|'stderr', línea)` y `emitProgress(percent, mensaje)`.
+- `dos.start` resuelve los defaults del catálogo para los argumentos omitidos y aplica las mismas validaciones que el builder local.
+- `dos.capabilities` marca las técnicas no-L4 como no disponibles con su motivo.
 - `cancel()` delega en `IDosService.stop`; el cierre de sesión remota también detiene el proceso.
 - Registrar el label `'dos' → 'DoS'` en `OperationRegistry._moduleLabels`.
 
@@ -306,9 +347,11 @@ footer solo lleva «Continuar» o el STOP. Esta regla es global (AGENTS.md y ski
 `lib/modules/remote_ui/screens/dos_ui_screen.dart`:
 
 - Cabecera + capacidades (root, binarios faltantes, interfaz monitor).
-- Selector de familia y técnica desde el catálogo (lista paginada).
+- Selector de técnica L4 desde el catálogo (las familias sin backend se muestran
+  como no disponibles en `dos.capabilities`).
 - Formulario de objetivo/parámetros con los mismos tipos del esquema.
-- Botón Iniciar (con confirmación), STOP y consola con streaming.
+- Acción Iniciar (con confirmación) y acción Detener en el app bar, y consola
+  con streaming.
 - Historial reciente.
 
 Registrar en `UiScreenRegistry` en `ioc_manager.dart` y en
@@ -317,11 +360,12 @@ Registrar en `UiScreenRegistry` en `ioc_manager.dart` y en
 ## 9. Seguridad, autorización y limpieza
 
 - **Confirmación explícita** obligatoria en UI, SDUI y control API
-  (`confirmed=true`); sin ella, `AppError.invalidOperation`.
-- **Aviso de uso autorizado** en el README y en la ayuda de la operación
-  remota; no se duplica en cada pantalla de la UI.
-- **STOP siempre disponible** durante la ejecución; también `cancel` remoto y
-  parada al cerrar la app o cambiar de feature.
+  (`confirmed=true`). No hay aceptación de riesgo separada ni
+  `highRiskAcknowledged`; la acción `Iniciar` en el app bar es la confirmación.
+- **Autorización** en el README raíz; no se pide un checkbox ni un switch en la
+  UI. La advertencia legal no se duplica en cada pantalla.
+- **`Detener` siempre disponible** en el app bar durante la ejecución; también
+  `cancel` remoto y parada al cerrar la app o cambiar de feature.
 - **Una sesión activa**: un segundo `start` devuelve `CouldNotExecute` con
   “ya hay una prueba DoS en curso”.
 - **Cleanup**: SIGINT → 5 s → SIGKILL; limpieza de hijos; se registra el
@@ -330,7 +374,7 @@ Registrar en `UiScreenRegistry` en `ioc_manager.dart` y en
   y la UI muestra una recomendación de duración/rate; el operador puede
   subirlos.
 - **Auditoría**: historial Hive + log de aplicación con inicio/fin, técnica,
-  objetivo, duración, exit code y outcome (sin payload).
+  objetivo, duración, código de salida y outcome (sin payload).
 - **Root**: la app/daemon ya corren como root (ADR 0003). Si no hay root, las
   técnicas que lo requieren se deshabilitan con motivo.
 - **Monitor mode**: no se activa desde DoS; se detecta y se exige. Si Handshake
@@ -409,7 +453,7 @@ limpio para los archivos tocados.
 ### Paso 5 — Builders amplificación
 
 - `amplification_argv_builder.dart`, specs DNS/NTP/memcached, validación de
-  hex, spoofing y doble confirmación.
+  hex, spoofing y confirmación explícita con aviso de alto riesgo.
 - **Aceptación:** payload inválido rechazado; argv sin payload en logs.
 
 ### Paso 6 — Repositorio, supervisor e historial
@@ -439,7 +483,7 @@ limpio para los archivos tocados.
 - `DosPanel` y pasos/widgets descritos en §7.
 - **Aceptación:** flujo completo en ventana 480x320 simulado
   (`DRY_DEVIL_WINDOW_WIDTH/HEIGHT`), todo con `Dd*`, scroll con controles,
-  STOP usable con touch, sin overflow.
+  `Iniciar`/`Detener` usables con touch desde el app bar, sin overflow.
 
 ### Paso 10 — DI, shell y ruta
 
@@ -448,13 +492,13 @@ limpio para los archivos tocados.
 - **Aceptación:** el módulo abre desde el shell, el cubit se crea/cierra una vez
   y no quedan procesos al volver.
 
-### Paso 11 — SDUI y control API
+### Paso 11 — SDUI y control API (implementado)
 
 - `dos_ui_screen.dart`, operaciones `dos.capabilities/start/stop/history`,
   label del módulo, registro en ambos roots.
 - **Aceptación:** `dos.capabilities` responde en el daemon; `dos.start` con
-  `confirmed=true` streamea y `dos.stop` corta; la pantalla SDUI replica el
-  flujo; GUI y headless comparten servicio.
+  `confirmed=true` inicia y `dos.stop` corta; la pantalla SDUI replica el flujo;
+  GUI y headless comparten servicio.
 
 ### Paso 12 — Revisión obligatoria
 
@@ -471,9 +515,9 @@ limpio para los archivos tocados.
 
 | Riesgo | Impacto | Mitigación |
 |---|---|---|
-| Spoofing/amplificación mal configurada | Muy alto (terceros) | Familia marcada `high`, doble confirmación, texto que distingue resolver vs víctima, payload no persistido. |
+| Spoofing/amplificación mal configurada | Muy alto (terceros) | Familia marcada `high`, confirmación explícita con aviso, texto que distingue resolver vs víctima, payload no persistido. |
 | Saturación de la Pi Zero 2 W | UI congelada, SSH caído | Una sesión, defaults bajos, consola acotada, `buildWhen`, proceso separado y corte por duración sugerido. |
-| `siege`/`mdk4` crean hijos | Huérfanos tras STOP | Supervisor con limpieza de descendientes y SIGKILL a los 5 s. |
+| `siege`/`mdk4` crean hijos | Huérfanos tras Detener | Supervisor con limpieza de descendientes y SIGKILL a los 5 s. |
 | `IProcessRunner` no soporta env/timeout | Falta control | Supervisor con `Timer` y cancelación; no se modifica la interfaz salvo necesidad justificada. |
 | Paquetes ausentes según distro | Técnicas inutilizables | Probe + estado deshabilitado con motivo; `Recommends`, no `Depends`; script tolerante. |
 | Monitor mode no activo | Wireless falla | Preflight bloquea y explica; no se activa desde DoS. |
@@ -489,14 +533,15 @@ limpio para los archivos tocados.
    de modo.
 3. **Árbol de procesos:** el supervisor limpia descendientes con `pkill -P`
    antes de escalar a SIGKILL; no se cambia `IProcessRunner` en v1.
-4. **Amplificación:** incluida con doble confirmación y advertencia; el objetivo
+4. **Amplificación:** incluida con confirmación explícita y advertencia; el objetivo
    es el amplificador y la fuente spoofeada es la víctima.
 
 ## 15. Definición de terminado
 
 - Módulo visible en el shell y usable con touch en 480x320.
 - Catálogo con las 18 técnicas y estados de disponibilidad correctos.
-- Confirmación, STOP, cancelación y cleanup verificados.
+- Confirmación, acción `Detener` en el app bar, cancelación y cleanup
+  verificados.
 - Historial Hive con retención y sin payloads.
 - Paridad SDUI y control API (catálogo + start/stop/history) en GUI y daemon.
 - `flutter analyze` limpio.

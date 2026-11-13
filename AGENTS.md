@@ -109,11 +109,14 @@ normal → ventana).
   configurable: es la presentación según el tamaño de pantalla. En desarrollo,
   `DRY_DEVIL_WINDOW_WIDTH`/`HEIGHT` fuerza una ventana para emular el LCD.
 - **Touch-first, botones grandes**: tamaño mínimo táctil 48 lpx (`AppConstants.minTouchTarget`).
-- **Navegación «Atrás» siempre en el app bar**: en cualquier wizard o
-  subpantalla, la acción de volver vive en la cabecera del shell (chevron
-  izquierdo, como Nmap/Vulnerabilidades/DoS), nunca en el footer del panel. El
-  footer se reserva para la acción primaria («Continuar»), el inicio o el STOP.
-  No dupliques el botón Atrás en el cuerpo.
+- **Navegación Atrás y Siguiente en el app bar**: en cualquier wizard o
+  subpantalla, las acciones de volver y avanzar viven en la cabecera del shell
+  (chevrons izquierdo/derecho, como Nmap/Vulnerabilidades/DoS), nunca en el
+  footer del panel. El footer solo lleva acciones primarias no navegables
+  (iniciar, detener) cuando correspondan; **en DoS L4 `Iniciar` y `Detener`
+  viven en el app bar**, no en el footer ni en el cuerpo, y no se duplican. No
+  dupliques «Atrás», «Continuar/Siguiente» ni las acciones primarias en el
+  cuerpo.
 - **Sin textos redundantes junto a controles**: si un botón o icono ya expresa
   la acción (flecha = siguiente, check = elegido, stop = detener), no repitas
   «Siguiente»/«Elegir»/«Atrás» en texto adyacente. Dejá solo metadatos que
@@ -122,13 +125,26 @@ normal → ventana).
   contenido no cabe, pero **todo** scroll debe envolverse en `DdScrollArea`
   (barra visible + botones arriba/abajo). No uses `ListView`/`ScrollView`
   crudos. La navegación de listas también puede hacerse con `DdDpad` o botones.
-- **Nmap sin teclado**: la feature Nmap es 100 % táctil. No reintroduzcas
-  `DdTextField` ni modos de texto. Usa `DdNumberSpinner` para la IP,
-  `DdNumberStepper` para números (con repetición acelerada), y botones/toggles
-  para el resto. Las opciones simples van desplegadas; las avanzadas, en un
-  panel `Opciones avanzadas` plegado al final del paso. Los botones de
-  repetición del selector IP y de los steppers usan 36–40 px para caber en la
-  LCD; es una excepción intencional al mínimo táctil general.
+- **Nmap touch-first, teclado opcional**: la feature Nmap se opera con touch y
+  sin teclado por defecto. Usa `DdNumberSpinner` para la IP, `DdNumberStepper`
+  para números (con repetición acelerada), y botones/toggles para el resto. No
+  uses un campo de texto como único mecanismo ni vuelvas a modos de texto. Todo
+  campo de valor debe poder editarse a mano al tocarlo, con la misma validación
+  que los steppers; el teclado es opcional y nunca el único camino. En los
+  selectores de IP/MAC cada octeto/byte es un campo editable directamente al
+  tocarlo: no se agrega un botón de lápiz ni un diálogo de dirección completa
+  como camino principal. Las opciones
+  simples van desplegadas; las avanzadas, en un panel `Opciones avanzadas`
+  plegado al final del paso. Los botones de repetición del selector IP y de los
+  steppers usan 36–40 px para caber en la LCD; es una excepción intencional al
+  mínimo táctil general.
+- **Cobertura de opciones del backend**: todas las opciones operativas que
+  afecten la prueba y que acepte la versión soportada del binario deben poder
+  seleccionarse desde Dry Devil, no quedar solo en la CLI. Por ejemplo
+  `--flood`, `--rand-source`, `-p ++1`, `-X` (Xmas) u otras. Las avanzadas van en
+  `Opciones avanzadas` con ayuda, validación, conflictos resueltos (por ejemplo
+  `--flood` vs `-i`) y vista previa del argv. No dejes una opción operativa
+  clave solo para la terminal.
 - **Muy eficiente en memoria**: el objetivo de referencia es una Pi Zero 2 W
   (512 MB RAM), aunque la app corra en cualquier Linux.
   - Evita rebuilds innecesarios; usa `BlocBuilder` con `buildWhen` cuando aporte.

@@ -106,8 +106,9 @@ flowchart TD
    paso, sus archivos y los contratos relevantes. No recibe el plan completo ni
    el resumen completo. Devuelve `DONE` o `BLOCKED` en 12 líneas.
 4. **Revisar UI, headless y SDUI.** Al terminar los pasos, `ui-reviewer`
-   valida textos redundantes, acciones duplicadas, «Atrás» en el app bar y
-   overflow en 480x320; después `headless-reviewer` y `sdui-reviewer` validan
+   valida textos redundantes, acciones duplicadas, «Atrás» y «Siguiente» en el
+   app bar, footer sin navegación y overflow en 480x320; después
+   `headless-reviewer` y `sdui-reviewer` validan
    que el cambio funcione sin Flutter y que sea visible por la UI remota. Un
    `FAIL` vuelve al `implementer`.
 5. **Verificar al final.** `verifier` corre `./scripts/check_full.sh` (analyze +
@@ -121,8 +122,8 @@ flowchart TD
 Todo cambio de UI o funcionalidad pasa por tres revisores antes del `verifier`:
 
 - **`ui-reviewer`**: revisa el diff de UI y detecta textos redundantes junto a
-  botones/iconos, acciones duplicadas, «Atrás» fuera del app bar, overflow en
-  480x320 y widgets crudos. Checklist:
+  botones/iconos, acciones duplicadas, «Atrás»/«Siguiente» fuera del app bar,
+  footer con navegación, overflow en 480x320 y widgets crudos. Checklist:
   [`.opencode/agents/ui-reviewer.md`](../.opencode/agents/ui-reviewer.md).
 - **`headless-reviewer`**: comprueba que el camino daemon/CLI funcione sin
   Flutter, sin X y sin variables de la UI. Checklist:

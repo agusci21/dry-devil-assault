@@ -6,55 +6,105 @@
 
 ## Estado actual
 
-**Fase UI con backend simulado.** Están implementados el modelo de dominio, el
-catálogo de las 18 técnicas, los builders de argv, el contrato `IDosService` con
-su implementación `MockDosService`, el `DosCubit`, la pantalla local `DosPanel`
-y el registro en DI/shell. El mock simula capacidades, una sesión de 12 s,
-logs, parada e historial en memoria; **no lanza procesos reales**.
+**Backend real de transporte (L4) con opciones avanzadas, SDUI/control API y
+entrada híbrida, 2026-11-13.** Están implementados el modelo de dominio, el
+catálogo de las 18 técnicas, los builders de argv, `DosService` real,
+`DosToolProbe`, `DosRepository`, `DosProcessSupervisor`,
+`DosHistoryRepository` con Hive, el `DosCubit`, la pantalla local `DosPanel` y
+el registro en DI/shell.
 
-Todavía **no** hay repositorio, supervisor de procesos, Hive, SDUI, control API
-ni provisioning de binarios. Ver [`plan.md`](plan.md) para el pipeline completo.
+- **Ejecución real solo para `DosFamily.transport`:** `syn_flood`, `udp_flood`
+  e `icmp_flood` con `hping3`; `tcp_connect_flood` con `nping` (paquete
+  `nmap`).
+- **Opciones avanzadas L4:** `flood`, `randSource`, `portSweep`, `tcpFlag`
+  (`syn`/`ack`/`fin`/`rst`/`push`/`urg`/`xmas`/`ymas`), `dataSize`, `ttl`,
+  `sourcePort`, `window`, `fragment` y `tos` en `hping3`; `sourceIp`,
+  `sourcePort`, `ttl` y `dataLength` en `nping`.
+- **SDUI y control API implementados:** `dos.capabilities`, `dos.start`,
+  `dos.stop` y `dos.history`, más la pantalla remota `dos` en el menú.
+- **Entrada híbrida:** `DdEditableValue`, steppers/spinners con edición manual y
+  edición directa de cada octeto/byte de IP/MAC al tocarlo (sin lápiz ni diálogo
+  de dirección completa).
+- **Historial con opciones:** `DosRunRecord.options` guarda los flags primitivos
+  de cada corrida, sin payloads.
+- **IP objetivo por defecto:** la primera IPv4 local no loopback/link-local, con
+  preferencia RFC1918; fallback `127.0.0.1` (o `192.168.1.1` en amplificación).
+  No pisa una edición manual del operador.
+- **Sin switch de riesgo ni de autorización:** no existe
+  `highRiskAcknowledged` en DoS ni checkbox de autorización en Router Audit. La
+  autorización se declara en el `README` raíz y la acción `Iniciar` en el app
+  bar es la confirmación.
+- Las familias L7, recursos, inalámbrico y amplificación siguen declaradas en el
+  catálogo, pero quedan **deshabilitadas** con
+  `DosTechniqueCatalog.pendingBackendReason` (`Backend pendiente para esta
+  familia.`).
+- El probe real usa `id -u`, `which hping3`, `which nping` y una versión
+  tolerante (`--version`, luego `-v`). Un binario ausente es un estado normal,
+  no un fallo.
+- Root es requisito de las cuatro técnicas L4 según el catálogo. `hping3` puede
+  no estar instalado; en ese caso sus técnicas aparecen deshabilitadas con el
+  motivo.
+- El supervisor mantiene **una sola sesión**, limita la consola a 20 líneas/s,
+  corta por duración y detiene con `interrupt()` (SIGINT); si el proceso no sale
+  en 3 s, fuerza SIGKILL con `forceKill()` y espera 1 s más. El total (4 s)
+  queda dentro del timeout de 5 s de `AppShutdownCoordinator`.
+- El historial persiste en la caja Hive `dos_history`, con retención de 50
+  registros y lectura tolerante (`DosRunRecord.fromJson`).
+- No se exponen payloads en logs ni en el historial.
 
-## Flujo de usuario previsto
+`MockDosService` sigue en el árbol como referencia/smoke, pero **ya no se
+registra en producción**: `IoC` inyecta `DosService`. Ver [`plan.md`](plan.md)
+para el alcance de las familias que aún no tienen backend.
+
+## Flujo de usuario
 
 1. El operador elige la familia (L4, L7, recursos, inalámbrico o amplificación).
-2. El catálogo filtra las técnicas. Las no disponibles aparecen deshabilitadas
-   con el motivo (root, binario ausente, interfaz o modo monitor).
-3. Se configura el objetivo: host/puerto/ruta para HTTP, IP para L4 y
-   amplificación, BSSID y cliente para inalámbrico.
-4. Se ajustan los parámetros declarativos (`DosParamSpec`): duración, tasa,
-   concurrencia, intervalo, payload, etc.
-5. La confirmación muestra técnica, objetivo, duración, tasa, interfaz y la
-   advertencia de uso autorizado (documentada en este README, no duplicada en
-   la UI). Amplificación exige una confirmación extra de spoofing.
-6. La ejecución muestra la consola en vivo y un STOP siempre visible. El
-   supervisor futuro corta con SIGINT y, a los 5 s, SIGKILL.
-7. Al terminar queda un registro en el historial **sin payloads**.
+2. El catálogo filtra las técnicas. Las familias sin backend aparecen
+   deshabilitadas con el motivo; dentro de transporte, una técnica se deshabilita
+   si falta root o el binario.
+3. Se configura el objetivo. Para L4 es una IP y, cuando aplica, un puerto. La IP
+   arranca en la IP local detectada (RFC1918 si hay); si el operador la edita,
+   la detección no la vuelve a pisar.
+4. Se ajustan los parámetros declarativos (`DosParamSpec`): para L4, duración,
+   tasa y, en **Opciones avanzadas**, los flags de la sección
+   [Builders y seguridad](#builders-y-seguridad).
+5. La confirmación muestra técnica, objetivo, duración, tasa, flags activos,
+   interfaz y el nivel de riesgo. La advertencia de uso autorizado vive en este
+   README, no se duplica en la UI, y no hay switch de aceptación de riesgo: la
+   acción `Iniciar` en el app bar es la confirmación.
+6. La ejecución real muestra la consola en vivo y el estado; la acción
+   `Detener` vive en el app bar, no en el cuerpo ni en el footer. El supervisor
+   corta con SIGINT y, si hace falta, fuerza SIGKILL dentro de los 4 s de gracia
+   (por debajo del timeout de 5 s del apagado); el corte por duración también
+   termina la sesión.
+7. Al terminar queda un registro en el historial Hive **sin payloads**, con los
+   flags operativos en `options`.
 
 ## Cadena de responsabilidades
 
 ```mermaid
 flowchart TD
     UI[DosPanel<br/>UI local] --> C[DosCubit]
-    SDUI[SDUI dos_ui_screen futuro] --> S[IDosService]
-    API[dos.capabilities/start/stop futuro] --> S
-    C --> S
+    C --> S[IDosService<br/>DosService]
     S --> CAT[DosTechniqueCatalog]
     CAT --> SPEC[DosTechniqueSpec]
     CAT --> AVAIL[DosTechniqueAvailability]
     CAT -->|builderFor| B[IDosArgvBuilder]
     B --> ARGV[List String argv]
-    S -. fase actual .-> M[MockDosService<br/>capacidades + sesión + historial]
-    S -. fase futura .-> SUP[DosProcessSupervisor]
-    SUP --> RUN[IProcessRunner]
-    M --> H[Historial en memoria]
+    S --> SUP[DosProcessSupervisor]
+    SUP --> R[IDosRepository<br/>DosRepository]
+    R --> RUN[IProcessRunner]
+    R --> PROBE[IDosToolProbe<br/>DosToolProbe]
+    S --> HR[IDosHistoryRepository<br/>DosHistoryRepository]
+    HR --> HIVE[(Hive dos_history<br/>HiveDosHistoryStore)]
+    SDUI[SDUI dos_ui_screen] --> S
+    API[Control API dos.*] --> S
 ```
 
-`IDosService` ya existe y `MockDosService` lo implementa. La UI y el cubit
-consumen ese contrato; SDUI y control API podrán usar el mismo servicio cuando
-se implementen. El mock devuelve capacidades, logs y resultados ficticios; no
-lanza procesos ni toca el sistema. Los builders de argv ya están listos para el
-supervisor real.
+`DosService` orquesta el catálogo, el probe, los builders, el supervisor y el
+historial. `DosRepository` es el límite de I/O de procesos y capacidades;
+`DosHistoryRepository` lo es de persistencia. SDUI y la control API entran por
+el mismo `IDosService`, no por el cubit.
 
 ## Estados del wizard
 
@@ -68,7 +118,7 @@ stateDiagram-v2
     configuringTarget --> configuringParams: objetivo válido
     configuringParams --> confirming: parámetros válidos
     confirming --> configuringParams: editar
-    confirming --> running: Iniciar prueba
+    confirming --> running: Iniciar (app bar)
     running --> finished: completed
     running --> failed: failed / error de arranque
     running --> finished: cancelled / interrupted
@@ -84,7 +134,7 @@ rechaza.
 
 | Falla | `AppError` | UI |
 |---|---|---|
-| Técnica desconocida | `InvalidOperation('dos_invalid_technique')` | `DdAlert` y sin ejecución |
+| Técnica desconocida | `InvalidOperation('dos_unknown_technique')` | `DdAlert` y sin ejecución |
 | Objetivo vacío o inválido | `InvalidOperation('dos_invalid_target')` | Campo marcado, avance deshabilitado |
 | Puerto fuera de rango | `InvalidOperation('dos_invalid_port')` | `DdAlert` con el campo |
 | Tasa inválida | `InvalidOperation('dos_invalid_rate')` | `DdAlert` |
@@ -97,61 +147,215 @@ rechaza.
 | Fuente spoofeada inválida | `InvalidOperation('dos_invalid_spoof_source')` | `DdAlert` |
 | Payload no permitido | `InvalidOperation('dos_invalid_payload')` | Selector restringido a la allowlist |
 | Cantidad inválida | `InvalidOperation('dos_invalid_count')` | `DdAlert` |
+| Familia sin backend | `InvalidOperation('dos_family_pending_backend')` | Técnicas de la familia deshabilitadas con el motivo |
 | Binario ausente | `DosTechniqueAvailability.unavailable` | Técnica deshabilitada con motivo |
 | Falta root | `DosTechniqueAvailability.unavailable` | Técnica deshabilitada con motivo |
 | Falta modo monitor | `DosTechniqueAvailability.unavailable` | Instructivo y bloqueo |
+| Técnica no disponible al iniciar | `CouldNotExecute('dos_unavailable', details: motivo)` | Consola con el motivo |
 | Sesión activa | `CouldNotExecute('dos_session_already_running')` | Aviso, no inicia otra |
 | Confirmación ausente | `InvalidOperation('dos_confirmation_required')` | Bloqueo del `start` |
-| Riesgo alto no aceptado | `InvalidOperation('dos_high_risk_unacknowledged')` | Botón deshabilitado |
-| El proceso no arranca | `CouldNotExecute('dos_start_failed')` (futuro) | Consola con error |
+| Bandera TCP inválida | `InvalidOperation('dos_invalid_tcpFlag')` | `DdAlert` y avance deshabilitado |
+| Datos/TTL/puerto origen/ventana/TOS inválidos | `InvalidOperation('dos_invalid_dataSize' / 'dos_invalid_ttl' / 'dos_invalid_sourcePort' / 'dos_invalid_window' / 'dos_invalid_tos')` | `DdAlert` con el campo |
+| IP de origen o payload nping inválidos | `InvalidOperation('dos_invalid_sourceIp' / 'dos_invalid_dataLength')` | `DdAlert` con el campo |
+| Sin sesión activa al detener | `InvalidOperation('dos_no_active_session')` | Aviso, no hay nada que detener |
+| El proceso no arranca | `CouldNotExecute('dos_start_failed')` | Consola con error |
+| El proceso falla o sale con código ≠ 0 | `dos_process_failed` en el evento/registro | Resultado `failed` con el código |
 
-Los builders actuales **solo** emiten `dos_invalid_<campo>`; los errores de
-capacidad y de proceso los añadirá el servicio en los pasos 6–7.
+Los builders emiten `dos_invalid_<campo>`. `DosService` añade
+`dos_unknown_technique`, `dos_family_pending_backend`, `dos_unavailable` y
+`dos_confirmation_required`; el supervisor y el repositorio aportan
+`dos_session_already_running`, `dos_start_failed` y `dos_process_failed`.
+
+La SDUI y la control API traducen los `AppError` remotos al mismo texto en
+español que la UI local (`dosErrorMessage`, Dart puro en
+`lib/modules/dos/entities/dos_error_text.dart`); nunca muestran códigos `dos_*`
+ni `details` de infraestructura. Una sesión iniciada desde la UI local se puede
+detener desde remoto: al abrir la pantalla SDUI, `activeSessionId` la deja en
+estado `running` con la acción `Detener`.
 
 ## Catálogo v1
 
-| Familia | Técnicas |
-|---|---|
-| Transporte | `syn_flood`, `udp_flood`, `icmp_flood`, `tcp_connect_flood` |
-| Aplicación | `http_flood`, `slowloris`, `slow_read`, `slow_post` |
-| Recursos | `dhcp_starvation`, `arp_flood`, `mac_flood`, `tcp_exhaustion` |
-| Inalámbrico | `deauth_flood`, `auth_flood`, `beacon_flood` |
-| Amplificación | `dns_amplification`, `ntp_amplification`, `memcached_amplification` |
+| Familia | Técnicas | Estado |
+|---|---|---|
+| Transporte | `syn_flood`, `udp_flood`, `icmp_flood`, `tcp_connect_flood` | **Backend real** |
+| Aplicación | `http_flood`, `slowloris`, `slow_read`, `slow_post` | Declaradas; backend pendiente |
+| Recursos | `dhcp_starvation`, `arp_flood`, `mac_flood`, `tcp_exhaustion` | Declaradas; backend pendiente |
+| Inalámbrico | `deauth_flood`, `auth_flood`, `beacon_flood` | Declaradas; backend pendiente |
+| Amplificación | `dns_amplification`, `ntp_amplification`, `memcached_amplification` | Declaradas; backend pendiente |
 
 Defaults conservadores: **duración 30 s**, **tasa 100 pps**, **concurrencia
-10**. El operador puede subirlos; no hay topes duros de producto.
+10**. El operador puede subirlos hasta los máximos de validación del catálogo
+(**1.000.000 pps** y **86.400 s**); no hay topes de producto más allá de esos
+límites.
 
 ## Builders y seguridad
 
 - Cada builder devuelve `Result<List<String>>`: argv como tokens separados,
   nunca una cadena para un shell.
-- En hping3 la tasa se traduce a `-i u<microsegundos>`; solo sin tasa se usa
-  `--flood`.
+- En hping3 `flood=true` emite `--flood` e **ignora la tasa**; sin flood la
+  tasa se traduce a `-i u<microsegundos>`.
+- `portSweep=true` emite `-p ++1` e **ignora el puerto fijo**. `tcpFlag`
+  reemplaza al `-S` por defecto: `syn`→`-S`, `ack`→`-A`, `fin`→`-F`,
+  `rst`→`-R`, `push`→`-P`, `urg`→`-U`, `xmas`→`-X`, `ymas`→`-Y`.
+- `randSource=true` agrega `--rand-source` y solo existe en las tres técnicas
+  `hping3`; `tcp_connect_flood` no lo expone. Los valores `0` de `ttl`,
+  `dataSize`, `sourcePort`, `window`, `tos` y `dataLength` significan «valor del
+  sistema» y no emiten flag.
+- Los conflictos se resuelven igual en la UI y en el camino remoto, y la vista
+  previa muestra el argv que se ejecuta.
+- `tcp_connect_flood` usa `nping --tcp-connect -p <puerto> --rate <tasa>
+  --count <rate × duración>`; el `--count` se acota a 1..10.000.000 para que la
+  prueba no termine a los 5 paquetes.
 - L7 no acepta una URL libre: se compone `http://<target>:<port><path>` a partir
-  de `port` y un `path` con choices (`/`, `/login`, `/api`, `/search`).
+  de `port` y un `path` con choices (`/`, `/login`, `/api`, `/search`). Su
+  ejecución queda pendiente hasta habilitar la familia.
 - `slowhttptest` usa `-H|-X|-B -c -r -i -l -u`, **sin** `-p` de puerto.
 - Amplificación no acepta hex libre: un `payload` de tipo payload elige
   `dns_any`, `ntp_monlist` o `memcached_stats` y el builder emite `-E` con una
-  ruta simulada (`dry-devil-payloads/<payload>.bin`). El archivo real lo
-  materializará el supervisor en una fase posterior; no se persiste el payload.
+  ruta simulada (`dry-devil-payloads/<payload>.bin`). La familia sigue
+  deshabilitada; no se materializan payloads ni se persisten.
 - El objetivo de amplificación es el resolver/amplificador; `spoofSource` es la
   víctima.
+- No se escriben payloads, credenciales ni rutas locales en logs ni en el
+  historial. El historial sí guarda el objetivo, los parámetros operativos
+  (puerto, tasa, duración, interfaz, BSSID y `spoofSource` cuando apliquen) y
+  los flags primitivos de L4 en `DosRunRecord.options`.
+
+## Guía rápida: impacto y puerto
+
+No hay una técnica «universalmente más devastadora»: el impacto depende del
+cuello de botella del objetivo (CPU, conntrack/NAT, enlace o servicios).
+
+| Técnica | Cuello de botella típico | Puerto por defecto | Tasa máxima del catálogo |
+|---|---|---|---|
+| `syn_flood` | CPU y tabla de conntrack del router/NAT | TCP 80 | 1.000.000 pps |
+| `udp_flood` | Enlace y servicios UDP | UDP 53 | 1.000.000 pps |
+| `icmp_flood` | CPU/enlace si ICMP no está filtrado | sin puerto | 1.000.000 pps |
+| `tcp_connect_flood` | Sockets y conntrack con handshake completo | TCP 80 | 1.000.000 pps solicitados; `nping` suele quedar por debajo |
+
+La configuración más agresiva disponible hoy en la app es un **SYN flood contra
+el gateway** con `flood` (sin pausa, ignora la tasa) o con una tasa alta
+(**1.000.000 pps**), puerto **80** (o **443** si el panel administrado usa
+HTTPS) y una duración controlada. No garantiza la caída: `--flood` depende del
+kernel, el enlace y el hardware del equipo auditor, y la Pi Zero 2 W o el
+portátil pueden saturarse antes que el objetivo.
+
+El puerto **80** es el default de SYN y TCP connect, no una regla mágica: un
+puerto abierto suele consumir más estado (conexiones half-open o completas) que
+uno cerrado. UDP usa **53** por defecto; UDP/80 solo tiene sentido si hay un
+servicio UDP escuchando ahí.
+
+Cómo medir en la red auditada:
+
+1. Tomar una línea base (pérdida, latencia, CPU y estado del panel del router).
+2. Empezar con una tasa baja y una duración corta.
+3. Observar pérdida, latencia y respuesta del panel; subir la tasa por pasos.
+4. Registrar cada escalón en el historial.
+
+El ataque más agresivo no siempre es el que más paquetes manda: saturar el
+propio enlace o la Pi puede hacer que el router ni se entere. El origen
+aleatorio por paquete (`--rand-source`) es una opción avanzada que puede generar
+tormentas ARP y respuestas hacia terceros; ver
+[`technical-debt.md`](technical-debt.md) §1.
+
+## Por qué un SYN flood al router puede no cortar Internet
+
+Un SYN flood contra la IP LAN del router y su puerto 80/443 **no garantiza**
+tumbar el forwarding NAT ni el enlace WAN: solo presiona ese servicio o plano de
+control. El router puede seguir enrutando paquetes aunque su panel HTTP esté
+saturado.
+
+- **La tasa es un objetivo, no una garantía.** Una Pi Zero 2 W o un portátil por
+  Wi-Fi no alcanzan 1.000.000 pps reales: el cuello de botella es la CPU, la NIC
+  o el propio Wi-Fi del equipo auditor.
+- **La tasa conservadora por defecto (100 pps) no busca tumbar nada.** Para un
+  esfuerzo real usá `Opciones avanzadas` → `Flood` o una tasa alta, ejecutá como
+  root y, si se puede, usá Ethernet en lugar de Wi-Fi.
+- **Verificá el target:** la IP LAN del router (p. ej. `192.168.1.1`), no la IP
+  local del dispositivo; puerto 80/443; el proceso real con
+  `pgrep -af 'hping3|nping'`; la interfaz con `ip -s link`; y los logs de la app.
+- **`--rand-source` en una LAN compartida puede causar tormentas ARP.** No lo
+  uses a ciegas: afecta a otros equipos del segmento, no solo al objetivo.
+- **Si el router tiene protección u offload, puede seguir navegando.** Eso no es
+  un fallo del código ni una garantía de caída: es el comportamiento esperado de
+  un equipo con hardware o mitigaciones dedicadas.
+- **Para cortar Internet desde la LAN** puede hacer falta saturar el enlace WAN o
+  el data plane, o usar otro vector (inalámbrico/ARP); un flood a un puerto de
+  gestión L4 no lo garantiza.
 
 ## Qué falta
 
-1. Probe real de herramientas/root/interfaces/monitor (hoy simulado).
-2. Repositorio, supervisor de procesos e historial Hive.
-3. Preflight real y ejecución de argv en `IDosService` (hoy `MockDosService`).
-4. SDUI y control API.
-5. Revisión headless/SDUI y gate opcional.
+El apagado global ya está cubierto: `DosProcessSupervisor.dispose()` se registra
+en `IAppShutdownCoordinator`; si hay una sesión activa la detiene con SIGINT y
+fuerza SIGKILL dentro del timeout de 5 s.
 
-## Cómo probar la fase actual
+1. Backend real de las familias L7, recursos, inalámbrico y amplificación; hoy
+   están declaradas y deshabilitadas con `Backend pendiente para esta familia.`.
+2. Provisioning de `hping3` y `nmap`/`nping` (paquetes, pantalla de software y
+   script de instalación); hoy solo se detectan.
+3. Cobertura de las opciones de los binarios de esas familias cuando exista
+   backend. La cobertura de L4 y la entrada híbrida ya están implementadas; ver
+   [`technical-debt.md`](technical-debt.md) §2 y §3.
 
-1. Abrir el shell y elegir **DoS** en el menú.
-2. Elegir una familia y una técnica disponible. Las técnicas que dependen de
-   `siege` o `macof` aparecen deshabilitadas en el mock.
-3. Configurar el objetivo con los spinners (sin teclado), revisar parámetros y
-   confirmar. Las técnicas de alto riesgo piden aceptar el riesgo.
-4. `Iniciar prueba` arranca la simulación de 12 s; la consola muestra líneas
-   periódicas y `Detener (STOP)` cancela. Al terminar, el historial queda
-   disponible en memoria.
+## Control API
+
+Las cuatro operaciones comparten `IDosService` con la UI local y se registran
+bajo el label `dos`:
+
+| Acción | Argumentos principales | Salida |
+|---|---|---|
+| `dos.capabilities` | — | root, herramientas/versiones, interfaces, monitor y sesión activa |
+| `dos.start` | `technique` y `target` obligatorios; `port`, `rate`, `duration`, `dataSize`, `ttl`, `sourcePort`, `window`, `tos`, `dataLength`, `flood`, `randSource`, `portSweep`, `fragment`, `tcpFlag`, `sourceIp`; `confirmed` obligatorio `true` | `sessionId`, `pid`, `startedAt`, `techniqueId`, `target` |
+| `dos.stop` | — (detiene la sesión activa) | `outcome`, `exitCode` |
+| `dos.history` | `limit` (int, default 20) | registros sin payload, con `options` |
+
+`dos.capabilities` responde también en el daemon headless. `dos.start` sin
+`confirmed=true` devuelve `dos_confirmation_required`; no hay un flag de
+aceptación de riesgo aparte. La pantalla remota `dos` replica el flujo de la UI
+local (técnica L4, objetivo, parámetros, confirmación, consola, `Detener` en el
+app bar e historial).
+
+## Entrada híbrida
+
+- Cada campo de valor se ajusta con `DdNumberStepper`/`DdNumberSpinner` (con
+  repetición acelerada) y también se edita a mano con `DdEditableValue`.
+- El selector de IP y el de MAC editan cada octeto/byte directamente al tocar su
+  valor; no hay lápiz ni diálogo de dirección completa. La validación es la
+  misma en ambos caminos (flechas y edición manual).
+- El teclado es opcional: el flujo 100 % táctil sigue existiendo y no se exige
+  ningún campo de texto como único mecanismo.
+- El patrón se usa en DoS, Nmap, Hashcat, Handshake, Vulnerabilidades, Settings y
+  los selectores de IP/MAC.
+
+## Cómo probar
+
+Requisitos: ejecutar como **root** y tener instalados `hping3` (SYN/UDP/ICMP) y
+`nmap`/`nping` (TCP connect). El target de campo corre la app como root; en el
+portátil, sin root, las cuatro técnicas L4 aparecen deshabilitadas.
+
+1. Abrir el shell y elegir **DoS** en el menú (ventana 480x320 o
+   `DRY_DEVIL_WINDOW_WIDTH/HEIGHT` para emular el LCD).
+2. Elegir **Transporte** y una técnica. Las familias no-transporte aparecen
+   deshabilitadas con `Backend pendiente para esta familia.`.
+3. Comprobar que el objetivo arranca en la IP local detectada (no loopback) y
+   que editar la IP a mano sobrevive a un cambio de paso.
+4. Configurar una prueba corta a `127.0.0.1` con duración y tasa bajas y, en
+   TCP/UDP, un puerto local. Confirmar con la acción `Iniciar` del app bar (no
+   hay switch de autorización ni de riesgo).
+5. En **Opciones avanzadas**, probar `--flood` (la tasa se ignora),
+   `--rand-source` (solo hping3), `-p ++1` (puerto rotativo) y `tcpFlag = xmas`
+   (`-X`). Verificar los flags activos en la confirmación.
+6. `Iniciar` (app bar) debe mostrar la consola real con líneas acotadas a 20/s.
+   Probar la acción `Detener` también en el app bar y verificar que no queden
+   procesos: `pgrep -af 'hping3|nping'`.
+7. Dejar terminar otra prueba por duración y comprobar que el historial aparece
+   tras reiniciar la app (caja Hive `dos_history`, máximo 50 registros, sin
+   payloads, con `options`).
+8. Desde SDUI/control API: `dos.capabilities`, `dos.start` con
+   `confirmed=true`, `dos.stop` y `dos.history`; la pantalla remota `dos` debe
+   replicar el flujo y `Detener` debe cortar el mismo proceso.
+
+> Los switches de aceptación de riesgo/autorización se eliminaron de DoS
+> (`highRiskAcknowledged`) y de Router Audit (`acknowledged`). La autorización
+> se declara en el `README` raíz y la acción `Iniciar` en el app bar es la
+> confirmación.

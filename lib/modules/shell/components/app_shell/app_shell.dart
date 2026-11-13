@@ -686,7 +686,11 @@ class _AppShellState extends State<AppShell> {
             buildWhen: (previous, current) =>
                 previous.phase != current.phase ||
                 previous.technique != current.technique ||
-                previous.family != current.family,
+                previous.family != current.family ||
+                previous.target != current.target ||
+                previous.params != current.params ||
+                previous.isStarting != current.isStarting ||
+                previous.isStopping != current.isStopping,
             builder: (context, dosState) => _buildDosHeader(
               state,
               compact,
@@ -1265,8 +1269,9 @@ class _AppShellState extends State<AppShell> {
     );
   }
 
-  /// App bar for the DoS wizard: mirrors the Nmap/Vulnerabilidades chevron so
-  /// the back action lives in the shell header instead of the panel footer.
+  /// App bar for the DoS wizard: mirrors the Nmap/Vulnerabilidades chevrons so
+  /// both back and next actions live in the shell header instead of the panel
+  /// footer.
   Widget _buildDosHeader(
     AppShellState state,
     bool compact, {
@@ -1324,6 +1329,49 @@ class _AppShellState extends State<AppShell> {
               ],
             ),
           ),
+          if (dosState.canGoNext) ...[
+            Semantics(
+              button: true,
+              label: 'Paso siguiente',
+              child: DdIconButton(
+                key: const ValueKey<String>('dos-step-next'),
+                icon: Icons.chevron_right,
+                size: controlSize,
+                onPressed: cubit.next,
+              ),
+            ),
+            const SizedBox(width: DdSpacing.xs),
+          ],
+          if (dosState.phase == DosPhase.confirming)
+            Semantics(
+              button: true,
+              label: 'Iniciar',
+              child: Tooltip(
+                message: 'Iniciar',
+                child: DdIconButton(
+                  key: const ValueKey<String>('dos-start'),
+                  icon: Icons.play_arrow,
+                  size: controlSize,
+                  selected: dosState.canStart,
+                  onPressed: dosState.canStart ? cubit.start : null,
+                ),
+              ),
+            )
+          else if (dosState.phase == DosPhase.running)
+            Semantics(
+              button: true,
+              label: 'Detener',
+              child: Tooltip(
+                message: 'Detener',
+                child: DdIconButton(
+                  key: const ValueKey<String>('dos-stop'),
+                  icon: Icons.stop_circle_outlined,
+                  size: controlSize,
+                  danger: !dosState.isStopping,
+                  onPressed: dosState.isStopping ? null : cubit.stop,
+                ),
+              ),
+            ),
           SizedBox(width: gap),
           PowerDial(
             cubit: widget.powerCubit,

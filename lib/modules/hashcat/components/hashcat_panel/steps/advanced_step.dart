@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:dry_devil/application/theme/app_theme.dart';
 import 'package:dry_devil/core/widgets/dd_alert.dart';
@@ -47,6 +48,24 @@ final class AdvancedStep extends StatelessWidget {
             decrementKey: const ValueKey<String>('hash-mode-decrement'),
             incrementKey: const ValueKey<String>('hash-mode-increment'),
             onStep: _stepHashMode,
+            editValue: '$effectiveMode',
+            onValueSubmitted: (raw) {
+              final parsed = int.tryParse(raw.trim());
+              if (parsed == null) return;
+              cubit.setHashModeOverride(parsed <= 0 ? null : parsed);
+            },
+            validate: (raw) {
+              final parsed = int.tryParse(raw.trim());
+              if (parsed == null) return 'Ingresá un número (0 = auto)';
+              if (parsed < minHashMode || parsed > maxHashMode) {
+                return 'Usá $minHashMode–$maxHashMode';
+              }
+              return null;
+            },
+            keyboardType: TextInputType.number,
+            inputFormatters: <TextInputFormatter>[
+              FilteringTextInputFormatter.digitsOnly,
+            ],
           ),
           const SizedBox(height: DdSpacing.xs),
           DdText(
@@ -102,6 +121,25 @@ final class AdvancedStep extends StatelessWidget {
                   'temp-threshold-increment',
                 ),
                 onStep: _stepTempThreshold,
+                editValue: '${state.tempThresholdC}',
+                onValueSubmitted: (raw) {
+                  final parsed = int.tryParse(raw.trim());
+                  if (parsed == null) return;
+                  cubit.setTempThreshold(parsed);
+                },
+                validate: (raw) {
+                  final parsed = int.tryParse(raw.trim());
+                  if (parsed == null) return 'Ingresá un número';
+                  if (parsed < minTempThresholdC ||
+                      parsed > maxTempThresholdC) {
+                    return 'Usá $minTempThresholdC–$maxTempThresholdC °C';
+                  }
+                  return null;
+                },
+                keyboardType: TextInputType.number,
+                inputFormatters: <TextInputFormatter>[
+                  FilteringTextInputFormatter.digitsOnly,
+                ],
               ),
             ),
           ),

@@ -47,6 +47,7 @@ final class DosSessionLog extends DosSessionEvent {
     required this.text,
     this.isError = false,
     this.progress,
+    this.sessionId,
   });
 
   final String text;
@@ -54,6 +55,9 @@ final class DosSessionLog extends DosSessionEvent {
 
   /// Optional 0..1 progress for techniques that report it.
   final double? progress;
+
+  /// Session that produced this line, when known.
+  final String? sessionId;
 }
 
 final class DosSessionFinished extends DosSessionEvent {
@@ -61,9 +65,17 @@ final class DosSessionFinished extends DosSessionEvent {
     required this.outcome,
     required this.finishedAt,
     this.exitCode,
+    this.errorCode,
+    this.sessionId,
   });
 
   final DosOutcome outcome;
   final DateTime finishedAt;
   final int? exitCode;
+
+  /// Stable failure code when the process ended abnormally.
+  final String? errorCode;
+
+  /// Session that just finished, when known.
+  final String? sessionId;
 }

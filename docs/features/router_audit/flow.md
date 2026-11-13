@@ -17,9 +17,9 @@ auditoría contra el gateway.
 
 - Auditoría **de sólo lectura** del gateway privado detectado por el sistema.
   No admite hosts arbitrarios.
-- **Autorización obligatoria**: el operador debe marcar la confirmación antes de
-  iniciar. Sin autorización, gateway detectado y una herramienta disponible, el
-  botón ▶ permanece deshabilitado.
+- **Autorización en el README**: la app no pide un checkbox de autorización. El
+  operador declara el alcance en el README raíz; el botón ▶ se habilita con
+  gateway detectado y una herramienta disponible.
 - **Las contraseñas no se muestran, no se guardan y no se registran**, ni en la
   UI, ni en logs, ni en resultados, ni en tests. Sólo se informa el usuario y el
   método que encontró el acceso.
@@ -37,13 +37,12 @@ flowchart TD
   R --> G[RouterGatewaySource]
   G -->|ip -4 route| OS[Sistema]
   G -->|gateway privado| C
-  U -->|marca autorización| C
   C -->|detecta herramientas| D[RouterToolDetector]
   D -->|disponibilidad por herramienta| C
   U -->|elige herramienta inicial| L[Tarjetas ordenadas liviano→pesado]
   L --> C
   U -->|▶ en el appbar| C
-  C -->|¿autorización + gateway + herramienta disponible?| Q[Pasos a ejecutar]
+  C -->|¿gateway + herramienta disponible?| Q[Pasos a ejecutar]
   Q -->|sin auto: sólo la elegida| E[Ejecución secuencial por pasos]
   Q -->|con auto: desde la elegida hacia las más pesadas| E
   E --> T[Tabs y logs por paso]
@@ -90,10 +89,9 @@ ejecutan.
 - Checkbox **“Ejecutar también las herramientas siguientes”** (auto-escalado):
   ejecuta desde la elegida hacia las más pesadas. Sin auto, se ejecuta **sólo**
   la herramienta elegida.
-- El selector de diccionario y el aviso de autorización conviven con las
-  tarjetas. La acción **▶** vive en el appbar y sólo se habilita con la
-  autorización marcada, el gateway detectado y la herramienta elegida
-  disponible.
+- El selector de diccionario convive con las tarjetas. La acción **▶** vive en
+  el appbar y solo se habilita con el gateway detectado y la herramienta elegida
+  disponible. La autorización se declara en el README raíz; no hay checkbox.
 
 ## Pantalla de ejecución
 

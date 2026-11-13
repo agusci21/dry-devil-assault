@@ -15,12 +15,14 @@ import 'package:dry_devil/modules/dos/components/dos_panel/widgets/dos_error_mes
 import 'package:dry_devil/modules/dos/entities/dos_run_record.dart';
 import 'package:dry_devil/modules/dos/entities/dos_session.dart';
 
-/// Running and finished view: compact status header, STOP/Nueva prueba and the
-/// live console filling the remaining height.
+/// Running and finished view: compact status header, Nueva prueba/Historial and
+/// the live console filling the remaining height.
 ///
-/// On the 480x320 LCD the finished console and the recent history share the
-/// same Expanded slot and are swapped with a large touch button; stacking both
-/// would overflow the screen when the history is shown.
+/// Detener lives in the shell app bar; Nueva prueba/Historial stay in the body
+/// only when the run is not active. On the 480x320 LCD the finished console and
+/// the recent history share the same Expanded slot and are swapped with a large
+/// touch button; stacking both would overflow the screen when the history is
+/// shown.
 final class DosExecutionView extends StatefulWidget {
   const DosExecutionView({super.key, required this.cubit});
 
@@ -126,14 +128,7 @@ class _DosExecutionViewState extends State<DosExecutionView> {
               ),
             ),
             const SizedBox(height: DdSpacing.sm),
-            if (isRunning)
-              DdButton(
-                label: state.isStopping ? 'Deteniendo…' : 'Detener (STOP)',
-                icon: Icons.stop_circle_outlined,
-                danger: true,
-                onPressed: state.isStopping ? null : widget.cubit.stop,
-              )
-            else
+            if (!isRunning)
               Row(
                 children: [
                   Expanded(
@@ -170,7 +165,10 @@ class _DosExecutionViewState extends State<DosExecutionView> {
 
   (Color, String) _status(DosState state) {
     if (state.phase == DosPhase.running) {
-      return (AppColors.success, 'En ejecución');
+      return (
+        state.isStopping ? AppColors.warning : AppColors.success,
+        state.isStopping ? 'Deteniendo…' : 'En ejecución',
+      );
     }
     return switch (state.outcome) {
       DosOutcome.completed => (AppColors.success, 'Completado'),
@@ -183,8 +181,8 @@ class _DosExecutionViewState extends State<DosExecutionView> {
 
   String _resultLine(DosState state) {
     final exit = state.exitCode == null
-        ? 'sin código'
-        : 'exit ${state.exitCode}';
+        ? 'sin código de salida'
+        : 'código de salida ${state.exitCode}';
     return 'Resultado: ${_outcomeLabel(state.outcome)} · $exit';
   }
 

@@ -15,10 +15,12 @@ import 'package:dry_devil/integrations/bettercap/bettercap_event_channel.dart';
 import 'package:dry_devil/integrations/bettercap/bettercap_event_exporter.dart';
 import 'package:dry_devil/integrations/bettercap/bettercap_network_interfaces_source.dart';
 import 'package:dry_devil/integrations/bettercap/bettercap_port_allocator.dart';
+import 'package:dry_devil/integrations/dos_tools/dos_tool_probe.dart';
 import 'package:dry_devil/integrations/hcx_output/directory_hcx_capture_files.dart';
 import 'package:dry_devil/integrations/nmap_output/nmap_xml_output.dart';
 import 'package:dry_devil/integrations/process/i_process_runner.dart';
 import 'package:dry_devil/integrations/storage/hive_bettercap_store.dart';
+import 'package:dry_devil/integrations/storage/hive_dos_history_store.dart';
 import 'package:dry_devil/integrations/storage/hive_handshake_history_store.dart';
 import 'package:dry_devil/integrations/storage/hive_nmap_history_store.dart';
 import 'package:dry_devil/modules/bettercap/repositories/bettercap_engine/bettercap_engine_repository.dart';
@@ -28,11 +30,20 @@ import 'package:dry_devil/modules/bettercap/repositories/bettercap_settings/bett
 import 'package:dry_devil/modules/bettercap/services/bettercap_engine/bettercap_engine_service.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_history/bettercap_history_service.dart';
 import 'package:dry_devil/modules/bettercap/services/bettercap_plan/bettercap_plan_service.dart';
+import 'package:dry_devil/modules/control_api/services/operations/dos/dos_capabilities_operation.dart';
+import 'package:dry_devil/modules/control_api/services/operations/dos/dos_history_operation.dart';
+import 'package:dry_devil/modules/control_api/services/operations/dos/dos_start_operation.dart';
+import 'package:dry_devil/modules/control_api/services/operations/dos/dos_stop_operation.dart';
 import 'package:dry_devil/modules/control_api/services/operations/field_data_port_operation.dart';
 import 'package:dry_devil/modules/control_api/services/operations/i_operation_registry.dart';
 import 'package:dry_devil/modules/control_api/services/operations/nmap_scan_operation.dart';
 import 'package:dry_devil/modules/control_api/services/operations/operation_registry.dart';
 import 'package:dry_devil/modules/control_api/services/operations/system_ping_operation.dart';
+import 'package:dry_devil/modules/dos/repositories/dos/dos_repository.dart';
+import 'package:dry_devil/modules/dos/repositories/dos_history/dos_history_repository.dart';
+import 'package:dry_devil/modules/dos/services/catalog/dos_technique_catalog.dart';
+import 'package:dry_devil/modules/dos/services/dos_service.dart';
+import 'package:dry_devil/modules/dos/services/supervisor/dos_process_supervisor.dart';
 import 'package:dry_devil/modules/field_control/repositories/field_control/field_control_repository.dart';
 import 'package:dry_devil/modules/field_control/services/field_control/field_control_service.dart';
 import 'package:dry_devil/modules/handshake/repositories/handshake/handshake_repository.dart';
@@ -48,6 +59,7 @@ import 'package:dry_devil/modules/nmap/services/nmap_history/nmap_history_servic
 import 'package:dry_devil/modules/nmap/services/nmap_run/nmap_run_service.dart';
 import 'package:dry_devil/modules/nmap/services/report_parser/nmap_report_parser.dart';
 import 'package:dry_devil/modules/remote_ui/screens/bettercap_ui_screen.dart';
+import 'package:dry_devil/modules/remote_ui/screens/dos_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/handshake_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/history_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/nmap_ui_screen.dart';
@@ -162,6 +174,29 @@ RemoteUiBundle buildRemoteUiBundle({
     repository: bettercapHistoryRepository,
   );
 
+  // DoS
+  const dosTechniqueCatalog = DosTechniqueCatalog();
+  final dosRepository = DosRepository(
+    probe: DosToolProbe(processRunner: processRunner, logger: logger),
+    processRunner: processRunner,
+    logger: logger,
+  );
+  final dosSupervisor = DosProcessSupervisor(
+    repository: dosRepository,
+    logger: logger,
+  );
+  shutdown.register(dosSupervisor.dispose);
+  final dosService = DosService(
+    repository: dosRepository,
+    historyRepository: DosHistoryRepository(
+      store: const HiveDosHistoryStore(),
+      logger: logger,
+    ),
+    catalog: dosTechniqueCatalog,
+    supervisor: dosSupervisor,
+    logger: logger,
+  );
+
   // Campo
   final fieldControlRepository = FieldControlRepository(
     processRunner: processRunner,
@@ -191,6 +226,7 @@ RemoteUiBundle buildRemoteUiBundle({
         plan: bettercapPlanService,
         history: bettercapHistoryService,
       ),
+      dos: DosUiScreen(service: dosService, catalog: dosTechniqueCatalog),
       settings: SettingsUiScreen(service: fieldControlService),
     ),
   );
@@ -202,6 +238,10 @@ RemoteUiBundle buildRemoteUiBundle({
     ),
     SystemPingOperation(processRunner),
     FieldDataPortOperation(fieldControlService),
+    DosCapabilitiesOperation(dosService, dosTechniqueCatalog),
+    DosStartOperation(dosService, dosTechniqueCatalog),
+    DosStopOperation(dosService),
+    DosHistoryOperation(dosService),
   ]);
 
   return RemoteUiBundle(

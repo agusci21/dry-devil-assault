@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:dry_devil/application/theme/app_theme.dart';
 import 'package:dry_devil/core/widgets/dd_button.dart';
@@ -67,6 +68,23 @@ final class DebugConsoleSection extends StatelessWidget {
             onStep: (delta) => onPortChanged(port + delta),
             decrementKey: const Key('settings-port-down'),
             incrementKey: const Key('settings-port-up'),
+            editValue: '$port',
+            onValueSubmitted: (raw) {
+              final parsed = int.tryParse(raw.trim());
+              if (parsed == null) return;
+              onPortChanged(parsed);
+            },
+            validate: (raw) {
+              final parsed = int.tryParse(raw.trim());
+              if (parsed == null || parsed < 1 || parsed > 65535) {
+                return 'Puerto 1–65535';
+              }
+              return null;
+            },
+            keyboardType: TextInputType.number,
+            inputFormatters: <TextInputFormatter>[
+              FilteringTextInputFormatter.digitsOnly,
+            ],
           ),
           if (port == 80) ...[
             const SizedBox(height: DdSpacing.xs),

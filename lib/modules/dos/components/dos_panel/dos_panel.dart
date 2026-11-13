@@ -3,7 +3,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:dry_devil/application/theme/app_theme.dart';
 import 'package:dry_devil/core/widgets/dd_alert.dart';
-import 'package:dry_devil/core/widgets/dd_button.dart';
 import 'package:dry_devil/core/widgets/dd_progress.dart';
 import 'package:dry_devil/core/widgets/dd_scroll_area.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
@@ -24,8 +23,8 @@ import 'package:dry_devil/modules/dos/services/catalog/dos_technique_catalog.dar
 /// DoS feature component: a touch-first wizard plus the live execution view.
 ///
 /// Navigation is intentionally minimal because choosing a family or a technique
-/// advances the wizard; the target and params steps expose Continuar and the
-/// app bar owns the back chevron. The confirmation step owns the start action.
+/// advances the wizard. Back, next/continue and the start/stop actions live in
+/// the shell app bar; the panel body only holds the step content.
 final class DosPanel extends StatefulWidget {
   const DosPanel({super.key, this.cubit, this.catalog, this.ownsCubit = true});
 
@@ -78,7 +77,6 @@ class _DosPanelState extends State<DosPanel> {
           previous.outcome != current.outcome ||
           previous.exitCode != current.exitCode ||
           previous.history.length != current.history.length ||
-          previous.highRiskAcknowledged != current.highRiskAcknowledged ||
           previous.isStarting != current.isStarting ||
           previous.isStopping != current.isStopping,
       builder: (context, state) => _content(state),
@@ -104,7 +102,12 @@ class _DosPanelState extends State<DosPanel> {
   }
 
   Widget _wizard(DosState state) {
-    final showError = state.phase != DosPhase.confirming && state.error != null;
+    // The confirmation step owns its scroll area; the start action lives in
+    // the shell app bar.
+    if (state.phase == DosPhase.confirming) {
+      return _step(state);
+    }
+    final showError = state.error != null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -125,8 +128,6 @@ class _DosPanelState extends State<DosPanel> {
             ),
           ),
         ),
-        const SizedBox(height: DdSpacing.sm),
-        _navigation(state),
       ],
     );
   }
@@ -136,6 +137,7 @@ class _DosPanelState extends State<DosPanel> {
       DosPhase.selectingFamily => DosFamilyStep(
         selected: state.family,
         onSelected: _cubit.selectFamily,
+        availabilityFor: _catalog.familyAvailability,
       ),
       DosPhase.selectingTechnique => DosTechniqueStep(
         catalog: _catalog,
@@ -171,27 +173,9 @@ class _DosPanelState extends State<DosPanel> {
                 ),
                 onChanged: _cubit.updateParam,
               ),
-      DosPhase.confirming => DosConfirmStep(
-        state: state,
-        onStart: _cubit.start,
-        onAcknowledgedChanged: _cubit.setHighRiskAcknowledged,
-      ),
+      DosPhase.confirming => DosConfirmStep(state: state),
       _ => const SizedBox.shrink(),
     };
-  }
-
-  Widget _navigation(DosState state) {
-    final showNext =
-        state.phase == DosPhase.configuringTarget ||
-        state.phase == DosPhase.configuringParams;
-    if (!showNext) return const SizedBox.shrink();
-
-    return DdButton(
-      label: 'Continuar',
-      icon: Icons.arrow_forward,
-      selected: true,
-      onPressed: state.technique != null ? _cubit.next : null,
-    );
   }
 }
 

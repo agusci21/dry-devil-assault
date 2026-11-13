@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'package:dry_devil/modules/remote_ui/entities/ui_navigation.dart';
 import 'package:dry_devil/modules/remote_ui/screens/bettercap_ui_screen.dart';
+import 'package:dry_devil/modules/remote_ui/screens/dos_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/handshake_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/history_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/home_ui_screen.dart';
@@ -21,6 +22,7 @@ final class UiScreenRegistry {
     required HistoryUiScreen history,
     required HandshakeUiScreen handshake,
     required BettercapUiScreen bettercap,
+    required DosUiScreen dos,
     required SettingsUiScreen settings,
   }) {
     final implemented = <String, IUiScreenDefinition>{
@@ -28,6 +30,7 @@ final class UiScreenRegistry {
       history.id: history,
       handshake.id: handshake,
       bettercap.id: bettercap,
+      dos.id: dos,
       settings.id: settings,
     };
 

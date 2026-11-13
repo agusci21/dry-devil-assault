@@ -55,8 +55,6 @@ final class DosParamsStep extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        DdText(spec.label, variant: DdTextVariant.heading),
-        const SizedBox(height: DdSpacing.xs),
         const DdText(
           'Ajusta la intensidad de la prueba. Los valores iniciales son '
           'conservadores; la app no impone topes adicionales.',
@@ -66,7 +64,7 @@ final class DosParamsStep extends StatelessWidget {
         const SizedBox(height: DdSpacing.sm),
         if (visible.isEmpty)
           const DdText(
-            'Esta técnica no tiene parámetros adicionales. Pulsa Continuar.',
+            'Esta técnica no tiene parámetros adicionales.',
             variant: DdTextVariant.body,
             color: AppColors.textSecondary,
           ),

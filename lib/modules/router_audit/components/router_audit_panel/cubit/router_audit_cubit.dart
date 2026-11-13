@@ -20,7 +20,7 @@ import 'package:dry_devil/modules/router_audit/services/router_audit/input_outpu
 import 'package:dry_devil/modules/router_audit/services/router_audit/input_output/run_tool/run_router_tool_output.dart';
 import 'package:dry_devil/modules/router_audit/services/router_wordlist/router_wordlist_service.dart';
 
-/// Coordina la autorización, el gateway, los diccionarios y la auditoría.
+/// Coordina el gateway, los diccionarios y la auditoría.
 final class RouterAuditCubit extends Cubit<RouterAuditState> {
   RouterAuditCubit({
     required IRouterAuditService service,
@@ -178,12 +178,6 @@ final class RouterAuditCubit extends Cubit<RouterAuditState> {
   void setAutoEscalate(bool value) {
     if (state.running) return;
     emit(state.copyWith(autoEscalate: value));
-  }
-
-  /// Marca o desmarca la confirmación de uso autorizado.
-  void acknowledge(bool value) {
-    if (state.running) return;
-    emit(state.copyWith(acknowledged: value, clearError: true));
   }
 
   /// Lanza la secuencia de herramientas contra el gateway detectado.

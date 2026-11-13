@@ -14,7 +14,9 @@ import 'package:dry_devil/modules/dos/entities/dos_param_spec.dart';
 import 'package:dry_devil/modules/dos/entities/dos_requirement.dart';
 import 'package:dry_devil/modules/dos/entities/dos_technique_spec.dart';
 
-/// Step 3: touch-only target configuration, shaped by the selected technique.
+/// Step 3: touch-first target configuration, shaped by the selected technique.
+/// IP/MAC values keep the spinner controls and allow direct per-octet/byte
+/// manual editing.
 ///
 /// The catalog's requirements decide which sections appear: IP for L4/L7 and
 /// amplification, interface for resource/wireless, BSSID/client for wireless
@@ -89,8 +91,6 @@ final class DosTargetStep extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        DdText(spec.label, variant: DdTextVariant.heading),
-        const SizedBox(height: DdSpacing.xs),
         DdText(
           spec.summary,
           variant: DdTextVariant.caption,

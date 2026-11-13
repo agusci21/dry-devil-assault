@@ -9,6 +9,12 @@ y su salida en vivo.
 > **Uso autorizado únicamente.** Nmap debe usarse solo contra redes propias o
 > con autorización explícita. La feature no incluye un checkbox de autorización
 > por decisión de producto; la responsabilidad es del operador.
+>
+> **Estado (2026-11-13).** La entrada híbrida ya está implementada para el
+> objetivo IP/CIDR y los campos numéricos: se usan los steppers/spinners y la
+> edición directa de cada octeto al tocarlo. La cobertura total de flags
+> operativos sigue pendiente. Ver `AGENTS.md` y
+> `docs/features/dos/technical-debt.md` §2–§3.
 
 ## Flujo de usuario
 
@@ -19,8 +25,9 @@ y su salida en vivo.
    que dice **Escaneo de redes**. El appbar muestra `Paso n/5 · <paso>` y usa
    controles compactos de 40 px en la pantalla de 480x320.
    - **Objetivo**: selector estructurado de 4 octetos + máscara (`sin /`, `/0`
-     … `/32`). Mantener pulsadas las flechas acelera el cambio. Es la única
-     forma de introducir el objetivo: no hay teclado ni modo texto.
+     … `/32`). Mantener pulsadas las flechas acelera el cambio. Tocar el valor de
+     un octeto lo edita directamente, sin lápiz ni diálogo de dirección
+     completa.
    - **Escaneo**: técnicas comunes y puertos visibles; técnicas exóticas,
      descubrimiento de hosts y orden secuencial en **Opciones avanzadas**.
    - **Detección**: `-sV`, `-O`, `-A` y `--open` visibles; sondas restantes,
@@ -96,9 +103,11 @@ desplegadas; las avanzadas se agrupan al final en un panel **Opciones
 avanzadas** plegado. Los títulos y botones compactos usan variantes más
 pequeñas para ganar altura útil en la LCD.
 
-**No se usa ningún `DdTextField` en Nmap.** Sin teclado, los números se editan
-con `DdNumberSpinner` (IP) o `DdNumberStepper` (`−`/`+` con repetición
-acelerada). El resto de opciones son botones de selección o toggles.
+**La UI mantiene el camino táctil y añade edición manual opcional.** Los números
+se editan con `DdNumberSpinner` (IP) o `DdNumberStepper` (`−`/`+` con repetición
+acelerada), y también tocando el valor para escribir un número. En el objetivo
+IP/CIDR se toca cada octeto para editarlo; no hay lápiz ni diálogo de dirección
+completa. El resto de opciones son botones de selección o toggles.
 
 El objetivo inicial es la subred local del dispositivo terminada en `.0/24`
 (por ejemplo `192.168.1.0/24`), calculada desde `ISystemInfoService`. Si no se

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:dry_devil/application/theme/app_theme.dart';
 import 'package:dry_devil/core/widgets/dd_expansion_panel.dart';
@@ -10,7 +11,7 @@ import 'package:dry_devil/modules/nmap/entities/nmap_scan_config.dart';
 /// Hold cadence for the IP octets: one third of the generic 80 ms repeat.
 const Duration _ipRepeatInterval = Duration(milliseconds: 240);
 
-/// Step 1: touch-only IPv4/CIDR target selector.
+/// Step 1: IPv4/CIDR target selector with spinners and direct octet editing.
 final class NmapTargetStep extends StatelessWidget {
   const NmapTargetStep({
     super.key,
@@ -37,6 +38,20 @@ final class NmapTargetStep extends StatelessWidget {
     _applyIp(_ip.stepOctet(index, delta));
   }
 
+  void _setOctet(int index, int value) {
+    final next = [..._ip.octets];
+    next[index] = value.clamp(0, 255).toInt();
+    _applyIp(NmapIpTarget(octets: next, mask: _ip.mask));
+  }
+
+  static String? _validateOctet(String raw) {
+    final parsed = int.tryParse(raw);
+    if (parsed == null || parsed < 0 || parsed > 255) {
+      return 'Octeto entre 0 y 255';
+    }
+    return null;
+  }
+
   void _stepMask(int delta) {
     final current = _maskOptions.indexOf(_ip.mask);
     final next = (current + delta) % _maskOptions.length;
@@ -61,6 +76,7 @@ final class NmapTargetStep extends StatelessWidget {
               _IpSelector(
                 ip: ip,
                 onOctetStep: _stepOctet,
+                onOctetChanged: _setOctet,
                 onMaskStep: _stepMask,
               ),
               const SizedBox(height: DdSpacing.sm),
@@ -87,10 +103,10 @@ final class NmapTargetStep extends StatelessWidget {
           title: 'Ayuda',
           icon: Icons.help_outline,
           child: DdText(
-            'El objetivo se introduce únicamente con las flechas: 4 octetos y '
-            'una máscara opcional. No hace falta teclado. Los nombres de host, '
-            'rangos con guion y objetivos múltiples no se ofrecen en esta '
-            'pantalla táctil.',
+            'El objetivo se ajusta con las flechas: 4 octetos y una máscara '
+            'opcional. No hace falta teclado: tocá el valor de cada octeto '
+            'para escribirlo directamente. Los nombres de host, rangos con '
+            'guion y objetivos múltiples no se ofrecen en esta pantalla.',
             variant: DdTextVariant.body,
             color: AppColors.textSecondary,
           ),
@@ -104,11 +120,13 @@ class _IpSelector extends StatelessWidget {
   const _IpSelector({
     required this.ip,
     required this.onOctetStep,
+    required this.onOctetChanged,
     required this.onMaskStep,
   });
 
   final NmapIpTarget ip;
   final void Function(int index, int delta) onOctetStep;
+  final void Function(int index, int value) onOctetChanged;
   final ValueChanged<int> onMaskStep;
 
   @override
@@ -150,12 +168,22 @@ class _IpSelector extends StatelessWidget {
                   ),
                   child: DdNumberSpinner(
                     display: '${ip.octets[index]}',
+                    editValue: '${ip.octets[index]}',
                     label: 'octeto ${index + 1}',
                     buttonSize: 38,
                     repeatInterval: _ipRepeatInterval,
                     upKey: ValueKey<String>('nmap-octet-${index + 1}-up'),
                     downKey: ValueKey<String>('nmap-octet-${index + 1}-down'),
                     onStep: (delta) => onOctetStep(index, delta),
+                    onValueSubmitted: (raw) {
+                      final parsed = int.tryParse(raw);
+                      if (parsed == null) return;
+                      onOctetChanged(index, parsed);
+                    },
+                    validate: NmapTargetStep._validateOctet,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    maxLength: 3,
                   ),
                 ),
               ),

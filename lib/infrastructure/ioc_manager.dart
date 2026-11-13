@@ -20,6 +20,8 @@ import 'package:dry_devil/integrations/bettercap/i_bettercap_event_exporter.dart
 import 'package:dry_devil/integrations/bettercap/i_network_interfaces_source.dart';
 import 'package:dry_devil/integrations/bettercap/i_port_allocator.dart';
 import 'package:dry_devil/integrations/bettercap/i_port_probe.dart';
+import 'package:dry_devil/integrations/dos_tools/dos_tool_probe.dart';
+import 'package:dry_devil/integrations/dos_tools/i_dos_tool_probe.dart';
 import 'package:dry_devil/integrations/filesystem/directory_browser.dart';
 import 'package:dry_devil/integrations/filesystem/i_directory_browser.dart';
 import 'package:dry_devil/integrations/hashcat/hashcat_files.dart';
@@ -74,6 +76,7 @@ import 'package:dry_devil/integrations/router_admin/router_gateway_source.dart';
 import 'package:dry_devil/integrations/router_admin/router_tool_detector.dart';
 import 'package:dry_devil/integrations/router_admin/router_wordlist_downloader.dart';
 import 'package:dry_devil/integrations/storage/hive_bettercap_store.dart';
+import 'package:dry_devil/integrations/storage/hive_dos_history_store.dart';
 import 'package:dry_devil/integrations/storage/hive_handshake_history_store.dart';
 import 'package:dry_devil/integrations/storage/hive_hashcat_job_store.dart';
 import 'package:dry_devil/integrations/storage/hive_hotspot_store.dart';
@@ -81,6 +84,7 @@ import 'package:dry_devil/integrations/storage/hive_nmap_history_store.dart';
 import 'package:dry_devil/integrations/storage/hive_settings_store.dart';
 import 'package:dry_devil/integrations/storage/hive_vulnerability_scan_store.dart';
 import 'package:dry_devil/integrations/storage/i_bettercap_store.dart';
+import 'package:dry_devil/integrations/storage/i_dos_history_store.dart';
 import 'package:dry_devil/integrations/storage/i_handshake_history_store.dart';
 import 'package:dry_devil/integrations/storage/i_hashcat_job_store.dart';
 import 'package:dry_devil/integrations/storage/i_hotspot_store.dart';
@@ -116,6 +120,10 @@ import 'package:dry_devil/modules/control_api/services/control_http/i_control_ht
 import 'package:dry_devil/modules/control_api/services/control_server/control_server.dart';
 import 'package:dry_devil/modules/control_api/services/control_server/i_control_server.dart';
 import 'package:dry_devil/modules/control_api/services/control_server/input_output/start_control_server_input.dart';
+import 'package:dry_devil/modules/control_api/services/operations/dos/dos_capabilities_operation.dart';
+import 'package:dry_devil/modules/control_api/services/operations/dos/dos_history_operation.dart';
+import 'package:dry_devil/modules/control_api/services/operations/dos/dos_start_operation.dart';
+import 'package:dry_devil/modules/control_api/services/operations/dos/dos_stop_operation.dart';
 import 'package:dry_devil/modules/control_api/services/operations/field_data_port_operation.dart';
 import 'package:dry_devil/modules/control_api/services/operations/i_operation_registry.dart';
 import 'package:dry_devil/modules/control_api/services/operations/i_operation_ui_bus.dart';
@@ -128,9 +136,14 @@ import 'package:dry_devil/modules/debug_http/repositories/debug_events/i_debug_e
 import 'package:dry_devil/modules/debug_http/services/debug_http/debug_http_service.dart';
 import 'package:dry_devil/modules/debug_http/services/debug_http/i_debug_http_service.dart';
 import 'package:dry_devil/modules/dos/components/dos_panel/cubit/dos_cubit.dart';
+import 'package:dry_devil/modules/dos/repositories/dos/dos_repository.dart';
+import 'package:dry_devil/modules/dos/repositories/dos/i_dos_repository.dart';
+import 'package:dry_devil/modules/dos/repositories/dos_history/dos_history_repository.dart';
+import 'package:dry_devil/modules/dos/repositories/dos_history/i_dos_history_repository.dart';
 import 'package:dry_devil/modules/dos/services/catalog/dos_technique_catalog.dart';
+import 'package:dry_devil/modules/dos/services/dos_service.dart';
 import 'package:dry_devil/modules/dos/services/i_dos_service.dart';
-import 'package:dry_devil/modules/dos/services/mock_dos_service.dart';
+import 'package:dry_devil/modules/dos/services/supervisor/dos_process_supervisor.dart';
 import 'package:dry_devil/modules/field_control/components/field_control_section/cubit/field_control_cubit.dart';
 import 'package:dry_devil/modules/field_control/repositories/field_control/field_control_repository.dart';
 import 'package:dry_devil/modules/field_control/repositories/field_control/i_field_control_repository.dart';
@@ -200,6 +213,7 @@ import 'package:dry_devil/modules/remote_control/services/remote_access/remote_a
 import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/i_remote_access_runtime.dart';
 import 'package:dry_devil/modules/remote_control/services/remote_access_runtime/remote_access_runtime.dart';
 import 'package:dry_devil/modules/remote_ui/screens/bettercap_ui_screen.dart';
+import 'package:dry_devil/modules/remote_ui/screens/dos_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/handshake_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/history_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/nmap_ui_screen.dart';
@@ -354,6 +368,10 @@ abstract final class IoCManager {
             plan: i.resolve<IBettercapPlanService>(),
             history: i.resolve<IBettercapHistoryService>(),
           ),
+          dos: DosUiScreen(
+            service: i.resolve<IDosService>(),
+            catalog: i.resolve<DosTechniqueCatalog>(),
+          ),
           settings: SettingsUiScreen(
             service: i.resolve<IFieldControlService>(),
           ),
@@ -371,6 +389,16 @@ abstract final class IoCManager {
           ),
           SystemPingOperation(i.resolve<IProcessRunner>()),
           FieldDataPortOperation(i.resolve<IFieldControlService>()),
+          DosCapabilitiesOperation(
+            i.resolve<IDosService>(),
+            i.resolve<DosTechniqueCatalog>(),
+          ),
+          DosStartOperation(
+            i.resolve<IDosService>(),
+            i.resolve<DosTechniqueCatalog>(),
+          ),
+          DosStopOperation(i.resolve<IDosService>()),
+          DosHistoryOperation(i.resolve<IDosService>()),
         ]),
       )
       ..registerLazySingleton<IControlServer>(
@@ -805,16 +833,53 @@ abstract final class IoCManager {
           nmapAssistService: i.resolve<IBettercapNmapAssistService>(),
         ),
       )
+      ..registerLazySingleton<IDosToolProbe>(
+        () => DosToolProbe(
+          processRunner: i.resolve<IProcessRunner>(),
+          logger: i.resolve<IAppLogger>(),
+        ),
+      )
+      ..registerLazySingleton<IDosRepository>(
+        () => DosRepository(
+          probe: i.resolve<IDosToolProbe>(),
+          processRunner: i.resolve<IProcessRunner>(),
+          logger: i.resolve<IAppLogger>(),
+        ),
+      )
+      ..registerLazySingleton<IDosHistoryStore>(
+        () => const HiveDosHistoryStore(),
+      )
+      ..registerLazySingleton<IDosHistoryRepository>(
+        () => DosHistoryRepository(
+          store: i.resolve<IDosHistoryStore>(),
+          logger: i.resolve<IAppLogger>(),
+        ),
+      )
+      ..registerLazySingleton<DosProcessSupervisor>(() {
+        final supervisor = DosProcessSupervisor(
+          repository: i.resolve<IDosRepository>(),
+          logger: i.resolve<IAppLogger>(),
+        );
+        i.resolve<IAppShutdownCoordinator>().register(supervisor.dispose);
+        return supervisor;
+      })
       ..registerLazySingleton<DosTechniqueCatalog>(
         () => const DosTechniqueCatalog(),
       )
       ..registerLazySingleton<IDosService>(
-        () => MockDosService(catalog: i.resolve<DosTechniqueCatalog>()),
+        () => DosService(
+          repository: i.resolve<IDosRepository>(),
+          historyRepository: i.resolve<IDosHistoryRepository>(),
+          catalog: i.resolve<DosTechniqueCatalog>(),
+          supervisor: i.resolve<DosProcessSupervisor>(),
+          logger: i.resolve<IAppLogger>(),
+        ),
       )
       ..registerFactory<DosCubit>(
         () => DosCubit(
           service: i.resolve<IDosService>(),
           catalog: i.resolve<DosTechniqueCatalog>(),
+          systemInfo: i.resolve<ISystemInfoService>(),
         ),
       )
       ..registerLazySingleton<ISoftwareRepository>(

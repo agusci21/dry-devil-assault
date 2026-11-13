@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:dry_devil/application/theme/app_theme.dart';
+import 'package:dry_devil/core/widgets/dd_editable_value.dart';
 import 'package:dry_devil/core/widgets/dd_repeat_icon_button.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
 
-/// Horizontal touch-only numeric control.
+/// Horizontal numeric control.
 ///
 /// The minus and plus buttons support tap and hold-to-repeat with acceleration,
-/// so no keyboard or text field is needed.
+/// so the keyboard is never required. When [onValueSubmitted] is provided the
+/// value box can also be edited by hand; otherwise it stays read-only.
 final class DdNumberStepper extends StatelessWidget {
   const DdNumberStepper({
     super.key,
@@ -18,6 +21,12 @@ final class DdNumberStepper extends StatelessWidget {
     this.incrementKey,
     this.buttonSize = 40,
     this.valueWidth = 80,
+    this.editValue,
+    this.onValueSubmitted,
+    this.validate,
+    this.keyboardType,
+    this.inputFormatters,
+    this.maxLength,
   });
 
   final String label;
@@ -27,6 +36,18 @@ final class DdNumberStepper extends StatelessWidget {
   final Key? incrementKey;
   final double buttonSize;
   final double valueWidth;
+
+  /// Value loaded into the manual editor. Falls back to [display].
+  final String? editValue;
+
+  /// Enables manual editing when not null.
+  final ValueChanged<String>? onValueSubmitted;
+
+  /// Validation shared by the manual editor.
+  final String? Function(String)? validate;
+  final TextInputType? keyboardType;
+  final List<TextInputFormatter>? inputFormatters;
+  final int? maxLength;
 
   @override
   Widget build(BuildContext context) {
@@ -59,13 +80,26 @@ final class DdNumberStepper extends StatelessWidget {
             borderRadius: BorderRadius.circular(8),
             border: Border.all(color: AppColors.border),
           ),
-          child: DdText(
-            display,
-            variant: DdTextVariant.mono,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-          ),
+          child: onValueSubmitted == null
+              ? DdText(
+                  display,
+                  variant: DdTextVariant.mono,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                )
+              : DdEditableValue(
+                  display: display,
+                  editValue: editValue,
+                  onValueSubmitted: onValueSubmitted,
+                  validate: validate,
+                  keyboardType: keyboardType ?? TextInputType.number,
+                  inputFormatters: inputFormatters,
+                  maxLength: maxLength,
+                  variant: DdTextVariant.mono,
+                  textAlign: TextAlign.center,
+                  semanticLabel: 'Editar $label',
+                ),
         ),
         const SizedBox(width: DdSpacing.xs),
         DdRepeatIconButton(

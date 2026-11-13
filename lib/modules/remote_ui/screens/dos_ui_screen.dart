@@ -1,0 +1,859 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import 'dart:async';
+
+import 'package:dry_devil/core/errors/app_error.dart';
+import 'package:dry_devil/core/formatters/format.dart';
+import 'package:dry_devil/core/result/result.dart';
+import 'package:dry_devil/modules/dos/entities/dos_capabilities.dart';
+import 'package:dry_devil/modules/dos/entities/dos_error_text.dart';
+import 'package:dry_devil/modules/dos/entities/dos_family.dart';
+import 'package:dry_devil/modules/dos/entities/dos_param_spec.dart';
+import 'package:dry_devil/modules/dos/entities/dos_requirement.dart';
+import 'package:dry_devil/modules/dos/entities/dos_run_config.dart';
+import 'package:dry_devil/modules/dos/entities/dos_run_record.dart';
+import 'package:dry_devil/modules/dos/entities/dos_session.dart';
+import 'package:dry_devil/modules/dos/entities/dos_technique_spec.dart';
+import 'package:dry_devil/modules/dos/services/catalog/dos_technique_catalog.dart';
+import 'package:dry_devil/modules/dos/services/i_dos_service.dart';
+import 'package:dry_devil/modules/dos/services/input_output/check_dos_capabilities/check_dos_capabilities_input.dart';
+import 'package:dry_devil/modules/dos/services/input_output/check_dos_capabilities/check_dos_capabilities_output.dart';
+import 'package:dry_devil/modules/dos/services/input_output/start_dos_attack/start_dos_attack_input.dart';
+import 'package:dry_devil/modules/dos/services/input_output/start_dos_attack/start_dos_attack_output.dart';
+import 'package:dry_devil/modules/dos/services/input_output/stop_dos_attack/stop_dos_attack_input.dart';
+import 'package:dry_devil/modules/dos/services/input_output/stop_dos_attack/stop_dos_attack_output.dart';
+import 'package:dry_devil/modules/remote_ui/entities/ui_event.dart';
+import 'package:dry_devil/modules/remote_ui/entities/ui_node.dart';
+import 'package:dry_devil/modules/remote_ui/entities/ui_patch.dart';
+import 'package:dry_devil/modules/remote_ui/entities/ui_screen.dart';
+import 'package:dry_devil/modules/remote_ui/services/ui_screen_definition.dart';
+
+/// Lifecycle of the remote DoS screen.
+enum DosUiPhase { configuring, running, finished, failed }
+
+/// Mutable server-side state of the remote DoS screen.
+///
+/// The work lives here instead of in `DosCubit` so the control daemon can build
+/// the exact same screen without importing Flutter.
+final class DosUiState {
+  bool initialized = false;
+  DosUiPhase phase = DosUiPhase.configuring;
+
+  DosCapabilities? capabilities;
+  List<DosRunRecord> history = const <DosRunRecord>[];
+
+  String? techniqueId;
+  String target = '';
+  Map<String, Object?> params = const <String, Object?>{};
+
+  String? sessionId;
+  final List<String> lines = <String>[];
+  String? error;
+
+  /// Context of the last request that reduced an event. Live session events
+  /// may arrive after the request that started them has returned, so the
+  /// subscription reads the freshest sinks from here.
+  UiScreenContext? context;
+
+  StreamSubscription<DosSessionEvent>? _events;
+
+  bool get isBusy => phase == DosUiPhase.running || sessionId != null;
+}
+
+/// Server-driven DoS screen: capabilities, technique, target, parameters,
+/// live console and the last runs.
+final class DosUiScreen implements IUiScreenDefinition {
+  DosUiScreen({
+    required IDosService service,
+    required DosTechniqueCatalog catalog,
+  }) : _service = service,
+       _catalog = catalog;
+
+  static const int _maxLines = 500;
+  static const int _historyLimit = 5;
+
+  final IDosService _service;
+  final DosTechniqueCatalog _catalog;
+
+  @override
+  String get id => 'dos';
+
+  @override
+  String get title => 'DoS';
+
+  @override
+  Object createState() => DosUiState();
+
+  @override
+  Future<void> initialize(Object rawState) async {
+    if (rawState is! DosUiState) return;
+    final state = rawState;
+    if (state.initialized) return;
+    state.initialized = true;
+
+    CheckDosCapabilitiesOutput output;
+    try {
+      output = await _service.checkCapabilities(
+        const CheckDosCapabilitiesInput(),
+      );
+    } catch (error) {
+      output = CheckDosCapabilitiesFailed(UnexpectedError('$error'));
+    }
+
+    switch (output) {
+      case CheckDosCapabilitiesSuccess(:final capabilities):
+        final activeSessionId = capabilities.activeSessionId;
+        state
+          ..capabilities = capabilities
+          ..phase = activeSessionId == null
+              ? DosUiPhase.configuring
+              : DosUiPhase.running
+          ..sessionId = activeSessionId
+          ..error = null;
+        await _loadHistory(state);
+        if (activeSessionId != null) _subscribe(state);
+      case CheckDosCapabilitiesFailed(:final error):
+        state
+          ..phase = DosUiPhase.failed
+          ..error = dosErrorMessage(error);
+    }
+  }
+
+  @override
+  bool isBusy(Object rawState) {
+    return rawState is DosUiState && rawState.isBusy;
+  }
+
+  @override
+  UiScreen build(Object rawState) {
+    final state = rawState as DosUiState;
+    final spec = _selectedSpec(state);
+    final editable = !state.isBusy;
+
+    return UiScreen(
+      id: id,
+      title: title,
+      revision: 0,
+      root: UiNode(
+        type: 'screen',
+        children: [
+          _header(state),
+          _capabilitiesSection(state),
+          _techniqueSection(state, editable: editable),
+          _targetSection(state, spec, editable: editable),
+          if (spec != null && _advancedParams(spec).isNotEmpty)
+            _advancedSection(state, spec, editable: editable),
+          if (state.error != null) _errorAlert(state),
+          _actions(state, spec),
+          if (state.phase == DosUiPhase.running ||
+              state.phase == DosUiPhase.finished)
+            _console(state),
+          _historySection(state),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Future<UiReduceResult> reduce(
+    Object rawState,
+    UiEvent event,
+    UiScreenContext context,
+  ) async {
+    if (rawState is! DosUiState) {
+      return UiReduceResult(
+        state: rawState,
+        error: const InvalidOperation('invalid_event'),
+      );
+    }
+    final state = rawState;
+    state.context = context;
+    return switch (event.event) {
+      'change' => _change(state, event),
+      'press' => await _press(state, event),
+      _ => _invalid(state),
+    };
+  }
+
+  // ---------------------------------------------------------------------
+  // Events
+  // ---------------------------------------------------------------------
+
+  UiReduceResult _change(DosUiState state, UiEvent event) {
+    final node = event.node;
+    if (node == null) return _invalid(state);
+    final value = event.value;
+
+    switch (node) {
+      case 'technique':
+        if (value is! String) return _invalid(state);
+        final selected = _availableTechnique(state, value);
+        if (selected == null) return _invalid(state);
+        state
+          ..techniqueId = selected.id
+          ..params = _initialParams(selected, state.capabilities)
+          ..error = null;
+      case 'target':
+        if (value is! String) return _invalid(state);
+        state
+          ..target = value
+          ..error = null;
+      default:
+        if (!node.startsWith('param:')) return _invalid(state);
+        final name = node.substring('param:'.length);
+        final spec = _selectedSpec(state);
+        final param = spec?.param(name);
+        if (spec == null || param == null) return _invalid(state);
+        final next = _coerceParam(param, spec, state, value);
+        if (next == null) return _invalid(state);
+        state
+          ..params = <String, Object?>{...state.params, name: next}
+          ..error = null;
+    }
+
+    return UiReduceResult(state: state, screen: build(state));
+  }
+
+  Future<UiReduceResult> _press(DosUiState state, UiEvent event) async {
+    switch (event.node) {
+      case 'dos.start':
+        return _start(state);
+      case 'dos.stop':
+        return _stop(state);
+      case 'dos.history':
+        return _reloadHistory(state);
+      case 'dos.reset':
+        return _reset(state);
+      default:
+        return _invalid(state);
+    }
+  }
+
+  Future<UiReduceResult> _start(DosUiState state) async {
+    if (state.phase == DosUiPhase.running) {
+      return UiReduceResult(state: state, screen: build(state));
+    }
+    final spec = _selectedSpec(state);
+    final target = state.target.trim();
+    if (spec == null || target.isEmpty) {
+      state.error = 'Selecciona una técnica y un objetivo antes de iniciar.';
+      return UiReduceResult(state: state, screen: build(state));
+    }
+
+    state
+      ..error = null
+      ..lines.clear();
+    // Subscribe before starting so a very short run cannot finish before the
+    // screen has attached to the supervisor event stream.
+    _subscribe(state);
+    StartDosAttackOutput output;
+    try {
+      output = await _service.start(
+        StartDosAttackInput(
+          config: DosRunConfig(
+            techniqueId: spec.id,
+            target: target,
+            params: <String, Object?>{...state.params},
+          ),
+          confirmed: true,
+        ),
+      );
+    } catch (error) {
+      output = StartDosAttackFailed(UnexpectedError('$error'));
+    }
+
+    switch (output) {
+      case StartDosAttackSuccess(:final session):
+        state
+          ..phase = DosUiPhase.running
+          ..sessionId = session.id
+          ..error = null;
+      case StartDosAttackFailed(:final error):
+        final subscription = state._events;
+        state
+          .._events = null
+          ..error = dosErrorMessage(error);
+        if (subscription != null) unawaited(subscription.cancel());
+    }
+    return UiReduceResult(state: state, screen: build(state));
+  }
+
+  Future<UiReduceResult> _stop(DosUiState state) async {
+    final hasActiveSession =
+        state.phase == DosUiPhase.running ||
+        (state.capabilities?.hasActiveSession ?? false);
+    if (!hasActiveSession) {
+      return UiReduceResult(state: state, screen: build(state));
+    }
+
+    StopDosAttackOutput output;
+    try {
+      output = await _service.stop(const StopDosAttackInput(sessionId: null));
+    } catch (error) {
+      output = StopDosAttackFailed(UnexpectedError('$error'));
+    }
+
+    switch (output) {
+      case StopDosAttackSuccess():
+        final subscription = state._events;
+        state
+          .._events = null
+          ..phase = DosUiPhase.finished
+          ..sessionId = null
+          ..error = null;
+        if (subscription != null) unawaited(subscription.cancel());
+        await _loadHistory(state);
+      case StopDosAttackFailed(:final error):
+        final subscription = state._events;
+        state
+          .._events = null
+          ..phase = DosUiPhase.finished
+          ..sessionId = null
+          ..error = dosErrorMessage(error);
+        if (subscription != null) unawaited(subscription.cancel());
+    }
+    return UiReduceResult(state: state, screen: build(state));
+  }
+
+  Future<UiReduceResult> _reloadHistory(DosUiState state) async {
+    await _loadHistory(state);
+    return UiReduceResult(state: state, screen: build(state));
+  }
+
+  UiReduceResult _reset(DosUiState state) {
+    final subscription = state._events;
+    state._events = null;
+    if (subscription != null) unawaited(subscription.cancel());
+
+    state
+      ..phase = DosUiPhase.configuring
+      ..sessionId = null
+      ..error = null;
+    state.lines.clear();
+    return UiReduceResult(state: state, screen: build(state));
+  }
+
+  UiReduceResult _invalid(DosUiState state) {
+    return UiReduceResult(
+      state: state,
+      error: const InvalidOperation('invalid_event'),
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // Live session
+  // ---------------------------------------------------------------------
+
+  void _subscribe(DosUiState state) {
+    final previous = state._events;
+    state._events = null;
+    if (previous != null) unawaited(previous.cancel());
+    state._events = _service.events.listen((event) => _onEvent(state, event));
+  }
+
+  void _onEvent(DosUiState state, DosSessionEvent event) {
+    switch (event) {
+      case DosSessionStarted(:final sessionId):
+        state.sessionId = sessionId;
+      case DosSessionLog(:final text):
+        state.lines.add(text);
+        if (state.lines.length > _maxLines) {
+          state.lines.removeRange(0, state.lines.length - _maxLines);
+        }
+        state.context?.emitPatches([
+          UiAppendPatch(id: 'dos-console', value: [text], max: _maxLines),
+        ]);
+      case DosSessionFinished():
+        final subscription = state._events;
+        state
+          ..phase = DosUiPhase.finished
+          ..sessionId = null
+          .._events = null;
+        if (subscription != null) unawaited(subscription.cancel());
+        unawaited(_finish(state));
+    }
+  }
+
+  Future<void> _finish(DosUiState state) async {
+    await _loadHistory(state);
+    state.context?.emitScreen(build(state));
+  }
+
+  Future<void> _loadHistory(DosUiState state) async {
+    Result<List<DosRunRecord>> result;
+    try {
+      result = await _service.history(limit: _historyLimit);
+    } catch (error) {
+      result = Failure<List<DosRunRecord>>(UnexpectedError('$error'));
+    }
+    switch (result) {
+      case Success(:final value):
+        state
+          ..history = value.take(_historyLimit).toList(growable: false)
+          ..error = null;
+      case Failure(:final error):
+        state.error = dosErrorMessage(error);
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Builders
+  // ---------------------------------------------------------------------
+
+  UiNode _header(DosUiState state) {
+    return UiNode(
+      type: 'header',
+      props: {'title': title, 'subtitle': _phaseLabel(state.phase)},
+    );
+  }
+
+  UiNode _capabilitiesSection(DosUiState state) {
+    final capabilities = state.capabilities;
+    final active = state.sessionId;
+    return UiNode(
+      type: 'section',
+      props: {'title': 'Capacidades'},
+      children: [
+        _info(
+          'dos-root',
+          'Root',
+          capabilities == null ? '—' : (capabilities.isRoot ? 'Sí' : 'No'),
+        ),
+        _info(
+          'dos-hping3',
+          'hping3',
+          _toolStatus(capabilities, DosToolId.hping3),
+        ),
+        _info('dos-nping', 'nping', _toolStatus(capabilities, DosToolId.nping)),
+        _info('dos-session', 'Sesión activa', active ?? '—'),
+      ],
+    );
+  }
+
+  UiNode _techniqueSection(DosUiState state, {required bool editable}) {
+    final available = _availableTechniques(state);
+    return UiNode(
+      type: 'section',
+      props: {'title': 'Técnica'},
+      children: [
+        if (available.isEmpty)
+          const UiNode(
+            id: 'dos-techniques-empty',
+            type: 'alert',
+            props: {
+              'severity': 'warning',
+              'message': 'No hay técnicas de transporte disponibles.',
+            },
+          )
+        else
+          _enumField('technique', 'Técnica', state.techniqueId ?? '', [
+            for (final spec in available) (spec.id, spec.label),
+          ], enabled: editable),
+      ],
+    );
+  }
+
+  UiNode _targetSection(
+    DosUiState state,
+    DosTechniqueSpec? spec, {
+    required bool editable,
+  }) {
+    final basic = spec == null
+        ? const <DosParamSpec>[]
+        : [
+            for (final param in spec.params)
+              if (!param.advanced) param,
+          ];
+    return UiNode(
+      type: 'section',
+      props: {'title': 'Objetivo y parámetros'},
+      children: [
+        _textField(
+          'target',
+          'Objetivo',
+          state.target,
+          enabled: editable,
+          hint: 'IP o nombre del objetivo',
+        ),
+        if (spec == null)
+          const UiNode(
+            id: 'dos-params-empty',
+            type: 'text',
+            props: {
+              'text': 'Selecciona una técnica para configurar sus parámetros.',
+            },
+          ),
+        if (spec != null)
+          for (final param in basic)
+            _paramField(param, spec, state, editable: editable),
+      ],
+    );
+  }
+
+  UiNode _advancedSection(
+    DosUiState state,
+    DosTechniqueSpec spec, {
+    required bool editable,
+  }) {
+    return UiNode(
+      type: 'section',
+      props: {'title': 'Opciones avanzadas'},
+      children: [
+        for (final param in _advancedParams(spec))
+          _paramField(param, spec, state, editable: editable),
+      ],
+    );
+  }
+
+  UiNode _paramField(
+    DosParamSpec param,
+    DosTechniqueSpec spec,
+    DosUiState state, {
+    required bool editable,
+  }) {
+    final value = state.params[param.name];
+    final nodeId = 'param:${param.name}';
+
+    switch (param.type) {
+      case DosParamType.integer:
+      case DosParamType.port:
+        return UiNode(
+          id: nodeId,
+          type: 'field',
+          props: {
+            'kind': 'integer',
+            'label': param.label,
+            'value': _intValue(value, param),
+            if (param.min != null) 'min': param.min,
+            if (param.max != null) 'max': param.max,
+            'enabled': editable,
+          },
+          action: const UiAction(type: 'event', event: 'change'),
+        );
+      case DosParamType.boolean:
+        return UiNode(
+          id: nodeId,
+          type: 'field',
+          props: {
+            'kind': 'bool',
+            'label': param.label,
+            'value': value == true,
+            'enabled': editable,
+          },
+          action: const UiAction(type: 'event', event: 'change'),
+        );
+      case DosParamType.choice:
+      case DosParamType.payload:
+        return _enumField(nodeId, param.label, _choiceValue(param, value), [
+          for (final choice in param.choices) (choice.value, choice.label),
+        ], enabled: editable);
+      case DosParamType.ip:
+      case DosParamType.mac:
+        return _textField(
+          nodeId,
+          param.label,
+          value?.toString() ?? '',
+          enabled: editable,
+        );
+      case DosParamType.interface:
+        final options = _interfaceOptions(spec, state.capabilities);
+        if (options.isEmpty) {
+          return _textField(
+            nodeId,
+            param.label,
+            value?.toString() ?? '',
+            enabled: editable,
+          );
+        }
+        return _enumField(
+          nodeId,
+          param.label,
+          _interfaceValue(value, options),
+          [for (final option in options) (option, option)],
+          enabled: editable,
+        );
+    }
+  }
+
+  UiNode _errorAlert(DosUiState state) {
+    return UiNode(
+      id: 'dos-error',
+      type: 'alert',
+      props: {'severity': 'error', 'message': state.error},
+    );
+  }
+
+  UiNode _console(DosUiState state) {
+    return UiNode(
+      id: 'dos-console',
+      type: 'console',
+      props: {'lines': state.lines, 'max': _maxLines},
+    );
+  }
+
+  UiNode _historySection(DosUiState state) {
+    final records = state.history.take(_historyLimit).toList(growable: false);
+    return UiNode(
+      type: 'section',
+      props: {'title': 'Historial'},
+      children: [
+        if (records.isEmpty)
+          const UiNode(
+            id: 'dos-history-empty',
+            type: 'text',
+            props: {'text': 'Sin ejecuciones registradas.'},
+          )
+        else
+          for (var index = 0; index < records.length; index++)
+            _historyItem(index, records[index]),
+      ],
+    );
+  }
+
+  UiNode _historyItem(int index, DosRunRecord record) {
+    final spec = _catalog.byId(record.techniqueId);
+    final label = spec?.label ?? record.techniqueId.replaceAll('_', ' ');
+    final target = record.target.trim().isEmpty ? '—' : record.target.trim();
+    return _info(
+      'dos-history-$index',
+      label,
+      '$target · ${_outcomeLabel(record.outcome)} · '
+          '${Format.dateTime(record.startedAt)}',
+    );
+  }
+
+  UiNode _actions(DosUiState state, DosTechniqueSpec? spec) {
+    final canStart =
+        !state.isBusy && spec != null && state.target.trim().isNotEmpty;
+    return UiNode(
+      type: 'actions',
+      children: [
+        _button('dos.start', 'Iniciar', style: 'primary', enabled: canStart),
+        if (state.sessionId != null)
+          _button('dos.stop', 'Detener', style: 'danger'),
+        _button('dos.history', 'Actualizar historial'),
+        if (state.phase == DosUiPhase.finished)
+          _button('dos.reset', 'Nueva prueba'),
+        _navButton('nav.home', 'Inicio', 'home'),
+      ],
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // Helpers
+  // ---------------------------------------------------------------------
+
+  List<DosTechniqueSpec> _availableTechniques(DosUiState state) {
+    final capabilities = state.capabilities;
+    if (capabilities == null) return const <DosTechniqueSpec>[];
+    return [
+      for (final spec in _catalog.forFamily(DosFamily.transport))
+        if (_catalog.availability(spec, capabilities).available) spec,
+    ];
+  }
+
+  DosTechniqueSpec? _availableTechnique(DosUiState state, String id) {
+    for (final spec in _availableTechniques(state)) {
+      if (spec.id == id) return spec;
+    }
+    return null;
+  }
+
+  DosTechniqueSpec? _selectedSpec(DosUiState state) {
+    final id = state.techniqueId;
+    return id == null ? null : _catalog.byId(id);
+  }
+
+  List<DosParamSpec> _advancedParams(DosTechniqueSpec spec) {
+    return [
+      for (final param in spec.params)
+        if (param.advanced) param,
+    ];
+  }
+
+  Map<String, Object?> _initialParams(
+    DosTechniqueSpec spec,
+    DosCapabilities? capabilities,
+  ) {
+    final values = <String, Object?>{};
+    for (final param in spec.params) {
+      if (param.defaultValue != null) {
+        values[param.name] = param.defaultValue;
+      }
+    }
+    if (spec.param('interface') != null) {
+      final options = _interfaceOptions(spec, capabilities);
+      values['interface'] = options.isEmpty ? '' : options.first;
+    }
+    return values;
+  }
+
+  List<String> _interfaceOptions(
+    DosTechniqueSpec spec,
+    DosCapabilities? capabilities,
+  ) {
+    if (capabilities == null) return const <String>[];
+    return spec.requires(DosRequirement.monitorMode)
+        ? capabilities.monitorInterfaces
+        : capabilities.interfaces;
+  }
+
+  Object? _coerceParam(
+    DosParamSpec param,
+    DosTechniqueSpec spec,
+    DosUiState state,
+    Object? value,
+  ) {
+    switch (param.type) {
+      case DosParamType.integer:
+      case DosParamType.port:
+        return _parseInt(value);
+      case DosParamType.boolean:
+        return value is bool ? value : null;
+      case DosParamType.choice:
+      case DosParamType.payload:
+        if (value is! String) return null;
+        for (final choice in param.choices) {
+          if (choice.value == value) return value;
+        }
+        return null;
+      case DosParamType.ip:
+      case DosParamType.mac:
+        return value is String ? value : null;
+      case DosParamType.interface:
+        if (value is! String) return null;
+        final options = _interfaceOptions(spec, state.capabilities);
+        if (options.isNotEmpty && !options.contains(value)) return null;
+        return value;
+    }
+  }
+
+  int? _parseInt(Object? value) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    if (value is String) return int.tryParse(value.trim());
+    return null;
+  }
+
+  int _intValue(Object? value, DosParamSpec param) {
+    final parsed = _parseInt(value);
+    if (parsed != null) return parsed;
+    final fallback = param.defaultValue;
+    if (fallback is int) return fallback;
+    if (fallback is num) return fallback.toInt();
+    return param.min ?? 0;
+  }
+
+  String _choiceValue(DosParamSpec param, Object? value) {
+    final current = value?.toString();
+    for (final choice in param.choices) {
+      if (choice.value == current) return current!;
+    }
+    final fallback = param.defaultValue?.toString();
+    for (final choice in param.choices) {
+      if (choice.value == fallback) return fallback!;
+    }
+    return param.choices.isEmpty ? '' : param.choices.first.value;
+  }
+
+  String _interfaceValue(Object? value, List<String> options) {
+    final current = value?.toString();
+    if (current != null && options.contains(current)) return current;
+    return options.first;
+  }
+
+  String _toolStatus(DosCapabilities? capabilities, DosToolId toolId) {
+    if (capabilities == null) return '—';
+    return capabilities.isInstalled(toolId) ? 'Instalado' : 'Falta';
+  }
+
+  String _phaseLabel(DosUiPhase phase) => switch (phase) {
+    DosUiPhase.configuring => 'Configurando',
+    DosUiPhase.running => 'Ejecutando',
+    DosUiPhase.finished => 'Finalizado',
+    DosUiPhase.failed => 'Falló',
+  };
+
+  String _outcomeLabel(DosOutcome outcome) => switch (outcome) {
+    DosOutcome.none => 'Sin resultado',
+    DosOutcome.completed => 'Completado',
+    DosOutcome.failed => 'Falló',
+    DosOutcome.cancelled => 'Cancelado',
+    DosOutcome.interrupted => 'Interrumpido',
+  };
+
+  UiNode _textField(
+    String id,
+    String label,
+    String value, {
+    required bool enabled,
+    String? hint,
+  }) {
+    return UiNode(
+      id: id,
+      type: 'field',
+      props: {
+        'kind': 'text',
+        'label': label,
+        'value': value,
+        'enabled': enabled,
+        'hint': ?hint,
+      },
+      action: const UiAction(type: 'event', event: 'change'),
+    );
+  }
+
+  UiNode _enumField(
+    String id,
+    String label,
+    String value,
+    List<(String, String)> choices, {
+    required bool enabled,
+  }) {
+    return UiNode(
+      id: id,
+      type: 'field',
+      props: {
+        'kind': 'enum',
+        'label': label,
+        'value': value,
+        'choices': [
+          for (final choice in choices)
+            {'value': choice.$1, 'label': choice.$2},
+        ],
+        'enabled': enabled,
+      },
+      action: const UiAction(type: 'event', event: 'change'),
+    );
+  }
+
+  UiNode _info(String id, String label, String value) {
+    return UiNode(
+      id: id,
+      type: 'info',
+      props: {'label': label, 'value': value},
+    );
+  }
+
+  UiNode _button(
+    String id,
+    String label, {
+    String style = 'secondary',
+    bool enabled = true,
+  }) {
+    return UiNode(
+      id: id,
+      type: 'button',
+      props: {'label': label, 'style': style, 'enabled': enabled},
+      action: const UiAction(type: 'event', event: 'press'),
+    );
+  }
+
+  UiNode _navButton(String id, String label, String target) {
+    return UiNode(
+      id: id,
+      type: 'button',
+      props: {'label': label, 'style': 'secondary', 'enabled': true},
+      action: UiAction.navigate(target),
+    );
+  }
+}

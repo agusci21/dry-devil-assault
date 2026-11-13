@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:dry_devil/application/theme/app_theme.dart';
 import 'package:dry_devil/core/constants/app_constants.dart';
@@ -19,6 +20,13 @@ final class DdTextField extends StatefulWidget {
     this.maxLines = 1,
     this.enabled = true,
     this.textInputAction,
+    this.onSubmitted,
+    this.autofocus = false,
+    this.textAlign = TextAlign.start,
+    this.inputFormatters,
+    this.maxLength,
+    this.errorText,
+    this.selectAllOnFocus = false,
   });
 
   final String label;
@@ -30,6 +38,15 @@ final class DdTextField extends StatefulWidget {
   final int maxLines;
   final bool enabled;
   final TextInputAction? textInputAction;
+  final ValueChanged<String>? onSubmitted;
+  final bool autofocus;
+  final TextAlign textAlign;
+  final List<TextInputFormatter>? inputFormatters;
+  final int? maxLength;
+  final String? errorText;
+
+  /// Selects the whole content when the field gains focus.
+  final bool selectAllOnFocus;
 
   @override
   State<DdTextField> createState() => _DdTextFieldState();
@@ -39,7 +56,23 @@ class _DdTextFieldState extends State<DdTextField> {
   late final TextEditingController _controller = TextEditingController(
     text: widget.initialValue,
   );
-  late final FocusNode _focusNode = FocusNode();
+  late final FocusNode _focusNode = FocusNode()..addListener(_handleFocus);
+  bool _selectedOnFocus = false;
+
+  void _handleFocus() {
+    if (_focusNode.hasFocus) {
+      if (widget.selectAllOnFocus && !_selectedOnFocus) {
+        _selectedOnFocus = true;
+        final length = _controller.text.length;
+        _controller.selection = TextSelection(
+          baseOffset: 0,
+          extentOffset: length,
+        );
+      }
+      return;
+    }
+    _selectedOnFocus = false;
+  }
 
   @override
   void didUpdateWidget(covariant DdTextField oldWidget) {
@@ -68,22 +101,31 @@ class _DdTextFieldState extends State<DdTextField> {
       controller: _controller,
       focusNode: _focusNode,
       enabled: widget.enabled,
+      autofocus: widget.autofocus,
       keyboardType: widget.keyboardType,
       maxLines: widget.maxLines,
+      maxLength: widget.maxLength,
+      textAlign: widget.textAlign,
+      inputFormatters: widget.inputFormatters,
       textInputAction: widget.textInputAction,
       style: style,
       cursorColor: AppColors.primary,
       onChanged: widget.onChanged,
+      onSubmitted: widget.onSubmitted,
       decoration: InputDecoration(
         labelText: widget.label,
         hintText: widget.hint,
         helperText: widget.helper,
+        errorText: widget.errorText,
         helperMaxLines: 2,
         labelStyle: (compact ? DdTextStyles.compactLabel : DdTextStyles.label)
             .copyWith(color: AppColors.textSecondary),
         hintStyle: (compact ? DdTextStyles.compactBody : DdTextStyles.body)
             .copyWith(color: AppColors.textSecondary.withValues(alpha: 0.7)),
         helperStyle:
+            (compact ? DdTextStyles.compactCaption : DdTextStyles.caption)
+                .copyWith(color: AppColors.textSecondary),
+        counterStyle:
             (compact ? DdTextStyles.compactCaption : DdTextStyles.caption)
                 .copyWith(color: AppColors.textSecondary),
         filled: true,

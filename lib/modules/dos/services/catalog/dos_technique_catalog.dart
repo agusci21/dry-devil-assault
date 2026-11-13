@@ -32,7 +32,21 @@ final class DosTechniqueCatalog {
       toolId: DosToolId.hping3,
       risk: DosRisk.high,
       requirements: [DosRequirement.root],
-      params: [_synPortParam, _rateParam, _durationParam],
+      params: [
+        _synPortParam,
+        _rateParam,
+        _durationParam,
+        _floodParam,
+        _randSourceParam,
+        _portSweepParam,
+        _tcpFlagParam,
+        _dataSizeParam,
+        _ttlParam,
+        _sourcePortParam,
+        _windowParam,
+        _fragmentParam,
+        _tosParam,
+      ],
       riskNote:
           'Puede degradar el enlace y la tabla de conexiones del objetivo.',
     ),
@@ -46,7 +60,19 @@ final class DosTechniqueCatalog {
       toolId: DosToolId.hping3,
       risk: DosRisk.high,
       requirements: [DosRequirement.root],
-      params: [_udpPortParam, _rateParam, _durationParam],
+      params: [
+        _udpPortParam,
+        _rateParam,
+        _durationParam,
+        _floodParam,
+        _randSourceParam,
+        _portSweepParam,
+        _dataSizeParam,
+        _ttlParam,
+        _sourcePortParam,
+        _fragmentParam,
+        _tosParam,
+      ],
       riskNote:
           'El tráfico UDP puede saturar el enlace y disparar respuestas ICMP.',
     ),
@@ -60,7 +86,16 @@ final class DosTechniqueCatalog {
       toolId: DosToolId.hping3,
       risk: DosRisk.high,
       requirements: [DosRequirement.root],
-      params: [_rateParam, _durationParam],
+      params: [
+        _rateParam,
+        _durationParam,
+        _floodParam,
+        _randSourceParam,
+        _dataSizeParam,
+        _ttlParam,
+        _fragmentParam,
+        _tosParam,
+      ],
       riskNote:
           'Afecta a todo el segmento y puede ser bloqueado por el firewall.',
     ),
@@ -74,7 +109,15 @@ final class DosTechniqueCatalog {
       toolId: DosToolId.nping,
       risk: DosRisk.high,
       requirements: [DosRequirement.root],
-      params: [_synPortParam, _rateParam, _durationParam],
+      params: [
+        _synPortParam,
+        _rateParam,
+        _durationParam,
+        _sourceIpParam,
+        _sourcePortParam,
+        _ttlParam,
+        _dataLengthParam,
+      ],
       riskNote: 'Consume sockets del objetivo y del equipo auditor.',
     ),
 
@@ -357,11 +400,33 @@ final class DosTechniqueCatalog {
     return null;
   }
 
+  /// Reason shown for families whose backend is not implemented yet.
+  static const String pendingBackendReason =
+      'Backend pendiente para esta familia.';
+
+  /// Families with a real backend in this phase.
+  ///
+  /// Only transport (L4) techniques can run; the remaining families stay
+  /// declared in the catalog but disabled in the UI.
+  bool supportsFamily(DosFamily family) {
+    return family == DosFamily.transport;
+  }
+
+  /// Declares whether [family] can run at all in this phase.
+  DosTechniqueAvailability familyAvailability(DosFamily family) {
+    return supportsFamily(family)
+        ? const DosTechniqueAvailability.available()
+        : const DosTechniqueAvailability.unavailable(pendingBackendReason);
+  }
+
   /// Checks whether [spec] can run with the current [capabilities].
   DosTechniqueAvailability availability(
     DosTechniqueSpec spec,
     DosCapabilities capabilities,
   ) {
+    if (!supportsFamily(spec.family)) {
+      return const DosTechniqueAvailability.unavailable(pendingBackendReason);
+    }
     if (spec.requires(DosRequirement.root) && !capabilities.isRoot) {
       return const DosTechniqueAvailability.unavailable(
         'Requiere privilegios de root.',
@@ -427,6 +492,136 @@ const _rateParam = DosParamSpec(
   max: 1000000,
   step: 10,
   help: 'Paquetes o peticiones por segundo. 0 no se permite.',
+);
+
+const _floodParam = DosParamSpec(
+  name: 'flood',
+  label: 'Sin pausa',
+  type: DosParamType.boolean,
+  defaultValue: false,
+  advanced: true,
+  help: 'Envía sin pausa; ignora la tasa.',
+);
+
+const _randSourceParam = DosParamSpec(
+  name: 'randSource',
+  label: 'Origen aleatorio',
+  type: DosParamType.boolean,
+  defaultValue: false,
+  advanced: true,
+  help: 'IP de origen aleatoria por paquete (`--rand-source`).',
+);
+
+const _portSweepParam = DosParamSpec(
+  name: 'portSweep',
+  label: 'Puerto rotativo',
+  type: DosParamType.boolean,
+  defaultValue: false,
+  advanced: true,
+  help: 'Rota el puerto destino (`-p ++1`); ignora el puerto fijo.',
+);
+
+const _tcpFlagParam = DosParamSpec(
+  name: 'tcpFlag',
+  label: 'Bandera TCP',
+  type: DosParamType.choice,
+  defaultValue: 'syn',
+  choices: [
+    DosParamChoice(value: 'syn', label: 'SYN (-S)'),
+    DosParamChoice(value: 'ack', label: 'ACK (-A)'),
+    DosParamChoice(value: 'fin', label: 'FIN (-F)'),
+    DosParamChoice(value: 'rst', label: 'RST (-R)'),
+    DosParamChoice(value: 'push', label: 'PUSH (-P)'),
+    DosParamChoice(value: 'urg', label: 'URG (-U)'),
+    DosParamChoice(value: 'xmas', label: 'Xmas (-X)'),
+    DosParamChoice(value: 'ymas', label: 'Ymas (-Y)'),
+  ],
+  advanced: true,
+  help: 'Bandera TCP para el flood.',
+);
+
+const _dataSizeParam = DosParamSpec(
+  name: 'dataSize',
+  label: 'Datos por paquete',
+  type: DosParamType.integer,
+  defaultValue: 0,
+  min: 0,
+  max: 65495,
+  advanced: true,
+  help: 'Payload por paquete; 0 = sin datos.',
+);
+
+const _ttlParam = DosParamSpec(
+  name: 'ttl',
+  label: 'TTL',
+  type: DosParamType.integer,
+  defaultValue: 0,
+  min: 0,
+  max: 255,
+  advanced: true,
+  help: 'TTL; 0 = valor del sistema.',
+);
+
+const _sourcePortParam = DosParamSpec(
+  name: 'sourcePort',
+  label: 'Puerto origen',
+  type: DosParamType.integer,
+  defaultValue: 0,
+  min: 0,
+  max: 65535,
+  advanced: true,
+  help: 'Puerto origen; 0 = aleatorio del sistema.',
+);
+
+const _windowParam = DosParamSpec(
+  name: 'window',
+  label: 'Ventana TCP',
+  type: DosParamType.integer,
+  defaultValue: 0,
+  min: 0,
+  max: 65535,
+  advanced: true,
+  help: 'Ventana TCP; 0 = valor por defecto.',
+);
+
+const _fragmentParam = DosParamSpec(
+  name: 'fragment',
+  label: 'Fragmentar',
+  type: DosParamType.boolean,
+  defaultValue: false,
+  advanced: true,
+  help: 'Fragmenta los paquetes (`-f`).',
+);
+
+const _tosParam = DosParamSpec(
+  name: 'tos',
+  label: 'TOS',
+  type: DosParamType.integer,
+  defaultValue: 0,
+  min: 0,
+  max: 255,
+  advanced: true,
+  help: 'TOS; 0 = valor por defecto.',
+);
+
+const _sourceIpParam = DosParamSpec(
+  name: 'sourceIp',
+  label: 'IP de origen',
+  type: DosParamType.ip,
+  defaultValue: '',
+  advanced: true,
+  help: 'IP de origen para nping; vacío = la del sistema.',
+);
+
+const _dataLengthParam = DosParamSpec(
+  name: 'dataLength',
+  label: 'Payload nping',
+  type: DosParamType.integer,
+  defaultValue: 0,
+  min: 0,
+  max: 65507,
+  advanced: true,
+  help: 'Payload nping; 0 = sin datos.',
 );
 
 const _slowRateParam = DosParamSpec(

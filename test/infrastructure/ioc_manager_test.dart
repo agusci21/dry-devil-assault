@@ -447,16 +447,25 @@ void main() {
     expect(registry.find('nmap', 'scan'), isA<NmapScanOperation>());
     expect(registry.find('system', 'ping'), isA<SystemPingOperation>());
     expect(registry.find('field', 'data_port'), isA<FieldDataPortOperation>());
+    expect(registry.find('dos', 'capabilities'), isNotNull);
+    expect(registry.find('dos', 'start'), isNotNull);
+    expect(registry.find('dos', 'stop'), isNotNull);
+    expect(registry.find('dos', 'history'), isNotNull);
     expect(registry.find('nmap', 'unknown'), isNull);
 
     final catalog = registry.catalog();
     expect(
       [for (final module in catalog) module.id],
-      ['field', 'nmap', 'system'],
+      ['dos', 'field', 'nmap', 'system'],
     );
+    final dosModule = catalog.firstWhere((module) => module.id == 'dos');
     final fieldModule = catalog.firstWhere((module) => module.id == 'field');
     final nmapModule = catalog.firstWhere((module) => module.id == 'nmap');
     final systemModule = catalog.firstWhere((module) => module.id == 'system');
+    expect(
+      [for (final action in dosModule.actions) action.id],
+      ['capabilities', 'history', 'start', 'stop'],
+    );
     expect(
       [for (final action in fieldModule.actions) action.id],
       ['data_port'],

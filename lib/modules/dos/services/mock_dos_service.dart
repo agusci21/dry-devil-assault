@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:dry_devil/core/errors/app_error.dart';
+import 'package:dry_devil/core/result/result.dart';
 import 'package:dry_devil/modules/dos/entities/dos_capabilities.dart';
 import 'package:dry_devil/modules/dos/entities/dos_family.dart';
 import 'package:dry_devil/modules/dos/entities/dos_run_config.dart';
@@ -119,7 +120,6 @@ final class MockDosService implements IDosService {
         CouldNotExecute('dos_session_already_running'),
       );
     }
-
     _stopTimer?.cancel();
     _stopTimer = null;
     _cancelRunTimers();
@@ -146,6 +146,7 @@ final class MockDosService implements IDosService {
         text:
             '[simulado] Iniciando ${_techniqueLabel(session)} contra '
             '${_targetLabel(session.config)}; la ejecución es una simulación.',
+        sessionId: session.id,
       ),
     );
     _logTimer = Timer.periodic(_logInterval, (_) => _onTick(session));
@@ -176,6 +177,7 @@ final class MockDosService implements IDosService {
         text:
             '[simulado] Deteniendo ${_techniqueLabel(session)} contra '
             '${_targetLabel(session.config)} (SIGINT simulado).',
+        sessionId: session.id,
       ),
     );
     _record(
@@ -192,6 +194,7 @@ final class MockDosService implements IDosService {
         DosSessionFinished(
           outcome: DosOutcome.cancelled,
           finishedAt: finishedAt,
+          sessionId: session.id,
         ),
       );
     });
@@ -199,9 +202,9 @@ final class MockDosService implements IDosService {
   }
 
   @override
-  Future<List<DosRunRecord>> history({int limit = 20}) async {
+  Future<Result<List<DosRunRecord>>> history({int limit = 20}) async {
     final safeLimit = limit < 0 ? 0 : limit;
-    return List<DosRunRecord>.unmodifiable(_history.take(safeLimit));
+    return Success(List<DosRunRecord>.unmodifiable(_history.take(safeLimit)));
   }
 
   void _onTick(DosSession session) {
@@ -219,6 +222,7 @@ final class MockDosService implements IDosService {
             '[simulado] ${seconds}s ${_techniqueLabel(session)} → '
             '${_targetLabel(session.config)}$detail',
         progress: progress,
+        sessionId: session.id,
       ),
     );
   }
@@ -229,11 +233,12 @@ final class MockDosService implements IDosService {
     _cancelRunTimers();
     _activeSession = null;
     _events.add(
-      const DosSessionLog(
+      DosSessionLog(
         text:
             '[simulado] Prueba simulada finalizada a los 12 s '
-            '(exit code 0).',
+            '(código de salida 0).',
         progress: 1,
+        sessionId: session.id,
       ),
     );
     _record(
@@ -247,6 +252,7 @@ final class MockDosService implements IDosService {
         outcome: DosOutcome.completed,
         finishedAt: finishedAt,
         exitCode: 0,
+        sessionId: session.id,
       ),
     );
   }

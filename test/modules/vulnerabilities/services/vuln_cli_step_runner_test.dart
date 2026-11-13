@@ -115,10 +115,16 @@ final class _FakeHandle implements IProcessHandle {
   Future<int> get exitCode => Future<int>.value(0);
 
   @override
+  int? get pid => null;
+
+  @override
   void interrupt() {}
 
   @override
   void kill() {}
+
+  @override
+  void forceKill() {}
 
   @override
   void pause() {}

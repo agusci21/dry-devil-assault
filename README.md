@@ -24,12 +24,20 @@ Base de arquitectura lista para que un LLM genere las features. Hoy implementa:
   versiones y permite instalar desde la propia app los paquetes requeridos que
   falten con `apt-get` (root + Internet).
 - **Nmap** (Escaneo de redes): asistente de 5 pasos con navegación en el appbar
-  y UI 100 % táctil (sin teclado): objetivo IP/CIDR con octetos + máscara,
-  técnicas y puertos simples, opciones avanzadas plegadas, detección, NSE,
-  timing y evasión; números con steppers que aceleran al mantener, comando
-  coloreado y táctil, explicación y consola en vivo con scroll y botones.
+  y UI táctil con teclado opcional: objetivo IP/CIDR con octetos editables +
+  máscara, técnicas y puertos simples, opciones avanzadas plegadas, detección,
+  NSE, timing y evasión; números con steppers que aceleran al mantener y también
+  se editan tocando el valor, comando coloreado y táctil, explicación y consola
+  en vivo con scroll y botones.
   Ver [`docs/features/nmap/flow.md`](docs/features/nmap/flow.md) y el
   [`catálogo`](docs/features/nmap/catalog.md).
+- **DoS** (Denegación de servicio autorizada): ejecución real **L4** con
+  `hping3`/`nping` (SYN, UDP, ICMP y TCP connect), opciones avanzadas (`flood`,
+  `--rand-source`, `-p ++1`, banderas TCP, TTL, fragmentación…), historial en
+  Hive y paridad SDUI/control API. En DoS L4, **`Iniciar` y `Detener` viven en
+  el app bar** del shell: no hay botón primario en el cuerpo ni en el footer; el
+  cuerpo solo muestra estado, resumen, consola e historial. Ver
+  [`docs/features/dos/README.md`](docs/features/dos/README.md).
 - **Vulnerabilidades** (Detección y explotación): plan configurable por pasos
   con **Naabu**, sondeo **HTTP/HTTPS**, **Nuclei**, **Nikto**, **Wapiti**,
   **Nmap NSE/vulners** y **OpenVAS** al final. Cada paso tiene su estado,

@@ -10,7 +10,6 @@ import 'package:dry_devil/modules/router_audit/entities/router_audit_step.dart';
 /// Estado de la pantalla de auditoría del router.
 final class RouterAuditState extends Equatable {
   const RouterAuditState({
-    this.acknowledged = false,
     this.loadingGateway = false,
     this.gateway,
     this.selectedTool = RouterAuditTool.http,
@@ -30,8 +29,7 @@ final class RouterAuditState extends Equatable {
   });
 
   const RouterAuditState.initial()
-    : acknowledged = false,
-      loadingGateway = true,
+    : loadingGateway = true,
       gateway = null,
       selectedTool = RouterAuditTool.http,
       autoEscalate = true,
@@ -48,8 +46,6 @@ final class RouterAuditState extends Equatable {
       error = null,
       wordlistError = null;
 
-  /// El operador confirmó que la auditoría es autorizada.
-  final bool acknowledged;
   final bool loadingGateway;
   final String? gateway;
   final RouterAuditTool selectedTool;
@@ -104,7 +100,6 @@ final class RouterAuditState extends Equatable {
 
   /// Se puede iniciar la secuencia.
   bool get canStart =>
-      acknowledged &&
       !running &&
       gateway != null &&
       !loadingGateway &&
@@ -123,7 +118,6 @@ final class RouterAuditState extends Equatable {
       result?.panels.any((p) => p.cracked || p.accessibleWithoutAuth) ?? false;
 
   RouterAuditState copyWith({
-    bool? acknowledged,
     bool? loadingGateway,
     String? gateway,
     RouterAuditTool? selectedTool,
@@ -147,7 +141,6 @@ final class RouterAuditState extends Equatable {
     bool clearWordlistError = false,
   }) {
     return RouterAuditState(
-      acknowledged: acknowledged ?? this.acknowledged,
       loadingGateway: loadingGateway ?? this.loadingGateway,
       gateway: gateway ?? this.gateway,
       selectedTool: selectedTool ?? this.selectedTool,
@@ -175,7 +168,6 @@ final class RouterAuditState extends Equatable {
 
   @override
   List<Object?> get props => [
-    acknowledged,
     loadingGateway,
     gateway,
     selectedTool,

@@ -29,17 +29,32 @@ tarea. No edites archivos ni ejecutes comandos: solo leé el código y reportá.
   motivo de indisponibilidad, contador).
 - **Sin acciones duplicadas.** La misma acción no aparece a la vez en el app bar
   y en el cuerpo, ni dos veces en el mismo paso.
-- **«Atrás» en el app bar.** La navegación de vuelta de un wizard o subpantalla
-  vive en la cabecera (chevron izquierdo), nunca en el footer del panel.
-- **Footer mínimo.** El footer solo lleva la acción primaria («Continuar»,
-  iniciar) o el STOP; no mezcla navegación de vuelta.
+- **Atrás y Siguiente en el app bar.** La navegación de vuelta y de avance de
+  un wizard o subpantalla vive en la cabecera (chevrons izquierdo/derecho),
+  nunca en el footer del panel.
+- **Footer sin navegación.** El footer no lleva «Atrás» ni
+  «Continuar/Siguiente»; solo acciones primarias no navegables (iniciar,
+  detener) cuando correspondan.
+- **DoS: acciones primarias en el app bar.** En DoS L4, `Iniciar` y `Detener`
+  viven en el app bar; no hay un botón grande en el cuerpo ni en el footer y no
+  se duplican. El cuerpo solo muestra estado, resumen, consola e historial.
+- **Textos de UI solo en español.** No mezcles inglés en las acciones: escribí
+  `Iniciar`, `Detener` y `código de salida` sin sufijos en inglés.
 - **480x320 sin overflow.** El contenido que no cabe usa `DdScrollArea`; las
-  acciones críticas (Continuar/STOP/Iniciar) quedan visibles sin depender del
+  acciones críticas (Siguiente/Iniciar/Detener) quedan visibles sin depender del
   scroll.
 - **Solo widgets `Dd*`.** No `Text`, `ElevatedButton`, `ListView` ni
   `SingleChildScrollView` crudos.
-- **Touch-first.** Targets de 48 lpx salvo steppers/spinners 32–40 justificados;
-  no `DdTextField` en flujos que deben operarse sin teclado.
+- **Touch-first con entrada híbrida.** Targets de 48 lpx salvo
+  steppers/spinners 32–40 justificados; todo campo de valor se ajusta con
+  steppers/spinners y también se edita a mano. El teclado es opcional: ningún
+  flujo puede depender solo de texto.
+- **Selectores IP/MAC editables por octeto/byte.** Cada octeto/byte se edita
+  tocando su propio valor; no debe existir un botón de lápiz ni un diálogo de
+  dirección completa como camino principal.
+- **Cobertura de opciones.** Cualquier opción operativa nueva del backend debe
+  ser seleccionable desde UI/SDUI, con validación y conflictos resueltos; no
+  puede quedar solo para la CLI.
 - **Estados completos.** Loading, vacío, error, deshabilitado y motivo visible;
   los botones deshabilitados explican por qué.
 - **Sin avisos duplicados.** Si una advertencia ya vive en el README o en la

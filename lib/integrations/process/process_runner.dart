@@ -87,6 +87,9 @@ final class _DartProcessHandle implements IProcessHandle {
   final Process _process;
 
   @override
+  int get pid => _process.pid;
+
+  @override
   late final Stream<String> stdoutLines = _process.stdout
       .transform(utf8.decoder)
       .transform(const LineSplitter());
@@ -117,6 +120,9 @@ final class _DartProcessHandle implements IProcessHandle {
 
   @override
   void kill() => _process.kill();
+
+  @override
+  void forceKill() => _process.kill(ProcessSignal.sigkill);
 
   @override
   void pause() {

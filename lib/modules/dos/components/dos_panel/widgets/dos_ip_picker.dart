@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:dry_devil/application/theme/app_theme.dart';
 import 'package:dry_devil/core/widgets/dd_number_spinner.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
 
-/// Touch-only IPv4 selector: four octet spinners.
+/// IPv4 selector: four editable octet spinners.
 ///
 /// Spinners use 36 px buttons, a deliberate exception to the 48 px touch
-/// minimum so four octets plus separators fit the 480x320 LCD.
+/// minimum so four octets plus separators fit the 480x320 LCD. Tapping an
+/// octet's value edits that octet directly; there is no pencil button or
+/// whole-address dialog.
 final class DosIpPicker extends StatelessWidget {
   const DosIpPicker({
     super.key,
@@ -39,12 +42,45 @@ final class DosIpPicker extends StatelessWidget {
     return octets;
   }
 
+  static final RegExp _strictPattern = RegExp(
+    r'^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$',
+  );
+
+  /// Strict IPv4 parser: exactly four octets in `0..255`.
+  ///
+  /// Unlike [parse] it never clamps or falls back; returns the normalized
+  /// `a.b.c.d` string or `null` when the input is not a full IPv4 address.
+  static String? tryFormat(String source) {
+    final match = _strictPattern.firstMatch(source.trim());
+    if (match == null) return null;
+    final octets = [
+      for (var index = 1; index <= _octetCount; index++)
+        int.parse(match.group(index)!),
+    ];
+    if (octets.any((octet) => octet < 0 || octet > 255)) return null;
+    return format(octets);
+  }
+
   static String format(List<int> octets) => octets.join('.');
 
   void _stepOctet(List<int> octets, int index, int delta) {
     final next = octets[index] + delta;
     octets[index] = next.clamp(0, 255).toInt();
     onChanged(format(octets));
+  }
+
+  void _setOctet(List<int> octets, int index, int value) {
+    final next = [...octets];
+    next[index] = value.clamp(0, 255).toInt();
+    onChanged(format(next));
+  }
+
+  static String? _validateOctet(String raw) {
+    final parsed = int.tryParse(raw);
+    if (parsed == null || parsed < 0 || parsed > 255) {
+      return 'Octeto entre 0 y 255';
+    }
+    return null;
   }
 
   @override
@@ -70,10 +106,20 @@ final class DosIpPicker extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 1),
                   child: DdNumberSpinner(
                     display: '${octets[index]}',
+                    editValue: '${octets[index]}',
                     label: 'octeto ${index + 1} de $label',
                     buttonSize: _buttonSize,
                     repeatInterval: _repeatInterval,
                     onStep: (delta) => _stepOctet(octets, index, delta),
+                    onValueSubmitted: (raw) {
+                      final parsed = int.tryParse(raw);
+                      if (parsed == null) return;
+                      _setOctet(octets, index, parsed);
+                    },
+                    validate: _validateOctet,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    maxLength: 3,
                   ),
                 ),
               ),

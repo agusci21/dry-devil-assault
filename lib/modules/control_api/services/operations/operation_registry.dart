@@ -13,6 +13,7 @@ final class OperationRegistry implements IOperationRegistry {
     'nmap': 'Nmap',
     'system': 'Sistema',
     'field': 'Servicios del equipo',
+    'dos': 'DoS',
   };
 
   @override

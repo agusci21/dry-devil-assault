@@ -11,6 +11,9 @@ final class ControlArguments {
 
   final Map<String, dynamic> _values;
 
+  /// Whether the client explicitly sent [name].
+  bool contains(String name) => _values.containsKey(name);
+
   /// Returns [name] as a string, or [fallback] when it is absent.
   Result<String> string(String name, {String? fallback}) {
     final value = _values[name];

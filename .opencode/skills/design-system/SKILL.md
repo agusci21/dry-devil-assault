@@ -40,10 +40,13 @@ Al crear o modificar cualquier widget, componente, pantalla o estilo.
   se agrupan en un `DdSpeedDial` (consola, vista, topología, apagado, …). El
   disparador se transforma en `X` al abrirse y las acciones se despliegan sin
   scrim ni popup.
-- **Atrás siempre en el app bar**: la acción de volver de un wizard o
-  subpantalla vive en la cabecera del shell (chevron izquierdo), nunca en el
-  footer del panel. El footer se reserva para «Continuar», iniciar o STOP. No
-  dupliques «Atrás» en el cuerpo.
+- **Atrás y Siguiente en el app bar**: las acciones de volver y avanzar de un
+  wizard o subpantalla viven en la cabecera del shell (chevrons
+  izquierdo/derecho), nunca en el footer del panel. El footer solo lleva
+  acciones primarias no navegables (iniciar, detener) cuando correspondan; en
+  **DoS L4, `Iniciar` y `Detener` viven en el app bar**, no en el footer ni en el
+  cuerpo. No dupliques «Atrás», «Continuar/Siguiente» ni las acciones primarias
+  en el cuerpo.
 - **Sin textos redundantes junto a controles**: si un botón o icono ya expresa
   la acción (flecha = siguiente, check = elegido, stop = detener), no repitas
   «Siguiente»/«Elegir»/«Atrás» en texto adyacente. Dejá solo metadatos que
@@ -54,6 +57,15 @@ Al crear o modificar cualquier widget, componente, pantalla o estilo.
   elemento (puerto, vulnerabilidad, script) para plegar salidas NSE largas.
 - **Botones grandes**: `AppConstants.minTouchTarget` (48 lpx) como mínimo;
   `AppConstants.largeControlSize` (56) para acciones principales.
+- **Cobertura de opciones**: toda opción operativa del binario que afecte la
+  prueba debe poder seleccionarse desde la UI; las avanzadas van en
+  `Opciones avanzadas`, con validación y conflictos resueltos. No ocultes
+  opciones clave ni las dejes solo para la CLI.
+- **Entrada híbrida**: todo campo de valor debe poder ajustarse con
+  steppers/spinners y también editarse a mano; el teclado es opcional y nunca
+  el único camino. La validación es la misma para ambas vías y el flujo 100 %
+  táctil debe seguir existiendo. En los selectores de IP/MAC cada octeto/byte se
+  edita directo al tocarlo; no agregues lápiz ni diálogo de dirección completa.
 - **Pantalla completa automática**: si el monitor detectado es de 480x320 o
   menor, la raíz es `DdScaffold` y la ventana GTK va fullscreen sin
   decoraciones; en un monitor normal corre como ventana. No es un modo

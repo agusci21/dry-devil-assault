@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-import 'package:dry_devil/core/errors/app_error.dart';
+import 'package:dry_devil/core/result/result.dart';
 import 'package:dry_devil/modules/dos/components/dos_panel/cubit/dos_state.dart';
 import 'package:dry_devil/modules/dos/entities/dos_family.dart';
 import 'package:dry_devil/modules/dos/entities/dos_requirement.dart';
@@ -16,24 +16,38 @@ import 'package:dry_devil/modules/dos/services/input_output/start_dos_attack/sta
 import 'package:dry_devil/modules/dos/services/input_output/start_dos_attack/start_dos_attack_output.dart';
 import 'package:dry_devil/modules/dos/services/input_output/stop_dos_attack/stop_dos_attack_input.dart';
 import 'package:dry_devil/modules/dos/services/input_output/stop_dos_attack/stop_dos_attack_output.dart';
+import 'package:dry_devil/modules/home/services/system_info/i_system_info_service.dart';
+import 'package:dry_devil/modules/home/services/system_info/input_output/get_system_info/get_system_info_input.dart';
+import 'package:dry_devil/modules/home/services/system_info/input_output/get_system_info/get_system_info_output.dart';
 
 /// Drives the DoS wizard, the confirmation and the live execution console.
 final class DosCubit extends Cubit<DosState> {
-  DosCubit({required IDosService service, required DosTechniqueCatalog catalog})
-    : _service = service,
-      _catalog = catalog,
-      super(const DosState.initial());
+  DosCubit({
+    required IDosService service,
+    required DosTechniqueCatalog catalog,
+    required ISystemInfoService systemInfo,
+  }) : _service = service,
+       _catalog = catalog,
+       _systemInfo = systemInfo,
+       super(const DosState.initial());
 
   /// Keeps the console bounded on the 512 MB target.
   static const int maxLogLines = 2000;
 
   final IDosService _service;
   final DosTechniqueCatalog _catalog;
+  final ISystemInfoService _systemInfo;
 
   StreamSubscription<DosSessionEvent>? _eventSubscription;
   Timer? _elapsedTimer;
   DateTime? _startedAt;
   bool _initialized = false;
+
+  /// Locally detected IPv4 used as the default target, if any.
+  String? _localIp;
+
+  /// Whether the operator edited the target by hand for this technique.
+  bool _targetTouched = false;
 
   /// Loads capabilities once, then subscribes to the live session events.
   Future<void> initialize() async {
@@ -54,6 +68,7 @@ final class DosCubit extends Cubit<DosState> {
         );
         _subscribe();
         unawaited(_loadHistoryQuietly());
+        unawaited(_refreshLocalTarget());
       case CheckDosCapabilitiesFailed(:final error):
         emit(state.copyWith(phase: DosPhase.failed, error: error));
     }
@@ -61,6 +76,9 @@ final class DosCubit extends Cubit<DosState> {
 
   void selectFamily(DosFamily family) {
     if (state.phase == DosPhase.running) return;
+    // Families without a backend stay visible but cannot enter the wizard.
+    if (!_catalog.supportsFamily(family)) return;
+    _targetTouched = false;
     emit(
       state.copyWith(
         family: family,
@@ -69,7 +87,6 @@ final class DosCubit extends Cubit<DosState> {
         params: const {},
         phase: DosPhase.selectingTechnique,
         error: null,
-        highRiskAcknowledged: false,
       ),
     );
   }
@@ -77,6 +94,8 @@ final class DosCubit extends Cubit<DosState> {
   void selectTechnique(DosTechniqueSpec technique) {
     if (state.phase == DosPhase.running) return;
     final spec = _catalog.byId(technique.id) ?? technique;
+    if (!_catalog.supportsFamily(spec.family)) return;
+    _targetTouched = false;
     emit(
       state.copyWith(
         family: spec.family,
@@ -85,7 +104,6 @@ final class DosCubit extends Cubit<DosState> {
         params: _initialParams(spec),
         phase: DosPhase.configuringTarget,
         error: null,
-        highRiskAcknowledged: false,
       ),
     );
   }
@@ -142,6 +160,7 @@ final class DosCubit extends Cubit<DosState> {
         state.phase != DosPhase.confirming) {
       return;
     }
+    _targetTouched = true;
     emit(state.copyWith(target: target, error: null));
   }
 
@@ -155,25 +174,12 @@ final class DosCubit extends Cubit<DosState> {
     emit(state.copyWith(params: params, error: null));
   }
 
-  void setHighRiskAcknowledged(bool value) {
-    if (state.phase == DosPhase.running) return;
-    emit(state.copyWith(highRiskAcknowledged: value));
-  }
-
   /// Starts the configured run after the explicit confirmation step.
   Future<void> start() async {
     if (isClosed || state.isStarting || state.phase != DosPhase.confirming) {
       return;
     }
     if (state.technique == null) return;
-    if (state.isHighRisk && !state.highRiskAcknowledged) {
-      emit(
-        state.copyWith(
-          error: const InvalidOperation('dos_high_risk_unacknowledged'),
-        ),
-      );
-      return;
-    }
 
     emit(
       state.copyWith(
@@ -237,6 +243,7 @@ final class DosCubit extends Cubit<DosState> {
   Future<void> reset() async {
     _cancelElapsedTimer();
     _startedAt = null;
+    _targetTouched = false;
     emit(
       const DosState.initial().copyWith(
         phase: DosPhase.selectingFamily,
@@ -248,9 +255,16 @@ final class DosCubit extends Cubit<DosState> {
   }
 
   Future<void> loadHistory() async {
-    final records = await _service.history(limit: 20);
+    final result = await _service.history(limit: 20);
     if (isClosed) return;
-    emit(state.copyWith(history: records));
+    switch (result) {
+      case Success(:final value):
+        emit(state.copyWith(history: value));
+      case Failure():
+        // History is optional: an unreadable history shows as empty and never
+        // blocks the wizard.
+        emit(state.copyWith(history: const []));
+    }
   }
 
   /// Loads the history without blocking the wizard if the backend fails.
@@ -260,6 +274,35 @@ final class DosCubit extends Cubit<DosState> {
     } on Object {
       // History is optional; a failure must not block the wizard.
     }
+  }
+
+  /// Detects the local IPv4 and uses it as the default target.
+  ///
+  /// Best effort: a failed read or an unusable address keeps the current
+  /// fallback and never breaks the wizard.
+  Future<void> _refreshLocalTarget() async {
+    if (isClosed) return;
+    final output = await _systemInfo.getSystemInfo(const GetSystemInfoInput());
+    if (isClosed) return;
+    final info = switch (output) {
+      GetSystemInfoSuccess(:final info) => info,
+      GetSystemInfoFailed() => null,
+    };
+    if (info == null) return;
+    final ip = _pickLocalIp(info.ipAddresses);
+    if (ip == null) return;
+    _localIp = ip;
+    if (_targetTouched) return;
+    final phase = state.phase;
+    if (phase != DosPhase.configuringTarget &&
+        phase != DosPhase.configuringParams &&
+        phase != DosPhase.confirming) {
+      return;
+    }
+    // Wireless techniques target a BSSID, not an IP address.
+    if (state.technique?.family == DosFamily.wireless) return;
+    if (state.target == ip) return;
+    emit(state.copyWith(target: ip));
   }
 
   void _subscribe() {
@@ -325,11 +368,12 @@ final class DosCubit extends Cubit<DosState> {
   }
 
   String _defaultTarget(DosFamily family) {
+    final local = _localIp;
     return switch (family) {
       DosFamily.transport ||
       DosFamily.application ||
-      DosFamily.resource => '127.0.0.1',
-      DosFamily.amplification => '192.168.1.1',
+      DosFamily.resource => local ?? '127.0.0.1',
+      DosFamily.amplification => local ?? '192.168.1.1',
       DosFamily.wireless => '',
     };
   }
@@ -397,4 +441,52 @@ final class DosCubit extends Cubit<DosState> {
     }
     return super.close();
   }
+}
+
+/// Picks the first usable IPv4 address, preferring RFC 1918 private ranges.
+///
+/// Loopback, link-local, 0/8 and multicast/reserved (>= 224) are discarded.
+/// Within the same preference the order reported by the system source wins.
+String? _pickLocalIp(List<String> addresses) {
+  String? best;
+  var bestRank = 4;
+  for (final address in addresses) {
+    final octets = _parseIpv4(address);
+    if (octets == null) continue;
+    final rank = _ipRank(octets);
+    if (rank == null) continue;
+    if (rank >= bestRank) continue;
+    best = '${octets[0]}.${octets[1]}.${octets[2]}.${octets[3]}';
+    bestRank = rank;
+    if (rank == 0) break;
+  }
+  return best;
+}
+
+List<int>? _parseIpv4(String text) {
+  final parts = text.trim().split('.');
+  if (parts.length != 4) return null;
+  final octets = <int>[];
+  for (final part in parts) {
+    final value = int.tryParse(part);
+    if (value == null || value < 0 || value > 255) return null;
+    octets.add(value);
+  }
+  return octets;
+}
+
+/// `0` for 192.168/16, `1` for 10/8, `2` for 172.16/12, `3` for any other
+/// unicast address and `null` when the address cannot be a local target.
+///
+/// The order keeps common home LANs ahead of Docker/libvirt bridges.
+int? _ipRank(List<int> octets) {
+  final first = octets[0];
+  final second = octets[1];
+  if (first == 0 || first == 127) return null;
+  if (first == 169 && second == 254) return null;
+  if (first >= 224) return null;
+  if (first == 192 && second == 168) return 0;
+  if (first == 10) return 1;
+  if (first == 172 && second >= 16 && second <= 31) return 2;
+  return 3;
 }

@@ -6,7 +6,7 @@ final class StartDosAttackInput {
 
   final DosRunConfig config;
 
-  /// Explicit authorization acknowledgement. The service refuses a run when it
-  /// is missing, no matter how the caller reached it (UI, SDUI or API).
+  /// Explicit start confirmation. The service refuses a run when it is
+  /// missing, no matter how the caller reached it (UI, SDUI or API).
   final bool confirmed;
 }

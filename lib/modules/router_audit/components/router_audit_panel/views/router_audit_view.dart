@@ -35,27 +35,13 @@ final class RouterAuditView extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              const DdAlert(
-                key: ValueKey<String>('router-audit-warning'),
-                message:
-                    'USO EXCLUSIVO PARA AUDITORÍAS AUTORIZADAS EN EL 100% DE '
-                    'LOS CASOS. Esta función sólo debe usarse en redes propias '
-                    'o ajenas bajo contrato o permiso escrito. El acceso no '
-                    'autorizado a equipos ajenos es ilegal. La auditoría es de '
-                    'sólo lectura, no modifica la configuración y no explota '
-                    'vulnerabilidades. Los intentos de credenciales débiles '
-                    'pueden bloquear temporalmente la cuenta del panel. Las '
-                    'contraseñas nunca se muestran ni se guardan.',
+              const DdText(
+                'La autorización para auditar la red está documentada en el '
+                'README.',
+                variant: DdTextVariant.caption,
+                color: AppColors.textSecondary,
               ),
               const SizedBox(height: DdSpacing.sm),
-              DdCheckbox(
-                key: const ValueKey<String>('router-audit-authorization'),
-                label: 'Confirmo que tengo autorización para auditar esta red',
-                subtitle: 'Dry Devil es una herramienta de auditoría',
-                value: state.acknowledged,
-                onChanged: state.running ? null : cubit.acknowledge,
-              ),
-              const SizedBox(height: DdSpacing.xs),
               if (state.loadingTools)
                 const DdProgress(label: 'Detectando herramientas…')
               else
@@ -119,7 +105,7 @@ final class RouterAuditView extends StatelessWidget {
                 ),
               const SizedBox(height: DdSpacing.xs),
               const DdText(
-                'Marcá la casilla y usá ▶ en la barra superior para iniciar.',
+                'Usá ▶ en la barra superior para iniciar.',
                 variant: DdTextVariant.caption,
                 color: AppColors.textSecondary,
               ),

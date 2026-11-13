@@ -1,12 +1,12 @@
 # Modelo de datos: DoS
 
-## Estado actual: historial en memoria
+## Estado actual: Hive implementado (2026-11-13)
 
-Esta fase **no persiste nada**. El historial de ejecuciones vive en memoria en
-`MockDosService` durante la sesión de la app y se pierde al cerrarla. `DosCubit`
-lo consume para mostrarlo al terminar. La entidad `DosRunRecord` ya define el
-documento que se guardará cuando exista backend; su `toJson()` es la
-representación estable para Hive.
+El historial de ejecuciones se persiste en Hive. `DosService` entrega cada
+sesión finalizada a `IDosHistoryRepository`; `DosHistoryRepository` escribe el
+documento, aplica la retención y lo lee de vuelta con `DosRunRecord.fromJson`.
+`DosCubit` consume el historial a través del servicio y lo muestra al terminar,
+también después de reiniciar la app.
 
 No se persisten payloads completos, credenciales, claves ni rutas locales. Solo
 se registra la técnica, el objetivo y los parámetros operativos necesarios para
@@ -33,12 +33,13 @@ erDiagram
         int exitCode
         string outcome
         string errorCode
+        map options
     }
 ```
 
 | Campo | Tipo | Notas |
 |---|---|---|
-| `id` | `String` | Identificador de la ejecución. |
+| `id` | `String` | Identificador de la ejecución y clave en Hive. |
 | `startedAt` | `DateTime` | Inicio en UTC al serializar. |
 | `finishedAt` | `DateTime?` | Puede faltar si la app se cerró abruptamente. |
 | `techniqueId` | `String` | Id del catálogo (`syn_flood`, `slowloris`, …). |
@@ -53,33 +54,46 @@ erDiagram
 | `spoofSource` | `String?` | Víctima spoofeada en amplificación. |
 | `exitCode` | `int?` | Código de salida del binario. |
 | `outcome` | `DosOutcome` | `completed`, `failed`, `cancelled` o `interrupted`. |
-| `errorCode` | `String?` | Código normalizado cuando falla. |
+| `errorCode` | `String?` | Código normalizado cuando falla (`dos_process_failed`, …). |
+| `options` | `Map<String,Object?>` | Flags L4 primitivos (`flood`, `randSource`, `portSweep`, `tcpFlag`, `dataSize`, `ttl`, `sourcePort`, `window`, `fragment`, `tos`, `sourceIp`, `dataLength`). Sin payloads. |
 
 `outcome = none` solo se usa en la sesión viva antes de terminar; un registro de
-historial debería tener un resultado final.
+historial debe tener un resultado final.
 
-## Hive futuro: `dos_history`
+## Hive: caja `dos_history`
 
 - **Caja:** `dos_history`.
 - **Clave:** `DosRunRecord.id` (String).
 - **Valor:** `DosRunRecord.toJson()` (mapa JSON-like), con `family` y `outcome`
   serializados por `.name` y fechas en ISO-8601 UTC.
-- **Retención:** 50 registros, los más recientes primero. Al superar el límite se
-  elimina el más antiguo.
-- **Apertura:** en el repositorio de historial, nunca en la UI ni en el cubit.
+- **Retención:** 50 registros, los más recientes primero. Al superar el límite,
+  `DosHistoryRepository` elimina los más antiguos.
+- **Apertura:** lazy dentro de `HiveDosHistoryStore` (la integración), nunca en
+  la UI ni en el cubit.
+- **Lectura:** `fromJson` es tolerante. Un documento con campos requeridos
+  faltantes o inválidos se descarta; los campos opcionales se degradan a `null`.
+  La lista se ordena por `startedAt` descendente y se aplica el `limit` de la
+  query.
 - **Sin payloads:** el documento no incluye bytes, hex ni rutas de payload. Si
-  se necesita auditoría del tamaño, se agrega un contador (`payloadBytes`), no
-  el contenido.
+  se necesita auditoría del tamaño, se puede agregar un contador
+  (`payloadBytes`), nunca el contenido.
+- **`options` tolerante:** un documento viejo sin `options` carga con `{}`. El
+  reader solo acepta valores primitivos (String/num/bool/null) y descarta el
+  resto.
 
-## Acceso previsto
+## Acceso real
 
 ```text
-DosHistoryService
-  → IDosHistoryRepository.save(record) / findAll(query)
-    → HiveDosHistoryStore
-      → Box<Map> 'dos_history'
+DosService
+  → IDosHistoryRepository
+    → DosHistoryRepository
+      → IDosHistoryStore
+        → HiveDosHistoryStore
+          → Box<dynamic> 'dos_history'
 ```
 
-La serialización de la entidad ya está en `DosRunRecord.toJson()`; el mapeo
-inverso (`fromJson`) se añadirá junto con la caja Hive en el paso de
-repositorio/historial.
+`DosHistoryRepository.save(SaveDosRunCommand)` escribe con la clave del registro
+y luego aplica la retención; `findAll(FindDosHistoryQuery)` devuelve los
+registros más recientes hasta el límite pedido. Los fallos se normalizan como
+`dos_history_save_failed` / `dos_history_load_failed` y se registran en el log;
+una lectura fallida no rompe la UI (el servicio devuelve una lista vacía).

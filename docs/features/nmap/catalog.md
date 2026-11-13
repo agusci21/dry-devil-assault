@@ -1,9 +1,15 @@
 # Catálogo Nmap
 
-Todos los flags se seleccionan desde la UI. No hay campo para escribir flags
-arbitrarios ni campos de texto: la pantalla es táctil y no hay teclado. Los
-valores numéricos se cambian con botones `−`/`+` o flechas arriba/abajo; una
-pulsación corta avanza un paso y mantener pulsado acelera.
+> **Estado (2026-11-13).** Este catálogo describe la UI táctil actual, que ya
+> incluye la edición directa de cada octeto del objetivo IP/CIDR y de los
+> valores numéricos. La cobertura total de flags operativos sigue pendiente. Ver
+> `AGENTS.md` y `docs/features/dos/technical-debt.md` §2–§3.
+
+En la implementación actual, todos los flags expuestos se seleccionan desde la
+UI. No hay campo para escribir flags arbitrarios. Los valores numéricos se
+cambian con botones `−`/`+` o flechas arriba/abajo y también se pueden editar a
+mano tocando el valor; una pulsación corta avanza un paso y mantener pulsado
+acelera. El teclado es opcional, nunca el único camino.
 
 Cada paso muestra primero las opciones simples. Las opciones avanzadas viven en
 un panel **Opciones avanzadas** plegado al final del paso.
@@ -14,9 +20,10 @@ un panel **Opciones avanzadas** plegado al final del paso.
 |---|---|---|
 | Objetivo IP/CIDR | `192.168.1.0/24` (subred local), `192.168.54.0/24` (fallback) | Selector de 4 octetos + máscara. Flechas: pulsación corta = 1; mantener acelera. Máscara `sin /` = host único |
 
-> En la UI táctil actual **no** hay modo texto ni exclusión de objetivos: no se
-> puede introducir un hostname, un rango con guion ni varios objetivos. El
-> builder sigue soportándolos, pero no están expuestos sin teclado.
+> En la UI actual **no** hay entrada de hostname, rango con guion ni múltiples
+> objetivos, y tampoco exclusión de objetivos. El builder sigue soportándolos,
+> pero no están expuestos; la cobertura total es deuda pendiente. Los octetos y
+> los valores numéricos sí se pueden editar a mano tocándolos.
 
 ## 2. Técnica de escaneo
 
@@ -125,9 +132,10 @@ Categorías: `auth`, `broadcast`, `brute`, `default`, `discovery`, `dos`,
 
 Ejemplo: categoría `vuln` → `--script=vuln`.
 
-La UI solo expone las categorías mediante botones de selección múltiple. Los
-scripts específicos, argumentos y timeout no están disponibles sin teclado; el
-builder conserva soporte para ellos.
+La UI actual solo expone las categorías mediante botones de selección múltiple.
+Los scripts específicos, argumentos y timeout no están disponibles en la UI
+actual; el builder conserva soporte para ellos y la cobertura total es deuda
+pendiente.
 
 ## 7. Timing y rendimiento
 
@@ -144,9 +152,10 @@ builder conserva soporte para ellos.
 | Max/Initial RTT | `--max-rtt-timeout`, `--initial-rtt-timeout` |
 | Stats every | `--stats-every` |
 
-La UI solo expone la plantilla de timing, max rate, max retries y MTU. El resto
-de campos de rendimiento sigue soportado por el builder pero no se muestra sin
-teclado. En los steppers opcionales, bajar del mínimo vuelve al estado `Auto`.
+La UI actual solo expone la plantilla de timing, max rate, max retries y MTU. El
+resto de campos de rendimiento sigue soportado por el builder pero no se muestra
+en la UI actual; la cobertura total es deuda pendiente. En los steppers
+opcionales, bajar del mínimo vuelve al estado `Auto`.
 
 ## 8. Evasión y paquetes
 
@@ -162,15 +171,16 @@ teclado. En los steppers opcionales, bajar del mínimo vuelve al estado `Auto`.
 | Ignorar límites RST/ICMP | `--defeat-*-ratelimit` |
 | Verbosidad | `-v` / `-vv` |
 
-La UI avanzada expone timing, max rate, max retries, MTU, modo de envío,
+La UI avanzada actual expone timing, max rate, max retries, MTU, modo de envío,
 verbosidad, flags avanzados y `--scanflags`. Decoys, spoof MAC, IP de origen,
-interfaz, data length, TTL y proxies no están expuestos porque requerirían
-entrada de texto.
+interfaz, data length, TTL y proxies no están expuestos en la UI actual porque
+requerirían campos de texto libre adicionales; la edición híbrida de los valores
+existentes ya está implementada y la cobertura total de flags sigue pendiente.
 
-## Limitaciones de la UI táctil
+## Limitaciones de la UI táctil actual
 
-- Sin teclado no se ofrecen: hostnames, rangos con guion, objetivos múltiples,
-  exclusión de objetivos/puertos, puertos personalizados, scripts NSE
+- En la UI actual no se ofrecen: hostnames, rangos con guion, objetivos
+  múltiples, exclusión de objetivos/puertos, puertos personalizados, scripts NSE
   específicos, argumentos de script, decoys, spoof MAC, IP de origen, interfaz,
   data length, TTL, proxies ni servidores DNS.
 - `Idle scan (-sI)` requiere un host zombie y tampoco se ofrece.

@@ -50,7 +50,6 @@ final class DosState extends Equatable {
     required this.outcome,
     required this.error,
     required this.history,
-    required this.highRiskAcknowledged,
     required this.isStarting,
     required this.isStopping,
     required this.sessionId,
@@ -70,7 +69,6 @@ final class DosState extends Equatable {
       outcome = DosOutcome.none,
       error = null,
       history = const [],
-      highRiskAcknowledged = false,
       isStarting = false,
       isStopping = false,
       sessionId = null,
@@ -88,7 +86,6 @@ final class DosState extends Equatable {
   final DosOutcome outcome;
   final AppError? error;
   final List<DosRunRecord> history;
-  final bool highRiskAcknowledged;
   final bool isStarting;
   final bool isStopping;
   final String? sessionId;
@@ -112,18 +109,98 @@ final class DosState extends Equatable {
     _ => false,
   };
 
+  /// Whether the wizard can advance to the next phase.
+  bool get canGoNext =>
+      (phase == DosPhase.configuringTarget ||
+          phase == DosPhase.configuringParams) &&
+      technique != null;
+
+  /// Whether the confirmation step can launch the run from the app bar.
+  bool get canStart =>
+      phase == DosPhase.confirming &&
+      technique != null &&
+      missingReason == null &&
+      !isStarting;
+
+  /// Reason why the current configuration cannot be started, or `null` when
+  /// every required field is valid.
+  String? get missingReason {
+    final spec = technique;
+    if (spec == null) return null;
+    if (_needsIp(spec) && !_isValidIp(target)) {
+      return 'Completa la IP del objetivo antes de iniciar.';
+    }
+    if (spec.param('spoofSource') != null &&
+        !_isValidIp(_textParam('spoofSource'))) {
+      return 'Completa la IP de la víctima (fuente spoofeada).';
+    }
+    if (spec.param('interface') != null &&
+        _textParam('interface').trim().isEmpty) {
+      return 'Selecciona la interfaz de red.';
+    }
+    final bssid = spec.param('bssid');
+    if (bssid != null && bssid.required && !_isValidMac(_textParam('bssid'))) {
+      return 'Completa el BSSID del punto de acceso.';
+    }
+    return null;
+  }
+
+  String _textParam(String name) => params[name]?.toString() ?? '';
+
+  bool _needsIp(DosTechniqueSpec spec) =>
+      spec.family == DosFamily.transport ||
+      spec.family == DosFamily.application ||
+      spec.family == DosFamily.amplification ||
+      spec.id == 'arp_flood' ||
+      spec.id == 'tcp_exhaustion';
+
+  /// Strict IPv4 parser: exactly four octets in `0..255`, not all zero.
+  static bool _isValidIp(String source) {
+    final match = _ipPattern.firstMatch(source.trim());
+    if (match == null) return false;
+    final octets = [
+      for (var index = 1; index <= 4; index++) int.parse(match.group(index)!),
+    ];
+    if (octets.any((octet) => octet < 0 || octet > 255)) return false;
+    return octets.any((octet) => octet != 0);
+  }
+
+  /// Strict MAC parser: six hex groups of 1–2 digits, not all zero.
+  static bool _isValidMac(String source) {
+    final match = _macPattern.firstMatch(source.trim());
+    if (match == null) return false;
+    final bytes = [
+      for (var index = 1; index <= 6; index++)
+        int.parse(match.group(index)!, radix: 16),
+    ];
+    return bytes.any((byte) => byte != 0);
+  }
+
+  static final RegExp _ipPattern = RegExp(
+    r'^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$',
+  );
+
+  static final RegExp _macPattern = RegExp(
+    r'^([0-9a-fA-F]{1,2}):([0-9a-fA-F]{1,2}):([0-9a-fA-F]{1,2}):'
+    r'([0-9a-fA-F]{1,2}):([0-9a-fA-F]{1,2}):([0-9a-fA-F]{1,2})$',
+  );
+
   /// Short phase label rendered as the app bar subtitle.
-  String get phaseLabel => switch (phase) {
-    DosPhase.loadingCapabilities => 'Comprobando capacidades…',
-    DosPhase.selectingFamily => 'Familia',
-    DosPhase.selectingTechnique => 'Técnica',
-    DosPhase.configuringTarget => technique?.label ?? 'Objetivo',
-    DosPhase.configuringParams => technique?.label ?? 'Parámetros',
-    DosPhase.confirming => 'Confirmar · ${technique?.label ?? ''}',
-    DosPhase.running => 'En ejecución',
-    DosPhase.finished => 'Finalizada',
-    DosPhase.failed => 'Error',
-  };
+  String get phaseLabel {
+    if (isStarting) return 'Iniciando…';
+    if (isStopping) return 'Deteniendo…';
+    return switch (phase) {
+      DosPhase.loadingCapabilities => 'Comprobando capacidades…',
+      DosPhase.selectingFamily => 'Familia',
+      DosPhase.selectingTechnique => 'Técnica',
+      DosPhase.configuringTarget => technique?.label ?? 'Objetivo',
+      DosPhase.configuringParams => technique?.label ?? 'Parámetros',
+      DosPhase.confirming => 'Confirmar · ${technique?.label ?? ''}',
+      DosPhase.running => 'En ejecución',
+      DosPhase.finished => 'Finalizada',
+      DosPhase.failed => 'Error',
+    };
+  }
 
   DosState copyWith({
     DosPhase? phase,
@@ -138,7 +215,6 @@ final class DosState extends Equatable {
     DosOutcome? outcome,
     Object? error = _unset,
     List<DosRunRecord>? history,
-    bool? highRiskAcknowledged,
     bool? isStarting,
     bool? isStopping,
     Object? sessionId = _unset,
@@ -161,7 +237,6 @@ final class DosState extends Equatable {
       outcome: outcome ?? this.outcome,
       error: identical(error, _unset) ? this.error : error as AppError?,
       history: history ?? this.history,
-      highRiskAcknowledged: highRiskAcknowledged ?? this.highRiskAcknowledged,
       isStarting: isStarting ?? this.isStarting,
       isStopping: isStopping ?? this.isStopping,
       sessionId: identical(sessionId, _unset)
@@ -185,7 +260,6 @@ final class DosState extends Equatable {
     outcome,
     error,
     Object.hashAll(history.map((record) => record.id)),
-    highRiskAcknowledged,
     isStarting,
     isStopping,
     sessionId,

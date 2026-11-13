@@ -50,6 +50,9 @@ final class FakeProcessHandle implements IProcessHandle {
   Future<int> get exitCode => _exit.future;
 
   @override
+  int? get pid => null;
+
+  @override
   void interrupt() {
     interruptCalls++;
     if (autoExitOnInterrupt) finish(0);
@@ -60,6 +63,9 @@ final class FakeProcessHandle implements IProcessHandle {
     killCalls++;
     if (autoExitOnKill) finish(-9);
   }
+
+  @override
+  void forceKill() {}
 
   @override
   void pause() {}
