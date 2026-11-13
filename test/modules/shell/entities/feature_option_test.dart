@@ -4,7 +4,7 @@ import 'package:dry_devil/modules/shell/entities/feature_option.dart';
 
 void main() {
   test('FeatureOption lists every potential option', () {
-    expect(FeatureOption.values.length, 9);
+    expect(FeatureOption.values.length, 10);
   });
 
   test('FeatureOption exposes the expected labels', () {
@@ -15,6 +15,7 @@ void main() {
     expect(FeatureOption.handshakeCapture.label, 'Captura de handshakes');
     expect(FeatureOption.hashcat.label, 'Hashcat');
     expect(FeatureOption.bettercap.label, 'Bettercap');
+    expect(FeatureOption.dos.label, 'DoS');
     expect(FeatureOption.settings.label, 'Ajustes');
   });
 

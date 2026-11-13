@@ -26,6 +26,7 @@ suite entera después de cada edición. Este pipeline ataca esas dos causas.
 | `explore` | subagent | No | No | No | 40 líneas |
 | `planner` | subagent | No | No | No | 30 líneas |
 | `implementer` | subagent | Sí | `dart format`, `flutter analyze`, `git diff/status` | No | 12 líneas |
+| `ui-reviewer` | subagent | No | No | No | 12 líneas |
 | `headless-reviewer` | subagent | No | No | No | 12 líneas |
 | `sdui-reviewer` | subagent | No | No | No | 12 líneas |
 | `verifier` | subagent | No | Gate completo | Sí, al final | 20 líneas |
@@ -82,7 +83,9 @@ flowchart TD
     I1 -->|DONE / BLOCKED| O
     O -->|paso 2| I2[implementer]
     I2 --> O
-    O -->|todos los pasos| HR[headless-reviewer]
+    O -->|todos los pasos| UR[ui-reviewer]
+    UR -->|PASS| HR[headless-reviewer]
+    UR -->|FAIL| I1
     HR -->|PASS| SR[sdui-reviewer]
     HR -->|FAIL| I1
     SR -->|PASS| V[verifier]
@@ -102,19 +105,25 @@ flowchart TD
 3. **Implementar.** Un `implementer` por paso, con contexto fresco y **solo** el
    paso, sus archivos y los contratos relevantes. No recibe el plan completo ni
    el resumen completo. Devuelve `DONE` o `BLOCKED` en 12 líneas.
-4. **Revisar headless + SDUI.** Al terminar los pasos, `headless-reviewer` y
-   `sdui-reviewer` validan que el cambio funcione sin Flutter y que sea visible
-   por la UI remota. Un `FAIL` vuelve al `implementer`.
+4. **Revisar UI, headless y SDUI.** Al terminar los pasos, `ui-reviewer`
+   valida textos redundantes, acciones duplicadas, «Atrás» en el app bar y
+   overflow en 480x320; después `headless-reviewer` y `sdui-reviewer` validan
+   que el cambio funcione sin Flutter y que sea visible por la UI remota. Un
+   `FAIL` vuelve al `implementer`.
 5. **Verificar al final.** `verifier` corre `./scripts/check_full.sh` (analyze +
    suite completa + cobertura 100 %) y `git diff --stat`. No corrige nada.
 6. **Reparar si falla.** `test-fixer` recibe los fallos, lee el test y el código,
    hace el cambio mínimo y corre **solo** ese test. Después se repite el gate.
    Máximo 3 ciclos; si no se resuelve, se reporta el bloqueo.
 
-## Revisión obligatoria headless + SDUI
+## Revisión obligatoria de UI + headless + SDUI
 
-Todo cambio de UI o funcionalidad pasa por dos revisores antes del `verifier`:
+Todo cambio de UI o funcionalidad pasa por tres revisores antes del `verifier`:
 
+- **`ui-reviewer`**: revisa el diff de UI y detecta textos redundantes junto a
+  botones/iconos, acciones duplicadas, «Atrás» fuera del app bar, overflow en
+  480x320 y widgets crudos. Checklist:
+  [`.opencode/agents/ui-reviewer.md`](../.opencode/agents/ui-reviewer.md).
 - **`headless-reviewer`**: comprueba que el camino daemon/CLI funcione sin
   Flutter, sin X y sin variables de la UI. Checklist:
   [`.opencode/agents/headless-reviewer.md`](../.opencode/agents/headless-reviewer.md).
@@ -125,10 +134,10 @@ Todo cambio de UI o funcionalidad pasa por dos revisores antes del `verifier`:
 Se lanzan al cerrar la implementación, antes de `verifier`. Si un agente custom
 no está disponible, el orquestador usa `general`/`explore` con el mismo
 checklist. Un `FAIL` en cualquiera vuelve al `implementer` con los hallazgos y
-bloquea el cierre.
+bloquea el cierre. La revisión de UI se documenta en el reporte final.
 
 Salida de cada revisor (máximo 12 líneas): `PASS`/`FAIL`, hallazgos `path:line`
-(máximo 5), cómo probarlo (headless o por SDUI) y bloqueos.
+(máximo 5), cómo probarlo (UI, headless o por SDUI) y bloqueos.
 
 ## Uso
 

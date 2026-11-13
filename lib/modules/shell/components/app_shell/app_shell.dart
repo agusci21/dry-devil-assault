@@ -19,6 +19,9 @@ import 'package:dry_devil/infrastructure/ioc_manager.dart';
 import 'package:dry_devil/modules/bettercap/components/bettercap_panel/bettercap_panel.dart';
 import 'package:dry_devil/modules/router_audit/components/router_audit_panel/router_audit_panel.dart';
 import 'package:dry_devil/modules/bettercap/components/bettercap_panel/cubit/bettercap_cubit.dart';
+import 'package:dry_devil/modules/dos/components/dos_panel/cubit/dos_cubit.dart';
+import 'package:dry_devil/modules/dos/components/dos_panel/cubit/dos_state.dart';
+import 'package:dry_devil/modules/dos/components/dos_panel/dos_panel.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_cubit.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_state.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/handshake_panel.dart';
@@ -86,6 +89,7 @@ class _AppShellState extends State<AppShell> {
   BettercapCubit? _bettercapCubit;
   SettingsCubit? _settingsCubit;
   VulnerabilitiesCubit? _vulnerabilitiesCubit;
+  DosCubit? _dosCubit;
   HashcatLaunchData? _hashcatData;
   HistoryFeature _historyFeature = HistoryFeature.networkScans;
   bool _historyDetailOpen = false;
@@ -102,6 +106,7 @@ class _AppShellState extends State<AppShell> {
     _settingsCubit?.close();
     _settingsCubit = null;
     _disposeVulnerabilitiesCubit();
+    _disposeDosCubit();
     super.dispose();
   }
 
@@ -113,6 +118,11 @@ class _AppShellState extends State<AppShell> {
   void _disposeVulnerabilitiesCubit() {
     _vulnerabilitiesCubit?.close();
     _vulnerabilitiesCubit = null;
+  }
+
+  void _disposeDosCubit() {
+    _dosCubit?.close();
+    _dosCubit = null;
   }
 
   void _disposeHandshakeCubit() {
@@ -149,6 +159,10 @@ class _AppShellState extends State<AppShell> {
   /// Cubit cacheado de Vulnerabilidades, recreado al salir de la feature.
   VulnerabilitiesCubit _vulnerabilitiesCubitFor() =>
       _vulnerabilitiesCubit ??= IoCManager.get<VulnerabilitiesCubit>();
+
+  /// Cubit del panel DoS; se cierra al cambiar de feature para detener la
+  /// sesión simulada.
+  DosCubit _dosCubitFor() => _dosCubit ??= IoCManager.get<DosCubit>();
 
   void _rescanHost(NmapHost host) {
     _scanCubit().rescanHost(host);
@@ -456,6 +470,9 @@ class _AppShellState extends State<AppShell> {
           if (state.selected != FeatureOption.vulnerabilityScan) {
             _disposeVulnerabilitiesCubit();
           }
+          if (state.selected != FeatureOption.dos) {
+            _disposeDosCubit();
+          }
           _speedDialOpen.value = false;
           _handshakeStatsDialOpen.value = false;
           _historyDetailOpen = false;
@@ -567,6 +584,9 @@ class _AppShellState extends State<AppShell> {
     final settingsCubit = state.selected == FeatureOption.settings
         ? _settingsCubitFor()
         : null;
+    final dosCubit = state.selected == FeatureOption.dos
+        ? _dosCubitFor()
+        : null;
     final hideHeader =
         (state.selected == FeatureOption.history && _historyDetailOpen) ||
         state.selected == FeatureOption.bettercap ||
@@ -660,6 +680,20 @@ class _AppShellState extends State<AppShell> {
               handshakeState: handshakeState,
             ),
           )
+        else if (!hideHeader && dosCubit != null)
+          BlocBuilder<DosCubit, DosState>(
+            bloc: dosCubit,
+            buildWhen: (previous, current) =>
+                previous.phase != current.phase ||
+                previous.technique != current.technique ||
+                previous.family != current.family,
+            builder: (context, dosState) => _buildDosHeader(
+              state,
+              compact,
+              cubit: dosCubit,
+              dosState: dosState,
+            ),
+          )
         else if (!hideHeader && settingsCubit != null)
           BlocBuilder<SettingsCubit, SettingsState>(
             bloc: settingsCubit,
@@ -681,6 +715,7 @@ class _AppShellState extends State<AppShell> {
               bettercapCubit,
               settingsCubit,
               vulnerabilitiesCubit,
+              dosCubit,
             ),
           ),
         ),
@@ -1230,6 +1265,76 @@ class _AppShellState extends State<AppShell> {
     );
   }
 
+  /// App bar for the DoS wizard: mirrors the Nmap/Vulnerabilidades chevron so
+  /// the back action lives in the shell header instead of the panel footer.
+  Widget _buildDosHeader(
+    AppShellState state,
+    bool compact, {
+    required DosCubit cubit,
+    required DosState dosState,
+  }) {
+    final padding = compact ? DdSpacing.xs : DdSpacing.md;
+    final gap = compact ? DdSpacing.sm : DdSpacing.md;
+    final controlSize = compact ? 40.0 : 48.0;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        padding,
+        compact ? DdSpacing.xs : DdSpacing.md,
+        padding,
+        0,
+      ),
+      child: Row(
+        children: [
+          DdIconButton(
+            icon: Icons.menu,
+            size: controlSize,
+            onPressed: _toggleFeaturePanel,
+          ),
+          SizedBox(width: gap),
+          Semantics(
+            button: true,
+            label: 'Paso anterior',
+            child: DdIconButton(
+              key: const ValueKey<String>('dos-step-previous'),
+              icon: Icons.chevron_left,
+              size: controlSize,
+              onPressed: dosState.canGoBack ? cubit.back : null,
+            ),
+          ),
+          const SizedBox(width: DdSpacing.xs),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DdText(
+                  state.selected.label,
+                  variant: compact ? DdTextVariant.body : DdTextVariant.heading,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                DdText(
+                  dosState.phaseLabel,
+                  variant: DdTextVariant.caption,
+                  color: AppColors.textSecondary,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          SizedBox(width: gap),
+          PowerDial(
+            cubit: widget.powerCubit,
+            onExit: _cubit.closeApp,
+            size: controlSize,
+          ),
+        ],
+      ),
+    );
+  }
+
   String _vulnerabilitiesSubtitle(VulnerabilitiesState state) {
     final step = state.step;
     final label = step == VulnerabilitiesStep.detection
@@ -1563,6 +1668,7 @@ class _AppShellState extends State<AppShell> {
     BettercapCubit? bettercapCubit,
     SettingsCubit? settingsCubit,
     VulnerabilitiesCubit? vulnerabilitiesCubit,
+    DosCubit? dosCubit,
   ) => switch (option) {
     FeatureOption.home => const HomePanel(),
     FeatureOption.networkScan => NmapPanel(
@@ -1585,6 +1691,7 @@ class _AppShellState extends State<AppShell> {
       onTogglePanel: _cubit.togglePanel,
       onPowerOff: _cubit.closeApp,
     ),
+    FeatureOption.dos => DosPanel(cubit: dosCubit, ownsCubit: false),
     FeatureOption.history => HistoryPanel(
       key: ValueKey<HistoryFeature>(_historyFeature),
       initialFeature: _historyFeature,

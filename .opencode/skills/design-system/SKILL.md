@@ -40,6 +40,14 @@ Al crear o modificar cualquier widget, componente, pantalla o estilo.
   se agrupan en un `DdSpeedDial` (consola, vista, topología, apagado, …). El
   disparador se transforma en `X` al abrirse y las acciones se despliegan sin
   scrim ni popup.
+- **Atrás siempre en el app bar**: la acción de volver de un wizard o
+  subpantalla vive en la cabecera del shell (chevron izquierdo), nunca en el
+  footer del panel. El footer se reserva para «Continuar», iniciar o STOP. No
+  dupliques «Atrás» en el cuerpo.
+- **Sin textos redundantes junto a controles**: si un botón o icono ya expresa
+  la acción (flecha = siguiente, check = elegido, stop = detener), no repitas
+  «Siguiente»/«Elegir»/«Atrás» en texto adyacente. Dejá solo metadatos que
+  aporten información (riesgo, estado, motivo, contador).
 - **Listas ancladas**: la selección debe quedar siempre completa en pantalla
   (`Scrollable.ensureVisible`); los cambios de detalle reinician el scroll.
 - **Contenido granular**: usa `DdExpansionPanel` por sección e incluso por

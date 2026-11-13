@@ -109,6 +109,15 @@ normal → ventana).
   configurable: es la presentación según el tamaño de pantalla. En desarrollo,
   `DRY_DEVIL_WINDOW_WIDTH`/`HEIGHT` fuerza una ventana para emular el LCD.
 - **Touch-first, botones grandes**: tamaño mínimo táctil 48 lpx (`AppConstants.minTouchTarget`).
+- **Navegación «Atrás» siempre en el app bar**: en cualquier wizard o
+  subpantalla, la acción de volver vive en la cabecera del shell (chevron
+  izquierdo, como Nmap/Vulnerabilidades/DoS), nunca en el footer del panel. El
+  footer se reserva para la acción primaria («Continuar»), el inicio o el STOP.
+  No dupliques el botón Atrás en el cuerpo.
+- **Sin textos redundantes junto a controles**: si un botón o icono ya expresa
+  la acción (flecha = siguiente, check = elegido, stop = detener), no repitas
+  «Siguiente»/«Elegir»/«Atrás» en texto adyacente. Dejá solo metadatos que
+  aporten información (riesgo, estado, motivo de indisponibilidad, contador).
 - **Scroll con controles**: se permite scroll táctil y con rueda cuando el
   contenido no cabe, pero **todo** scroll debe envolverse en `DdScrollArea`
   (barra visible + botones arriba/abajo). No uses `ListView`/`ScrollView`
@@ -176,6 +185,13 @@ las demás:
   checklist vive en `.opencode/agents/`; si el agente custom no está disponible,
   usá `general`/`explore` con ese checklist. Un `FAIL` bloquea el cierre y
   vuelve al `implementer`.
+- **Cierre de toda tarea de UI con `ui-reviewer`**: al terminar cualquier
+  cambio de UI se lanza además `ui-reviewer`
+  (`.opencode/agents/ui-reviewer.md`) para revisar textos redundantes,
+  acciones duplicadas, «Atrás» en el app bar, overflow en 480x320 y uso de
+  widgets `Dd*`. Si el agente custom no está disponible, usá `general` con ese
+  checklist. Un `FAIL` bloquea el cierre y vuelve al `implementer`. La revisión
+  se documenta en el reporte final de la tarea.
 - **El orquestador no implementa.** Si el hilo principal necesita un dato, lo
   pide a `explore`; no lee archivos completos.
 - **Tests al final y opcionales**: no se corre la suite durante la

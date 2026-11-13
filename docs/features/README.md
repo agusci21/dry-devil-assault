@@ -10,6 +10,9 @@ Cada feature implementada vive en `docs/features/<feature>/` con, al menos:
 ## Features documentadas
 
 - [`nmap/`](nmap/flow.md) — escaneo de redes.
+- [`dos/`](dos/README.md) — pruebas de denegación de servicio autorizadas
+  ([flujo](dos/flow.md), [modelo de datos](dos/data-model.md),
+  [plan](dos/plan.md)).
 - [`handshake/`](handshake/flow.md) — captura de handshakes.
 - [`hashcat/`](hashcat/flow.md) — recuperación de hashes.
 - [`bettercap/`](bettercap/flow.md) — motor de auditoría en tiempo real

@@ -127,6 +127,10 @@ import 'package:dry_devil/modules/debug_http/repositories/debug_events/debug_eve
 import 'package:dry_devil/modules/debug_http/repositories/debug_events/i_debug_events_repository.dart';
 import 'package:dry_devil/modules/debug_http/services/debug_http/debug_http_service.dart';
 import 'package:dry_devil/modules/debug_http/services/debug_http/i_debug_http_service.dart';
+import 'package:dry_devil/modules/dos/components/dos_panel/cubit/dos_cubit.dart';
+import 'package:dry_devil/modules/dos/services/catalog/dos_technique_catalog.dart';
+import 'package:dry_devil/modules/dos/services/i_dos_service.dart';
+import 'package:dry_devil/modules/dos/services/mock_dos_service.dart';
 import 'package:dry_devil/modules/field_control/components/field_control_section/cubit/field_control_cubit.dart';
 import 'package:dry_devil/modules/field_control/repositories/field_control/field_control_repository.dart';
 import 'package:dry_devil/modules/field_control/repositories/field_control/i_field_control_repository.dart';
@@ -799,6 +803,18 @@ abstract final class IoCManager {
           portProbe: i.resolve<IPortProbe>(),
           settingsService: i.resolve<ISettingsService>(),
           nmapAssistService: i.resolve<IBettercapNmapAssistService>(),
+        ),
+      )
+      ..registerLazySingleton<DosTechniqueCatalog>(
+        () => const DosTechniqueCatalog(),
+      )
+      ..registerLazySingleton<IDosService>(
+        () => MockDosService(catalog: i.resolve<DosTechniqueCatalog>()),
+      )
+      ..registerFactory<DosCubit>(
+        () => DosCubit(
+          service: i.resolve<IDosService>(),
+          catalog: i.resolve<DosTechniqueCatalog>(),
         ),
       )
       ..registerLazySingleton<ISoftwareRepository>(
