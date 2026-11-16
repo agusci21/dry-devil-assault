@@ -63,6 +63,7 @@ final class DosTechniqueSpec extends Equatable {
     required this.requirements,
     required this.params,
     required this.riskNote,
+    this.requiresTarget = true,
   });
 
   final String id;
@@ -76,6 +77,15 @@ final class DosTechniqueSpec extends Equatable {
   final List<DosRequirement> requirements;
   final List<DosParamSpec> params;
   final String riskNote;
+
+  /// Whether the run needs a host/IP target.
+  ///
+  /// The target is the connection host for transport (ARP/TCP), application
+  /// (HTTP/slow) and amplification techniques, which all require it. Local
+  /// techniques that operate directly on the segment or the local stack (DHCP
+  /// starvation, MAC/CAM flood) do not use it, so SDUI, the control API and the
+  /// history can treat them as target-less.
+  final bool requiresTarget;
 
   bool requires(DosRequirement requirement) =>
       requirements.contains(requirement);
@@ -100,5 +110,6 @@ final class DosTechniqueSpec extends Equatable {
     requirements,
     params,
     riskNote,
+    requiresTarget,
   ];
 }

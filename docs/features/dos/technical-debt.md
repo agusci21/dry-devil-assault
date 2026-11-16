@@ -2,9 +2,9 @@
 
 # DoS — deuda técnica
 
-> **Estado al 2026-11-13.** Las deudas 1–3 están implementadas para L4 y L7; la
-> SDUI/control API ya existe. Lo que queda fuera de L4/L7 (recursos,
-> inalámbrico y amplificación) se lista en la sección 6. La autorización de uso
+> **Estado al 2026-11-13.** Las deudas 1–3 están implementadas para L4, L7 y
+> recursos; la SDUI/control API ya existe. Lo que queda fuera de L4/L7/recursos
+> (inalámbrico y amplificación) se lista en la sección 6. La autorización de uso
 > vive en el `README` raíz; la app no la vuelve a pedir con un switch.
 
 ## 1. Origen aleatorio por paquete (`--rand-source`)
@@ -53,14 +53,14 @@ fija; acá el origen cambia paquete a paquete.
 
 ## 2. Cobertura de todas las opciones operativas del binario
 
-**Estado: implementado para L4 y L7; cobertura de recursos, inalámbrico y
+**Estado: implementado para L4, L7 y recursos; cobertura de inalámbrico y
 amplificación pendiente (2026-11-13).**
 
 **Regla.** Toda opción operativa que afecte la prueba y que acepte la versión
 soportada del binario debe poder seleccionarse desde Dry Devil; no puede quedar
 solo para la CLI.
 
-**Implementado en L4 y L7**
+**Implementado en L4, L7 y recursos**
 
 | Técnica | Flags expuestos |
 |---|---|
@@ -70,6 +70,10 @@ solo para la CLI.
 | `tcp_connect_flood` (`nping`) | `--tcp-connect -p`, `--rate`, `--count`, `--source-ip`, `--source-port`, `--ttl`, `--data-length` |
 | `http_flood` (`siege`) | `-c <concurrency>`, `-t <duration>S`, `-b <url>`; URL `http(s)://<target>:<port><path>` |
 | `slowloris`/`slow_read`/`slow_post` (`slowhttptest`) | `-H`/`-X`/`-B`, `-c <concurrency>`, `-r <rate>`, `-i <interval>`, `-l <duration>`, `-u <url>` |
+| `dhcp_starvation` (`yersinia`) | `dhcp -attack 1 -interface <iface>` |
+| `arp_flood` (`arping`) | `-U -q -c <count> -i <interval> -I <iface> <host>` |
+| `mac_flood` (`macof`) | `-i <iface> -n <count>` |
+| `tcp_exhaustion` (`nping`) | `--tcp-connect -p <port> --rate <rate> -c <count> <host>` |
 
 **Conflictos resueltos explícitamente**
 
@@ -80,6 +84,8 @@ solo para la CLI.
 - `randSource` solo existe en `hping3`, no en `nping`.
 - Los valores en `0` (TTL, `dataSize`, `sourcePort`, `window`, `tos`,
   `dataLength`) significan «valor del sistema» y no emiten flag.
+- En recursos, `duration` no se emite a ningún binario: el supervisor corta la
+  sesión al vencer.
 
 **Común a todos los caminos**
 
@@ -90,11 +96,12 @@ solo para la CLI.
 - Resumen de los flags activos en la confirmación.
 - Historial: los flags operativos quedan en `DosRunRecord.options`.
 
-**Fuera de alcance de esta fase.** Los binarios de recursos, inalámbrico y
-amplificación todavía no tienen backend; sus flags se cubrirán cuando se
-implementen (sección 6). La cobertura de la ayuda completa de `hping3`/`nping`
-más allá de lo listado también queda pendiente de revisión contra la versión
-instalada.
+**Fuera de alcance de esta fase.** Los binarios de inalámbrico y amplificación
+todavía no tienen backend; sus flags se cubrirán cuando se implementen (sección
+6). La cobertura de recursos ya está implementada (`interface`, `count`,
+`interval`, `port` y `rate`). La cobertura de la ayuda completa de
+`hping3`/`nping` más allá de lo listado también queda pendiente de revisión
+contra la versión instalada.
 
 ## 3. Entrada híbrida en campos de valor
 
@@ -168,16 +175,17 @@ El operador debe elegir `443` a mano. La confirmación muestra puerto y esquema
 para hacer visible la combinación, pero no hay autoconmutación ni validación de
 coherencia.
 
-## 6. Pendiente fuera de L4/L7
+## 6. Pendiente fuera de L4/L7/recursos
 
 No es deuda de esta fase; son features con backend propio:
 
-- Backend real de las familias de recursos (`dhcp_starvation`, `arp_flood`,
-  `mac_flood`, `tcp_exhaustion`), inalámbrico (`deauth_flood`, `auth_flood`,
+- Backend real de las familias inalámbrico (`deauth_flood`, `auth_flood`,
   `beacon_flood`) y amplificación (`dns_amplification`, `ntp_amplification`,
   `memcached_amplification`).
-- Provisioning de sus herramientas (`yersinia`, `arping`, `macof`, `mdk4`,
-  `aireplay-ng`); las de L4/L7 (`hping3`, `nping`/`nmap`, `siege`,
-  `slowhttptest`) ya están cubiertas por `SoftwareToolId`, la pantalla Software
-  y `setup_dry_devil.sh`.
-- Cobertura de opciones de los binarios de esas familias cuando exista backend.
+- Provisioning de `mdk4` y `aireplay-ng` (paquete `aircrack-ng`) para
+  inalámbrico. Recursos ya está cubierto: `yersinia`, `arping`/`iputils-arping`
+  y `macof`/`dsniff` están en `SoftwareToolId` como opcionales, en la pantalla
+  Software y en `setup_dry_devil.sh`; las de L4/L7 (`hping3`, `nping`/`nmap`,
+  `siege`, `slowhttptest`) ya estaban cubiertas.
+- Cobertura de opciones de los binarios de inalámbrico/amplificación cuando
+  exista backend. La cobertura de recursos ya está implementada (sección 2).

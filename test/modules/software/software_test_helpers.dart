@@ -37,6 +37,9 @@ SoftwareReport reportWith({
           SoftwareToolId.nping => 'Nping version 7.95',
           SoftwareToolId.siege => 'SIEGE 4.1.6',
           SoftwareToolId.slowhttptest => 'slowhttptest version 1.9.0',
+          SoftwareToolId.yersinia => 'yersinia 0.8.2',
+          SoftwareToolId.arping => 'arping 2.25',
+          SoftwareToolId.macof => 'macof (dsniff) 2.4',
         },
       ),
   ], auditTools: auditTools);

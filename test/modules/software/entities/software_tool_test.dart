@@ -20,6 +20,41 @@ void main() {
     expect(SoftwareToolId.hcxdumptool.label, 'hcxdumptool');
     expect(SoftwareToolId.bettercap.label, 'Bettercap');
     expect(SoftwareToolId.bettercap.isOptional, isFalse);
+    expect(SoftwareToolId.yersinia.label, 'yersinia');
+    expect(SoftwareToolId.yersinia.executable, 'yersinia');
+    expect(SoftwareToolId.yersinia.versionArguments, ['-V']);
+    expect(SoftwareToolId.yersinia.packageName, 'yersinia');
+    expect(SoftwareToolId.arping.label, 'arping');
+    expect(SoftwareToolId.arping.executable, 'arping');
+    expect(SoftwareToolId.arping.versionArguments, ['-V']);
+    expect(SoftwareToolId.arping.packageName, 'iputils-arping');
+    expect(SoftwareToolId.macof.label, 'macof');
+    expect(SoftwareToolId.macof.executable, 'macof');
+    expect(SoftwareToolId.macof.versionArguments, ['-h']);
+    expect(SoftwareToolId.macof.packageName, 'dsniff');
+  });
+
+  test('resource tools are optional and do not block startup', () {
+    final report = reportWith(
+      missing: {
+        SoftwareToolId.yersinia,
+        SoftwareToolId.arping,
+        SoftwareToolId.macof,
+      },
+    );
+    expect(SoftwareToolId.yersinia.isOptional, isTrue);
+    expect(SoftwareToolId.arping.isOptional, isTrue);
+    expect(SoftwareToolId.macof.isOptional, isTrue);
+    expect(report.allInstalled, isTrue);
+    expect(report.missing, isEmpty);
+    expect(report.optionalMissing, hasLength(3));
+    // Optional packages stay out of the required install set by design.
+    expect(report.missingPackages, isEmpty);
+    expect(report.optionalMissing.map((tool) => tool.id.packageName).toSet(), {
+      'yersinia',
+      'iputils-arping',
+      'dsniff',
+    });
   });
 
   test('reports missing tools and sorted unique packages', () {

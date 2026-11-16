@@ -42,11 +42,7 @@ final class DosTargetStep extends StatelessWidget {
   bool get _isAmplification => spec.family == DosFamily.amplification;
 
   bool get _needsTargetIp =>
-      spec.family == DosFamily.transport ||
-      spec.family == DosFamily.application ||
-      spec.family == DosFamily.amplification ||
-      spec.id == 'arp_flood' ||
-      spec.id == 'tcp_exhaustion';
+      spec.requiresTarget && spec.family != DosFamily.wireless;
 
   bool get _needsInterface => spec.param('interface') != null;
 

@@ -48,6 +48,8 @@ final class DosStartOperation implements IControlOperation {
     'fragment',
     'tcpFlag',
     'sourceIp',
+    'interface',
+    'count',
   };
 
   static const _descriptor = ControlActionDescriptor(
@@ -62,9 +64,14 @@ final class DosStartOperation implements IControlOperation {
       ),
       ControlArgumentSchema(
         name: 'target',
-        label: 'Objetivo (IP o host)',
+        label: 'Objetivo (IP o host; DHCP starvation y MAC flood no lo usan)',
         type: ControlArgumentType.string,
-        required: true,
+        defaultValue: '',
+      ),
+      ControlArgumentSchema(
+        name: 'interface',
+        label: 'Interfaz de red',
+        type: ControlArgumentType.string,
       ),
       ControlArgumentSchema(
         name: 'port',
@@ -82,6 +89,13 @@ final class DosStartOperation implements IControlOperation {
       ControlArgumentSchema(
         name: 'rate',
         label: 'Tasa (pps o conn/s)',
+        type: ControlArgumentType.integer,
+        min: 1,
+        max: 1000000,
+      ),
+      ControlArgumentSchema(
+        name: 'count',
+        label: 'Cantidad',
         type: ControlArgumentType.integer,
         min: 1,
         max: 1000000,
@@ -249,10 +263,10 @@ final class DosStartOperation implements IControlOperation {
       }
     }
 
-    final targetResult = context.arguments.string('target');
+    final targetResult = context.arguments.string('target', fallback: '');
     if (targetResult is Failure<String>) return Failure(targetResult.error);
     final target = (targetResult as Success<String>).value.trim();
-    if (target.isEmpty) {
+    if (spec.requiresTarget && target.isEmpty) {
       return const Failure(InvalidOperation('invalid_argument:target'));
     }
 

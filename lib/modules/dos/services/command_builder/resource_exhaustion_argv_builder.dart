@@ -5,8 +5,18 @@ import 'package:dry_devil/modules/dos/services/command_builder/i_dos_argv_builde
 
 /// Builds resource-exhaustion invocations (DHCP, ARP, MAC table and TCP
 /// connection table).
+///
+/// Numeric parameters default to the catalog values (ARP count 100, MAC count
+/// 1000, TCP port 80 and rate 100). A present value that cannot be parsed or is
+/// out of range fails as `dos_invalid_<field>`; builders never throw.
+///
+/// `duration` is intentionally absent from every argv: the process supervisor
+/// stops the process when the configured time elapses.
 final class ResourceExhaustionArgvBuilder implements IDosArgvBuilder {
   const ResourceExhaustionArgvBuilder();
+
+  /// Upper bound shared by `count` and `rate` (catalog `max`).
+  static const _maxBurst = 1000000;
 
   @override
   Result<List<String>> build(DosRunConfig config) {
@@ -43,7 +53,7 @@ final class ResourceExhaustionArgvBuilder implements IDosArgvBuilder {
     }
 
     final count = DosArgvSupport.intParam(config, 'count', fallback: 100);
-    if (!DosArgvSupport.inRange(count, min: 1, max: 100000)) {
+    if (!DosArgvSupport.inRange(count, min: 1, max: _maxBurst)) {
       return DosArgvSupport.invalid('count');
     }
 
@@ -71,7 +81,7 @@ final class ResourceExhaustionArgvBuilder implements IDosArgvBuilder {
     if (iface == null) return DosArgvSupport.invalid('interface');
 
     final count = DosArgvSupport.intParam(config, 'count', fallback: 1000);
-    if (!DosArgvSupport.inRange(count, min: 1, max: 1000000)) {
+    if (!DosArgvSupport.inRange(count, min: 1, max: _maxBurst)) {
       return DosArgvSupport.invalid('count');
     }
 
@@ -90,12 +100,12 @@ final class ResourceExhaustionArgvBuilder implements IDosArgvBuilder {
     }
 
     final rate = DosArgvSupport.intParam(config, 'rate', fallback: 100);
-    if (!DosArgvSupport.inRange(rate, min: 1, max: 1000000)) {
+    if (!DosArgvSupport.inRange(rate, min: 1, max: _maxBurst)) {
       return DosArgvSupport.invalid('rate');
     }
 
     final count = DosArgvSupport.intParam(config, 'count', fallback: 100);
-    if (!DosArgvSupport.inRange(count, min: 1, max: 1000000)) {
+    if (!DosArgvSupport.inRange(count, min: 1, max: _maxBurst)) {
       return DosArgvSupport.invalid('count');
     }
 

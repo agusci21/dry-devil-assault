@@ -100,7 +100,7 @@ final class DosCubit extends Cubit<DosState> {
       state.copyWith(
         family: spec.family,
         technique: spec,
-        target: _defaultTarget(spec.family),
+        target: _defaultTarget(spec),
         params: _initialParams(spec),
         phase: DosPhase.configuringTarget,
         error: null,
@@ -299,8 +299,14 @@ final class DosCubit extends Cubit<DosState> {
         phase != DosPhase.confirming) {
       return;
     }
-    // Wireless techniques target a BSSID, not an IP address.
-    if (state.technique?.family == DosFamily.wireless) return;
+    // Wireless techniques target a BSSID and local resource techniques
+    // (DHCP starvation, MAC flood) run without an IP target.
+    final technique = state.technique;
+    if (technique == null ||
+        !technique.requiresTarget ||
+        technique.family == DosFamily.wireless) {
+      return;
+    }
     if (state.target == ip) return;
     emit(state.copyWith(target: ip));
   }
@@ -367,9 +373,10 @@ final class DosCubit extends Cubit<DosState> {
     _elapsedTimer = null;
   }
 
-  String _defaultTarget(DosFamily family) {
+  String _defaultTarget(DosTechniqueSpec spec) {
+    if (!spec.requiresTarget) return '';
     final local = _localIp;
-    return switch (family) {
+    return switch (spec.family) {
       DosFamily.transport ||
       DosFamily.application ||
       DosFamily.resource => local ?? '127.0.0.1',

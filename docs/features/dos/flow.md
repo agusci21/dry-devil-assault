@@ -7,8 +7,8 @@ configurar el objetivo y sus parámetros, confirmar el riesgo, ejecutarla y
 detenerla en cualquier momento. La UI local es touch-first (480x320) y el mismo
 contrato `IDosService` alimenta también la SDUI y la control API.
 
-Hoy el backend real cubre las familias **transporte (L4)** y **aplicación
-(L7)**, con opciones avanzadas. Recursos, inalámbrico y amplificación están
+Hoy el backend real cubre las familias **transporte (L4)**, **aplicación (L7)**
+y **recursos**, con opciones avanzadas. Inalámbrico y amplificación están
 declaradas en el catálogo, pero deshabilitadas.
 
 > **Uso autorizado únicamente.** Redes propias, auditorías contratadas o
@@ -39,15 +39,17 @@ flowchart TD
 - **UI local:** `DosPanel` usa `DosCubit`; el cubit llama a `IDosService`.
 - **Servicio:** `DosService` valida confirmación y sesión única, consulta el
   catálogo, ejecuta el probe de capacidades, elige el builder y delega en el
-  supervisor. Solo acepta familias con backend real (transporte y aplicación).
+  supervisor. Solo acepta familias con backend real (transporte, aplicación y
+  recursos).
 - **Catálogo:** `DosTechniqueCatalog` es la única fuente de técnicas, familias,
-  requisitos, parámetros y defaults. `supportsFamily` habilita transporte (L4) y
-  aplicación (L7); recursos, inalámbrico y amplificación devuelven
+  requisitos, parámetros y defaults. `supportsFamily` habilita transporte (L4),
+  aplicación (L7) y recursos; inalámbrico y amplificación devuelven
   `pendingBackendReason`.
 - **Disponibilidad:** se calcula con `DosCapabilities`. El probe real comprueba
-  root con `id -u` y presencia/versión de `hping3`, `nping`, `siege` y
-  `slowhttptest` con `which`. Una técnica no disponible se muestra deshabilitada
-  con el motivo (root, binario ausente o familia sin backend).
+  root con `id -u` y presencia/versión de `hping3`, `nping`, `siege`,
+  `slowhttptest`, `yersinia`, `arping` y `macof` con `which`. Una técnica no
+  disponible se muestra deshabilitada con el motivo (root, binario ausente o
+  familia sin backend).
 - **Builders:** traducen `DosRunConfig` a `Result<List<String>>`; no lanzan
   procesos y nunca usan un shell.
 - **Repositorio de procesos:** `DosRepository` usa
@@ -167,22 +169,23 @@ remoto una sesión iniciada localmente usando `capabilities.activeSessionId`.
 1. **Familia:** cinco tarjetas con icono y descripción. La advertencia de uso
    autorizado vive en el README, no se duplica en la UI.
 2. **Técnica:** lista filtrada por familia; las no disponibles se deshabilitan
-   con el motivo devuelto por `availability`. Transporte y aplicación muestran
-   sus técnicas ejecutables (con root/binario presente); recursos, inalámbrico y
+   con el motivo devuelto por `availability`. Transporte, aplicación y recursos
+   muestran sus técnicas ejecutables (con root/binario presente); inalámbrico y
    amplificación muestran `Backend pendiente para esta familia.`. El avance es un
    botón icónico (flecha/check/bloqueo) en la misma fila que «Riesgo …», sin
    texto redundante; el `Semantics` conserva la etiqueta accesible.
 3. **Objetivo:** para L4, IP y, cuando aplica, puerto; para L7, IP + puerto
-   HTTP(S) + ruta + `tls` (la URL se compone internamente). Arranca en la IP
+   HTTP(S) + ruta + `tls` (la URL se compone internamente); para recursos,
+   interfaz y, en `arp_flood`/`tcp_exhaustion`, IP objetivo. Arranca en la IP
    local detectada (no loopback) y respeta la edición manual del operador. El
    objetivo con hostname/vhost en la UI local sigue pendiente; SDUI y control API
-   sí aceptan host. BSSID/cliente e interfaz pertenecen a familias todavía
-   deshabilitadas.
+   sí aceptan host. BSSID/cliente pertenece a inalámbrico, todavía deshabilitado.
 4. **Parámetros:** se renderizan desde `DosParamSpec` con defaults conservadores
    (duración 30 s, tasa 100, concurrencia 10). Los flags L4 (`flood`,
    `randSource`, `portSweep`, `tcpFlag`, `dataSize`, `ttl`, `sourcePort`,
-   `window`, `fragment`, `tos`, `sourceIp`, `dataLength`) y las opciones L7
-   (`path`, `concurrency`, `interval`, `tls`, `rate` en conn/s) viven en
+   `window`, `fragment`, `tos`, `sourceIp`, `dataLength`), las opciones L7
+   (`path`, `concurrency`, `interval`, `tls`, `rate` en conn/s) y los parámetros
+   de recursos (`interface`, `count`, `interval`, `port`, `rate`) viven en
    **Opciones avanzadas**; los valores numéricos aceptan steppers y edición
    manual.
 5. **Confirmación:** resumen plegable de técnica, objetivo, puerto, ruta, TLS,

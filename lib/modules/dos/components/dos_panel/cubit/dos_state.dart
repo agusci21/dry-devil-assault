@@ -148,11 +148,7 @@ final class DosState extends Equatable {
   String _textParam(String name) => params[name]?.toString() ?? '';
 
   bool _needsIp(DosTechniqueSpec spec) =>
-      spec.family == DosFamily.transport ||
-      spec.family == DosFamily.application ||
-      spec.family == DosFamily.amplification ||
-      spec.id == 'arp_flood' ||
-      spec.id == 'tcp_exhaustion';
+      spec.requiresTarget && spec.family != DosFamily.wireless;
 
   /// Strict IPv4 parser: exactly four octets in `0..255`, not all zero.
   static bool _isValidIp(String source) {
@@ -185,6 +181,17 @@ final class DosState extends Equatable {
     r'([0-9a-fA-F]{1,2}):([0-9a-fA-F]{1,2}):([0-9a-fA-F]{1,2})$',
   );
 
+  /// Label of the target step: techniques that run without a target show the
+  /// interface (or a neutral label when they also lack one) instead of a
+  /// misleading «Objetivo».
+  String get _targetPhaseLabel {
+    final spec = technique;
+    final label = spec?.label ?? '';
+    if (spec == null || spec.requiresTarget) return 'Objetivo · $label';
+    if (spec.param('interface') != null) return 'Interfaz · $label';
+    return 'Configuración · $label';
+  }
+
   /// Short phase label rendered as the app bar subtitle.
   String get phaseLabel {
     if (isStarting) return 'Iniciando…';
@@ -193,7 +200,7 @@ final class DosState extends Equatable {
       DosPhase.loadingCapabilities => 'Comprobando capacidades…',
       DosPhase.selectingFamily => 'Familia',
       DosPhase.selectingTechnique => 'Técnica',
-      DosPhase.configuringTarget => 'Objetivo · ${technique?.label ?? ''}',
+      DosPhase.configuringTarget => _targetPhaseLabel,
       DosPhase.configuringParams => 'Parámetros · ${technique?.label ?? ''}',
       DosPhase.confirming => 'Confirmar · ${technique?.label ?? ''}',
       DosPhase.running => 'En ejecución',

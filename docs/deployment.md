@@ -508,6 +508,8 @@ sudo apt-get install -y nmap aircrack-ng iw hashcat pocl-opencl-icd
 sudo apt-get install -y hcxtools hcxdumptool
 # opcional: motor de descubrimiento del módulo Bettercap
 sudo apt-get install -y bettercap
+# opcional: familias de recursos (DHCP/ARP/MAC) del módulo DoS
+sudo apt-get install -y yersinia iputils-arping dsniff
 ```
 
 El `.deb` solo declara librerías en `Depends` (`libgtk-3-0`, `liblzma5`).
@@ -515,10 +517,11 @@ El `.deb` solo declara librerías en `Depends` (`libgtk-3-0`, `liblzma5`).
 (`Recommends: hostapd, dnsmasq-base, network-manager, iw`): el hotspot propio y
 la red gestionada los necesitan, pero un portátil puede instalar el paquete sin
 ellos; `nmap`, `aircrack-ng`, `hashcat`, `pocl-opencl-icd`, `hcxtools`,
-`bettercap` y `hcxdumptool` en `Suggests`. En la
+`bettercap`, `hcxdumptool`, `yersinia`, `iputils-arping` y `dsniff` en
+`Suggests`. En la
 Pi las instala `scripts/raspberry-pi/setup_dry_devil.sh` (o la tarjeta
 **Software requerido**); así, instalar el paquete en un portátil no arrastra el
-stack de cracking.
+stack de cracking ni las herramientas opcionales.
 
 **`nmap` es opcional/recomendado.** La app arranca y funciona sin él:
 

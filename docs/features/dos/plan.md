@@ -1,7 +1,7 @@
 # Plan: módulo DoS (pruebas de denegación de servicio autorizadas)
 
-> Estado: **L4 y L7 implementados con opciones avanzadas, SDUI/control API y
-> entrada híbrida; recursos/inalámbrico/amplificación planificadas**.
+> Estado: **L4, L7 y recursos implementados con opciones avanzadas, SDUI/control
+> API y entrada híbrida; inalámbrico/amplificación planificadas**.
 > Este documento es el plan de ejecución para el pipeline
 > `explore → planner → implementer → headless-reviewer + sdui-reviewer`.
 > No autoriza por sí mismo el uso contra terceros: todo ensayo debe ocurrir en
@@ -10,24 +10,25 @@
 >
 > **Implementado al 2026-11-13:** `DosService` real en IoC (sustituye a
 > `MockDosService`), probe con `id -u` + `which`/versión de `hping3`, `nping`,
-> `siege` y `slowhttptest`, ejecución de `syn_flood`, `udp_flood`, `icmp_flood`,
-> `tcp_connect_flood`, `http_flood`, `slowloris`, `slow_read` y `slow_post`,
-> `DosProcessSupervisor` con sesión única, throttle de 20 líneas/s, corte por
-> duración y detención (SIGINT → 3 s → SIGKILL → 1 s), historial Hive
-> `dos_history` con retención de 50 registros, flags L4 avanzados (`flood`,
-> `randSource`, `portSweep`, `tcpFlag`, `dataSize`, `ttl`, `sourcePort`,
-> `window`, `fragment`, `tos`) y opciones L7 (`port`, `path`, `tls`,
-> `concurrency`, `rate`, `interval`, `duration`), arranque en sesión propia
+> `siege`, `slowhttptest`, `yersinia`, `arping` y `macof`, ejecución de
+> `syn_flood`, `udp_flood`, `icmp_flood`, `tcp_connect_flood`, `http_flood`,
+> `slowloris`, `slow_read`, `slow_post`, `dhcp_starvation`, `arp_flood`,
+> `mac_flood` y `tcp_exhaustion`, `DosProcessSupervisor` con sesión única,
+> throttle de 20 líneas/s, corte por duración y detención (SIGINT → 3 s →
+> SIGKILL → 1 s), historial Hive `dos_history` con retención de 50 registros,
+> flags L4 avanzados (`flood`, `randSource`, `portSweep`, `tcpFlag`, `dataSize`,
+> `ttl`, `sourcePort`, `window`, `fragment`, `tos`), opciones L7 (`port`, `path`,
+> `tls`, `concurrency`, `rate`, `interval`, `duration`) y parámetros de recursos
+> (`interface`, `count`, `interval`, `port`, `rate`), arranque en sesión propia
 > (`setsid`/PGID) con señales al grupo para no dejar workers huérfanos,
-> provisioning de las cuatro herramientas, operaciones `dos.*`,
-> pantalla SDUI `dos` y entrada híbrida en los controles de valor. El objetivo
-> por defecto es la IP local detectada. No hay switch de autorización/riesgo: la
-> autorización vive en el README raíz.
+> provisioning de las herramientas, operaciones `dos.*`, pantalla SDUI `dos` y
+> entrada híbrida en los controles de valor. El objetivo por defecto es la IP
+> local detectada. No hay switch de autorización/riesgo: la autorización vive en
+> el README raíz.
 >
-> **Pendiente:** backend de recursos/inalámbrico/amplificación y provisioning
-> de sus herramientas (`yersinia`, `arping`, `macof`, `mdk4`, `aireplay-ng`). El
-> supervisor se registra en `IAppShutdownCoordinator` y fuerza SIGKILL dentro del
-> timeout de apagado.
+> **Pendiente:** backend de inalámbrico/amplificación y provisioning de sus
+> herramientas (`mdk4`, `aireplay-ng`). El supervisor se registra en
+> `IAppShutdownCoordinator` y fuerza SIGKILL dentro del timeout de apagado.
 
 ## 1. Objetivo
 
@@ -121,8 +122,8 @@ target, la técnica queda deshabilitada (no se vendoriza nada en v1).
 > 1..10.000.000) para no terminar a los 5 paquetes. Root es requisito de las
 > cuatro; si falta `hping3` o `nping`, la técnica se deshabilita con el motivo.
 > El provisioning de `hping3` y `nping` (paquete `nmap`) ya está cubierto; ver
-> §10. La familia aplicación también está implementada (§4.2). Recursos,
-> inalámbrico y amplificación siguen declaradas pero sin backend.
+> §10. La familia aplicación también está implementada (§4.2) y la de recursos
+> en §4.3. Inalámbrico y amplificación siguen declaradas pero sin backend.
 >
 > **Opciones L4 implementadas:** `flood`, `randSource`, `portSweep`, `tcpFlag`
 > (`syn`/`ack`/`fin`/`rst`/`push`/`urg`/`xmas`/`ymas`), `dataSize`, `ttl`,
@@ -158,6 +159,17 @@ target, la técnica queda deshabilitada (no se vendoriza nada en v1).
 | `arp_flood` | ARP flood | `arping` / `iputils-arping` | `-U -q -c <n> -i <intervalo> -I <iface> <host>` | root + iface |
 | `mac_flood` | MAC/CAM table flood | `macof` / `dsniff` | `-i <iface> -n <n>` | root + iface |
 | `tcp_exhaustion` | Agotamiento de conexiones | `nping` / `nmap` | `--tcp-connect -p <port> --rate <pps> -c <n> <host>` | root |
+
+> **Estado (2026-11-13): implementado.** Las cuatro técnicas de recursos se
+> ejecutan con `ResourceExhaustionArgvBuilder`: `yersinia dhcp -attack 1`,
+> `arping -U -q -c <count> -i <interval> -I <iface> <host>`,
+> `macof -i <iface> -n <count>` y `nping --tcp-connect`. Opciones: `interface`
+> (DHCP/ARP/MAC), `count`, `interval` (ARP) y `port`/`rate`
+> (`tcp_exhaustion`). `duration` no se emite: la corta el supervisor.
+> `yersinia`, `arping` (`iputils-arping`) y `macof` (`dsniff`) se detectan en el
+> probe y se provisionan como **opcionales**; si faltan, la técnica se
+> deshabilita y la app arranca igual. La deuda de hostname/vhost y TLS→443 es de
+> L7 y no cambia con esta familia.
 
 ### 4.4 Inalámbrico (requiere monitor mode ya activo)
 
@@ -350,15 +362,15 @@ y skill `design-system`) y no se duplica en el cuerpo del panel.
 | Acción | Argumentos | Salida |
 |---|---|---|
 | `dos.capabilities` | — | root, herramientas/versiones, interfaces, monitor, sesión activa y catálogo con disponibilidad/parámetros |
-| `dos.start` | `technique` y `target` obligatorios; `port`, `rate`, `duration`, `dataSize`, `ttl`, `sourcePort`, `window`, `tos`, `dataLength` (int); `flood`, `randSource`, `portSweep`, `fragment` (bool); `tcpFlag` (enum); `sourceIp` (string); `confirmed` (bool, **obligatorio true**) | `sessionId`, `pid`, `startedAt`, `techniqueId`, `target` |
+| `dos.start` | `technique` obligatorio y `target` obligatorio según la técnica; `port`, `rate`, `duration`, `dataSize`, `ttl`, `sourcePort`, `window`, `tos`, `dataLength`, `count`, `interval` (int); `flood`, `randSource`, `portSweep`, `fragment` (bool); `tcpFlag` (enum); `sourceIp`, `interface` (string); `confirmed` (bool, **obligatorio true**) | `sessionId`, `pid`, `startedAt`, `techniqueId`, `target` |
 | `dos.stop` | — (detiene la sesión activa) | `outcome`, `exitCode` |
 | `dos.history` | `limit` (int, default 20) | registros sin payload, con `options` |
 
 - `dos.start` resuelve los defaults del catálogo para los argumentos omitidos y aplica las mismas validaciones que el builder local.
 - `dos.capabilities` lista todas las familias y técnicas del catálogo; las de
-  transporte (L4) y aplicación (L7) aparecen disponibles (o deshabilitadas por
-  root/binario) y solo recursos, inalámbrico y amplificación quedan como
-  `Backend pendiente para esta familia.` con su motivo.
+  transporte (L4), aplicación (L7) y recursos aparecen disponibles (o
+  deshabilitadas por root/binario) y solo inalámbrico y amplificación quedan
+  como `Backend pendiente para esta familia.` con su motivo.
 - `cancel()` delega en `IDosService.stop`; el cierre de sesión remota también detiene el proceso.
 - Registrar el label `'dos' → 'DoS'` en `OperationRegistry._moduleLabels`.
 
@@ -367,8 +379,8 @@ y skill `design-system`) y no se duplica en el cuerpo del panel.
 `lib/modules/remote_ui/screens/dos_ui_screen.dart`:
 
 - Cabecera + capacidades (root, binarios faltantes, interfaz monitor).
-- Selector de técnica de todas las familias con backend (L4 y L7) desde el
-  catálogo; recursos, inalámbrico y amplificación se muestran como no
+- Selector de técnica de todas las familias con backend (L4, L7 y recursos)
+  desde el catálogo; inalámbrico y amplificación se muestran como no
   disponibles con el motivo de `dos.capabilities`.
 - Formulario de objetivo/parámetros con los mismos tipos del esquema.
 - Acción Iniciar (con confirmación) y acción Detener en el app bar, y consola
@@ -393,8 +405,9 @@ Registrar en `UiScreenRegistry` en `ioc_manager.dart` y en
   SIGKILL, con 1 s más de gracia. `DosRepository` arranca con
   `IDetachedProcessRunner.startDetached` (`setsid`, sin `-w`) y las señales van
   al PGID (`Process.killPid(-pid, signal)`), de modo que los workers de
-  `siege`/`slowhttptest` no sobreviven; con un runner sin esa capacidad se usan
-  señales directas. Se registra el resultado aunque falle el arranque.
+  `siege`/`slowhttptest` y los procesos de recursos no sobreviven; con un runner
+  sin esa capacidad se usan señales directas. Se registra el resultado aunque
+  falle el arranque.
 - **Sin topes duros** por decisión del operador. Los defaults son conservadores
   y la UI muestra una recomendación de duración/rate; el operador puede
   subirlos.
@@ -409,13 +422,17 @@ Registrar en `UiScreenRegistry` en `ioc_manager.dart` y en
 ## 10. Capacidades y provisioning
 
 - **Implementado (2026-11-13):** `SoftwareToolId` incluye `hping3`, `nping`,
-  `slowhttptest` y `siege` como herramientas **no opcionales**. `nping` se
-  provisiona con el paquete `nmap`. `setup_dry_devil.sh` las instala,
-  `packaging/DEBIAN/control` las suma a `Recommends` (no a `Depends`), y la
-  pantalla Software ya las muestra, detecta e instala; un binario ausente
+  `slowhttptest` y `siege` como herramientas **no opcionales**; `nping` se
+  provisiona con el paquete `nmap`. Las de recursos (`yersinia`, `arping` con
+  paquete `iputils-arping` y `macof` con paquete `dsniff`) son **opcionales**:
+  el módulo DoS degrada y deshabilita sus técnicas si faltan, pero la app
+  arranca. `setup_dry_devil.sh` instala todas, `packaging/DEBIAN/control` deja
+  las L4/L7 en `Recommends` y las opcionales en `Suggests` (nunca `Depends`), y
+  la pantalla Software ya las muestra, detecta e instala; un binario ausente
   deshabilita sus técnicas con el motivo (`AppError.NotFound`).
-- **Pendiente:** `yersinia`, `arping`, `macof`, `mdk4` y `aireplayNg` (paquete
-  `aircrack-ng`) para las familias de recursos, inalámbrico y amplificación.
+- **Pendiente:** `mdk4` y `aireplayNg` (paquete `aircrack-ng`) para inalámbrico.
+  Amplificación reutiliza `hping3`, ya provisionado; su backend de ejecución
+  sigue fuera de esta fase.
 - `IDosToolProbe` (o reutilizar `IVulnToolProbe`) con `which` + versión
   (`--version`/`-h` con timeout corto) y caché por sesión.
 - `softwarereport`/pantalla Software: reporta las herramientas faltantes y el

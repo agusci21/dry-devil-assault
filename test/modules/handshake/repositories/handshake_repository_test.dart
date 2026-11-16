@@ -498,6 +498,7 @@ Wiphy phy0
 
     test('starts aireplay-ng beside airodump-ng in active mode', () async {
       final airodump = FakeProcessHandle();
+      final injection = FakeProcessHandle();
       final deauth = FakeProcessHandle();
       final runner = QueuedProcessRunner()
         ..runResults.addAll([
@@ -506,7 +507,7 @@ Wiphy phy0
           ok(),
           ok('Interface wlan1mon\n\ttype monitor\n'),
         ])
-        ..startHandles.addAll([airodump, deauth]);
+        ..startHandles.addAll([airodump, injection, deauth]);
       final result = await repositoryWith(runner).startCapture(
         StartHandshakeCaptureQuery(
           backend: HandshakeBackend.airmon,
@@ -516,10 +517,18 @@ Wiphy phy0
       );
 
       final started = runner.invocations.where((item) => item.started).toList();
-      expect(started, hasLength(2));
+      expect(started, hasLength(3));
       expect(started[0].arguments, contains('airodump-ng'));
+      expect(started[0].arguments, isNot(contains('--test')));
       expect(started[0].arguments, isNot(contains('--deauth')));
       expect(started[1].arguments, [
+        '-oL',
+        '-eL',
+        'aireplay-ng',
+        '--test',
+        'wlan1mon',
+      ]);
+      expect(started[2].arguments, [
         '-oL',
         '-eL',
         'aireplay-ng',
@@ -530,13 +539,18 @@ Wiphy phy0
         'wlan1mon',
       ]);
 
+      // Let the unawaited aireplay-ng tasks finish storing their handles so
+      // stop() can interrupt every live process.
+      await Future<void>.delayed(Duration.zero);
       result.valueOrNull!.stop();
       expect(airodump.killCalls, 1);
+      expect(injection.killCalls, 1);
       expect(deauth.killCalls, 1);
     });
 
     test('starts one aireplay-ng per target and stops them all', () async {
       final airodump = FakeProcessHandle();
+      final injection = FakeProcessHandle();
       final firstDeauth = FakeProcessHandle();
       final secondDeauth = FakeProcessHandle();
       final runner = QueuedProcessRunner()
@@ -546,7 +560,7 @@ Wiphy phy0
           ok(),
           ok('Interface wlan1mon\n\ttype monitor\n'),
         ])
-        ..startHandles.addAll([airodump, firstDeauth, secondDeauth]);
+        ..startHandles.addAll([airodump, injection, firstDeauth, secondDeauth]);
       final result = await repositoryWith(runner).startCapture(
         StartHandshakeCaptureQuery(
           backend: HandshakeBackend.airmon,
@@ -556,7 +570,7 @@ Wiphy phy0
       );
 
       final started = runner.invocations.where((item) => item.started).toList();
-      expect(started, hasLength(3));
+      expect(started, hasLength(4));
       expect(started[0].arguments, contains('airodump-ng'));
       expect(
         started[0].arguments,
@@ -571,6 +585,10 @@ Wiphy phy0
       );
       expect(
         started[1].arguments,
+        containsAllInOrder(['aireplay-ng', '--test', 'wlan1mon']),
+      );
+      expect(
+        started[2].arguments,
         containsAllInOrder([
           'aireplay-ng',
           '--deauth',
@@ -581,7 +599,7 @@ Wiphy phy0
         ]),
       );
       expect(
-        started[2].arguments,
+        started[3].arguments,
         containsAllInOrder([
           'aireplay-ng',
           '--deauth',
@@ -592,8 +610,12 @@ Wiphy phy0
         ]),
       );
 
+      // Let the unawaited aireplay-ng tasks finish storing their handles so
+      // stop() can interrupt every live process.
+      await Future<void>.delayed(Duration.zero);
       result.valueOrNull!.stop();
       expect(airodump.killCalls, 1);
+      expect(injection.killCalls, 1);
       expect(firstDeauth.killCalls, 1);
       expect(secondDeauth.killCalls, 1);
     });
@@ -624,61 +646,141 @@ Wiphy phy0
       expect(airodump.killCalls, 1);
     });
 
-    test('rolls back every deauth when one target fails to start', () async {
-      final airodump = FakeProcessHandle();
-      final firstDeauth = FakeProcessHandle();
-      final files = FakeHcxCaptureFiles();
-      final runner = QueuedProcessRunner()
-        ..runResults.addAll([
-          ...List<CommandResult>.filled(4, ok()),
-          ok(),
-          ok(),
-          ok('Interface wlan1mon\n\ttype monitor\n'),
-        ])
-        ..startHandles.addAll([airodump, firstDeauth])
-        ..startErrors.addAll([null, null, StateError('no aireplay')]);
-      final result = await repositoryWith(runner, files: files).startCapture(
-        StartHandshakeCaptureQuery(
-          backend: HandshakeBackend.airmon,
-          config: multiTargetConfig(passive: false),
-          captureId: 'abc',
-        ),
-      );
+    test(
+      'keeps the capture running when one target fails to start deauth',
+      () async {
+        final logger = RecordingLogger();
+        final airodump = FakeProcessHandle();
+        final injection = FakeProcessHandle();
+        final firstDeauth = FakeProcessHandle();
+        final files = FakeHcxCaptureFiles();
+        final runner = QueuedProcessRunner()
+          ..runResults.addAll([
+            ...List<CommandResult>.filled(4, ok()),
+            ok(),
+            ok(),
+            ok('Interface wlan1mon\n\ttype monitor\n'),
+          ])
+          ..startHandles.addAll([airodump, injection, firstDeauth])
+          ..startErrors.addAll([null, null, null, StateError('no aireplay')]);
+        final result =
+            await repositoryWith(
+              runner,
+              files: files,
+              logger: logger,
+            ).startCapture(
+              StartHandshakeCaptureQuery(
+                backend: HandshakeBackend.airmon,
+                config: multiTargetConfig(passive: false),
+                captureId: 'abc',
+              ),
+            );
 
-      expect(result.errorOrNull?.code, 'airmon_capture_start_failed');
-      expect(airodump.killCalls, 1);
-      expect(firstDeauth.killCalls, 1);
-      expect(files.deleted, contains('/tmp/capture-01.cap'));
-    });
+        final session = result.valueOrNull!;
+        final started = runner.invocations
+            .where((item) => item.started)
+            .toList();
+        expect(started, hasLength(4));
+        expect(
+          started[1].arguments,
+          containsAllInOrder(['aireplay-ng', '--test', 'wlan1mon']),
+        );
+        expect(
+          started[2].arguments,
+          containsAllInOrder([
+            'aireplay-ng',
+            '--deauth',
+            '5',
+            '-a',
+            'aa:bb:cc:dd:ee:ff',
+            'wlan1mon',
+          ]),
+        );
+        // The second target was attempted but never yielded a handle.
+        expect(
+          started[3].arguments,
+          containsAllInOrder([
+            'aireplay-ng',
+            '--deauth',
+            '5',
+            '-a',
+            'aa:bb:cc:dd:ee:02',
+            'wlan1mon',
+          ]),
+        );
+        // Let the unawaited deauth burst reach the failing start and log it.
+        await Future<void>.delayed(Duration.zero);
+        expect(logger.events('handshake.deauth_failed'), hasLength(1));
 
-    test('fails and rolls back when aireplay-ng cannot start', () async {
-      final handle = FakeProcessHandle();
-      final files = FakeHcxCaptureFiles();
-      final runner = QueuedProcessRunner()
-        ..runResults.addAll([
-          ...List<CommandResult>.filled(4, ok()),
-          ok(),
-          ok(),
-          ok('Interface wlan1mon\n\ttype monitor\n'),
-        ])
-        ..startHandles.add(handle)
-        ..startErrors.addAll([null, StateError('no aireplay')]);
-      final result = await repositoryWith(runner, files: files).startCapture(
-        StartHandshakeCaptureQuery(
-          backend: HandshakeBackend.airmon,
-          config: targetedConfig(passive: false),
-          captureId: 'abc',
-        ),
-      );
+        session.stop();
+        expect(airodump.killCalls, 1);
+        expect(injection.killCalls, 1);
+        expect(firstDeauth.killCalls, 1);
+        expect(files.deleted, isNot(contains('/tmp/capture-01.cap')));
+      },
+    );
 
-      expect(result.errorOrNull?.code, 'airmon_capture_start_failed');
-      expect(handle.killCalls, 1);
-      expect(files.deleted, contains('/tmp/capture-01.cap'));
-      expect(
-        runner.called('systemctl').map((call) => call.arguments.join(' ')),
-        contains('start avahi-daemon'),
-      );
-    });
+    test(
+      'continues with deauth when aireplay-ng --test cannot start',
+      () async {
+        final logger = RecordingLogger();
+        final airodump = FakeProcessHandle();
+        final deauth = FakeProcessHandle();
+        final files = FakeHcxCaptureFiles();
+        final runner = QueuedProcessRunner()
+          ..runResults.addAll([
+            ...List<CommandResult>.filled(4, ok()),
+            ok(),
+            ok(),
+            ok('Interface wlan1mon\n\ttype monitor\n'),
+          ])
+          ..startHandles.addAll([airodump, deauth])
+          ..startErrors.addAll([null, StateError('no aireplay'), null]);
+        final result =
+            await repositoryWith(
+              runner,
+              files: files,
+              logger: logger,
+            ).startCapture(
+              StartHandshakeCaptureQuery(
+                backend: HandshakeBackend.airmon,
+                config: targetedConfig(passive: false),
+                captureId: 'abc',
+              ),
+            );
+
+        final session = result.valueOrNull!;
+        final started = runner.invocations
+            .where((item) => item.started)
+            .toList();
+        expect(started, hasLength(3));
+        expect(
+          started[1].arguments,
+          containsAllInOrder(['aireplay-ng', '--test', 'wlan1mon']),
+        );
+        expect(
+          started[2].arguments,
+          containsAllInOrder([
+            'aireplay-ng',
+            '--deauth',
+            '5',
+            '-a',
+            'aa:bb:cc:dd:ee:ff',
+            'wlan1mon',
+          ]),
+        );
+        expect(logger.events('handshake.injection_test'), hasLength(1));
+        expect(files.deleted, isNot(contains('/tmp/capture-01.cap')));
+        expect(
+          runner.called('systemctl').map((call) => call.arguments.join(' ')),
+          isNot(contains('start avahi-daemon')),
+        );
+
+        session.stop();
+        expect(airodump.killCalls, 1);
+        expect(deauth.killCalls, 1);
+      },
+    );
 
     test(
       'falls back to <iface>mon when airmon output names another monitor',
@@ -703,6 +805,7 @@ Wiphy phy0
         expect(result.valueOrNull?.monitorInterface, 'wlan1mon');
         expect(runner.called('iw').map((call) => call.arguments).toList(), [
           ['dev', 'monX', 'info'],
+          ['dev', 'wlan1mon', 'info'],
           ['dev', 'wlan1mon', 'info'],
         ]);
       },

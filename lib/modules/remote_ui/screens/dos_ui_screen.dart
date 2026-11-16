@@ -233,9 +233,15 @@ final class DosUiScreen implements IUiScreenDefinition {
       return UiReduceResult(state: state, screen: build(state));
     }
     final spec = _selectedSpec(state);
+    if (spec == null) {
+      state.error = 'Selecciona una técnica antes de iniciar.';
+      return UiReduceResult(state: state, screen: build(state));
+    }
     final target = state.target.trim();
-    if (spec == null || target.isEmpty) {
-      state.error = 'Selecciona una técnica y un objetivo antes de iniciar.';
+    if (!_isReady(spec, state)) {
+      state.error =
+          _readinessError(spec, state) ??
+          'Completa la configuración antes de iniciar.';
       return UiReduceResult(state: state, screen: build(state));
     }
 
@@ -418,18 +424,12 @@ final class DosUiScreen implements IUiScreenDefinition {
           'Root',
           capabilities == null ? '—' : (capabilities.isRoot ? 'Sí' : 'No'),
         ),
-        _info(
-          'dos-hping3',
-          'hping3',
-          _toolStatus(capabilities, DosToolId.hping3),
-        ),
-        _info('dos-nping', 'nping', _toolStatus(capabilities, DosToolId.nping)),
-        _info('dos-siege', 'siege', _toolStatus(capabilities, DosToolId.siege)),
-        _info(
-          'dos-slowhttptest',
-          'slowhttptest',
-          _toolStatus(capabilities, DosToolId.slowhttptest),
-        ),
+        for (final toolId in DosToolId.values)
+          _info(
+            'dos-tool-${toolId.name}',
+            toolId.label,
+            _toolStatus(capabilities, toolId),
+          ),
         _info('dos-session', 'Sesión activa', active ?? '—'),
       ],
     );
@@ -471,17 +471,23 @@ final class DosUiScreen implements IUiScreenDefinition {
             for (final param in spec.params)
               if (!param.advanced) param,
           ];
+    final showsTarget = spec == null || spec.requiresTarget;
     return UiNode(
       type: 'section',
-      props: {'title': 'Objetivo y parámetros'},
+      props: {
+        'title': showsTarget
+            ? 'Objetivo y parámetros'
+            : 'Interfaz y parámetros',
+      },
       children: [
-        _textField(
-          'target',
-          'Objetivo',
-          state.target,
-          enabled: editable,
-          hint: 'IP o nombre del objetivo',
-        ),
+        if (showsTarget)
+          _textField(
+            'target',
+            'Objetivo',
+            state.target,
+            enabled: editable,
+            hint: 'IP o nombre del objetivo',
+          ),
         if (spec == null)
           const UiNode(
             id: 'dos-params-empty',
@@ -630,8 +636,7 @@ final class DosUiScreen implements IUiScreenDefinition {
   }
 
   UiNode _actions(DosUiState state, DosTechniqueSpec? spec) {
-    final canStart =
-        !state.isBusy && spec != null && state.target.trim().isNotEmpty;
+    final canStart = !state.isBusy && spec != null && _isReady(spec, state);
     return UiNode(
       type: 'actions',
       children: [
@@ -671,6 +676,38 @@ final class DosUiScreen implements IUiScreenDefinition {
   DosTechniqueSpec? _selectedSpec(DosUiState state) {
     final id = state.techniqueId;
     return id == null ? null : _catalog.byId(id);
+  }
+
+  /// Whether [spec] has everything it needs to start with [state].
+  ///
+  /// The target is only mandatory for techniques that declare it, the
+  /// interface must be selected when the technique exposes that parameter, and
+  /// every required parameter needs a present, non-empty value.
+  bool _isReady(DosTechniqueSpec spec, DosUiState state) =>
+      _readinessError(spec, state) == null;
+
+  /// Short, user-facing reason why [spec] cannot start yet, or `null`.
+  String? _readinessError(DosTechniqueSpec spec, DosUiState state) {
+    if (spec.requiresTarget && state.target.trim().isEmpty) {
+      return 'Selecciona un objetivo antes de iniciar.';
+    }
+    if (spec.param('interface') != null &&
+        _isBlank(state.params['interface'])) {
+      return 'Selecciona la interfaz antes de iniciar.';
+    }
+    for (final param in spec.params) {
+      if (!param.required) continue;
+      if (_isBlank(state.params[param.name])) {
+        return 'Completa ${param.label} antes de iniciar.';
+      }
+    }
+    return null;
+  }
+
+  bool _isBlank(Object? value) {
+    if (value == null) return true;
+    if (value is String) return value.trim().isEmpty;
+    return false;
   }
 
   List<DosParamSpec> _advancedParams(DosTechniqueSpec spec) {

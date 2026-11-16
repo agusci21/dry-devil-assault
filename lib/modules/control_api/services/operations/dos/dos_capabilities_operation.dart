@@ -84,6 +84,7 @@ final class DosCapabilitiesOperation implements IControlOperation {
       'riskNote': spec.riskNote,
       'binary': spec.binary,
       'aptPackage': spec.aptPackage,
+      'requiresTarget': spec.requiresTarget,
       'available': availability.available,
       'reason': availability.reason,
       'params': [for (final param in spec.params) _paramJson(param)],

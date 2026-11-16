@@ -6,17 +6,20 @@
 
 ## Estado actual
 
-**Backend real L4 y L7 con opciones avanzadas, SDUI/control API y entrada
-híbrida, 2026-11-13.** Están implementados el modelo de dominio, el catálogo de
-las 18 técnicas, los builders de argv, `DosService` real,
+**Backend real L4, L7 y recursos con opciones avanzadas, SDUI/control API y
+entrada híbrida, 2026-11-13.** Están implementados el modelo de dominio, el
+catálogo de las 18 técnicas, los builders de argv, `DosService` real,
 `DosToolProbe`, `DosRepository`, `DosProcessSupervisor`,
 `DosHistoryRepository` con Hive, el `DosCubit`, la pantalla local `DosPanel` y
 el registro en DI/shell.
 
-- **Ejecución real para `DosFamily.transport` y `DosFamily.application`:**
+- **Ejecución real para `DosFamily.transport`, `DosFamily.application` y
+  `DosFamily.resource`:**
   `syn_flood`, `udp_flood` e `icmp_flood` con `hping3`; `tcp_connect_flood`
   con `nping` (paquete `nmap`); `http_flood` con `siege`; `slowloris`,
-  `slow_read` y `slow_post` con `slowhttptest`.
+  `slow_read` y `slow_post` con `slowhttptest`; `dhcp_starvation` con
+  `yersinia`, `arp_flood` con `arping`, `mac_flood` con `macof` y
+  `tcp_exhaustion` con `nping`.
 - **Opciones avanzadas L4:** `flood`, `randSource`, `portSweep`, `tcpFlag`
   (`syn`/`ack`/`fin`/`rst`/`push`/`urg`/`xmas`/`ymas`), `dataSize`, `ttl`,
   `sourcePort`, `window`, `fragment` y `tos` en `hping3`; `sourceIp`,
@@ -24,14 +27,18 @@ el registro en DI/shell.
 - **Opciones L7:** `port` (80/443), `path` (`/`, `/login`, `/api`, `/search`),
   `tls` (compone `https://`), `concurrency`, `rate` (conn/s), `interval` y
   `duration`. El puerto se elige a mano: activar `tls` no cambia 80→443.
+- **Opciones de recursos:** `interface` para DHCP/ARP/MAC, `count` para
+  `arp_flood`/`mac_flood`/`tcp_exhaustion`, `interval` para ARP y
+  `port`/`rate` para el agotamiento TCP. `duration` no se pasa al binario: el
+  supervisor corta la sesión al vencer, igual que en `macof`/`yersinia`.
 - **SDUI y control API implementados:** `dos.capabilities`, `dos.start`,
   `dos.stop` y `dos.history`, más la pantalla remota `dos` en el menú.
 - **Entrada híbrida:** `DdEditableValue`, steppers/spinners con edición manual y
   edición directa de cada octeto/byte de IP/MAC al tocarlo (sin lápiz ni diálogo
   de dirección completa).
 - **Historial con opciones:** `DosRunRecord.options` guarda los flags y
-  parámetros primitivos (L4 y L7: `path`, `concurrency`, `interval`, `tls`,
-  `rate`), sin payloads.
+  parámetros primitivos (L4, L7 y recursos: `path`, `concurrency`, `interval`,
+  `tls`, `rate`, `interface`, `count`, `port`), sin payloads.
 - **IP objetivo por defecto:** la primera IPv4 local no loopback/link-local, con
   preferencia RFC1918; fallback `127.0.0.1` (o `192.168.1.1` en amplificación).
   No pisa una edición manual del operador.
@@ -39,17 +46,19 @@ el registro en DI/shell.
   `highRiskAcknowledged` en DoS ni checkbox de autorización en Router Audit. La
   autorización se declara en el `README` raíz y la acción `Iniciar` en el app
   bar es la confirmación.
-- Las familias recursos, inalámbrico y amplificación siguen declaradas en el
+- Las familias inalámbrico y amplificación siguen declaradas en el
   catálogo, pero quedan **deshabilitadas** con
   `DosTechniqueCatalog.pendingBackendReason` (`Backend pendiente para esta
   familia.`).
-- El probe real usa `id -u` y `which` para `hping3`, `nping`, `siege` y
-  `slowhttptest`, con versión tolerante (`--version`/`-v` y `-h` para
-  `slowhttptest`). Un binario ausente es un estado normal, no un fallo.
-- Root es requisito de las cuatro técnicas L4 según el catálogo; las L7 solo
-  requieren objetivo/URL. `hping3`, `nping`, `siege` o `slowhttptest` pueden no
-  estar instalados; en ese caso sus técnicas aparecen deshabilitadas con el
-  motivo.
+- El probe real usa `id -u` y `which` para `hping3`, `nping`, `siege`,
+  `slowhttptest`, `yersinia`, `arping` y `macof`, con versión tolerante
+  (`--version`/`-v`/`-V` y `-h` para `slowhttptest`/`macof`, que puede no
+  soportar un flag de versión). Un binario ausente es un estado normal, no un
+  fallo.
+- Root es requisito de las cuatro técnicas L4, de las cuatro de recursos y de
+  las de inalámbrico; las L7 solo requieren objetivo/URL. `hping3`, `nping`,
+  `siege`, `slowhttptest`, `yersinia`, `arping` o `macof` pueden no estar
+  instalados; en ese caso sus técnicas aparecen deshabilitadas con el motivo.
 - El supervisor mantiene **una sola sesión**, limita la consola a 20 líneas/s,
   corta por duración y detiene con `interrupt()` (SIGINT). `DosRepository`
   arranca con `IDetachedProcessRunner.startDetached` cuando está disponible
@@ -65,29 +74,33 @@ el registro en DI/shell.
   hostname ni vhost); SDUI y control API sí aceptan un host. Activar `tls` no
   autoconmuta el puerto: el operador elige 443 a mano.
 - **Provisioning:** `SoftwareToolId` incluye `hping3`, `nping` (paquete `nmap`),
-  `siege` y `slowhttptest`; `setup_dry_devil.sh` los instala y
-  `packaging/DEBIAN/control` los suma a `Recommends` (no a `Depends`). Las
-  herramientas restantes de recursos/inalámbrico/amplificación siguen
-  pendientes.
+  `siege`, `slowhttptest`, y las opcionales de recursos `yersinia`, `arping`
+  (paquete `iputils-arping`) y `macof` (paquete `dsniff`). `setup_dry_devil.sh`
+  las instala y `packaging/DEBIAN/control` las suma a `Recommends` o `Suggests`
+  (no a `Depends`). Faltar una herramienta opcional no impide arrancar: solo
+  deshabilita sus técnicas. Las herramientas de inalámbrico y amplificación
+  siguen pendientes.
 
 `MockDosService` sigue en el árbol como referencia/smoke, pero **ya no se
 registra en producción**: `IoC` inyecta `DosService`. Ver [`plan.md`](plan.md)
-para el alcance de las familias que aún no tienen backend.
+para el alcance de inalámbrico y amplificación.
 
 ## Flujo de usuario
 
 1. El operador elige la familia (L4, L7, recursos, inalámbrico o amplificación).
-2. El catálogo filtra las técnicas. Las familias sin backend aparecen
-   deshabilitadas con el motivo; dentro de transporte y aplicación, una técnica
-   se deshabilita si falta root o el binario.
+2. El catálogo filtra las técnicas. Inalámbrico y amplificación aparecen
+   deshabilitadas con el motivo; dentro de transporte, aplicación y recursos,
+   una técnica se deshabilita si falta root o el binario.
 3. Se configura el objetivo. Para L4 es una IP y, cuando aplica, un puerto;
-   para L7, la misma IP con puerto HTTP(S), ruta y `tls`. La IP arranca en la IP
-   local detectada (RFC1918 si hay); si el operador la edita, la detección no la
-   vuelve a pisar.
+   para L7, la misma IP con puerto HTTP(S), ruta y `tls`. En recursos se elige
+   la interfaz y, para `arp_flood`/`tcp_exhaustion`, la IP objetivo (DHCP y MAC
+   flood no usan IP). La IP arranca en la IP local detectada (RFC1918 si hay);
+   si el operador la edita, la detección no la vuelve a pisar.
 4. Se ajustan los parámetros declarativos (`DosParamSpec`): para L4, duración,
    tasa y, en **Opciones avanzadas**, los flags de la sección
    [Builders y seguridad](#builders-y-seguridad); para L7, puerto, ruta, TLS,
-   concurrencia, tasa (conn/s), intervalo y duración.
+   concurrencia, tasa (conn/s), intervalo y duración; para recursos, interfaz,
+   cantidad, intervalo y, en `tcp_exhaustion`, puerto y tasa.
 5. La confirmación muestra técnica, objetivo, ruta, TLS, intervalo, duración,
    tasa, flags activos, interfaz y el nivel de riesgo. La advertencia de uso autorizado vive en este
    README, no se duplica en la UI, y no hay switch de aceptación de riesgo: la
@@ -199,7 +212,7 @@ estado `running` con la acción `Detener`.
 |---|---|---|
 | Transporte | `syn_flood`, `udp_flood`, `icmp_flood`, `tcp_connect_flood` | **Backend real** |
 | Aplicación | `http_flood`, `slowloris`, `slow_read`, `slow_post` | **Backend real** |
-| Recursos | `dhcp_starvation`, `arp_flood`, `mac_flood`, `tcp_exhaustion` | Declaradas; backend pendiente |
+| Recursos | `dhcp_starvation`, `arp_flood`, `mac_flood`, `tcp_exhaustion` | **Backend real** |
 | Inalámbrico | `deauth_flood`, `auth_flood`, `beacon_flood` | Declaradas; backend pendiente |
 | Amplificación | `dns_amplification`, `ntp_amplification`, `memcached_amplification` | Declaradas; backend pendiente |
 
@@ -234,6 +247,12 @@ allá de esos límites.
   duración.
 - Límites L7: la UI local compone la URL con IPv4 (sin hostname/vhost) y `tls`
   solo cambia el esquema, no el puerto; para HTTPS hay que elegir 443.
+- Recursos: `yersinia dhcp -attack 1 -interface <iface>` (DHCP, sin IP),
+  `arping -U -q -c <count> -i <interval> -I <iface> <host>` (ARP),
+  `macof -i <iface> -n <count>` (MAC/CAM, sin IP) y
+  `nping --tcp-connect -p <port> --rate <rate> -c <count> <host>` (agotamiento
+  TCP). `duration` no se emite al binario: la corta el supervisor. DHCP/ARP/MAC
+  exigen interfaz y root; `tcp_exhaustion` solo root.
 - Amplificación no acepta hex libre: un `payload` de tipo payload elige
   `dns_any`, `ntp_monlist` o `memcached_stats` y el builder emite `-E` con una
   ruta simulada (`dry-devil-payloads/<payload>.bin`). La familia sigue
@@ -243,7 +262,7 @@ allá de esos límites.
 - No se escriben payloads, credenciales ni rutas locales en logs ni en el
   historial. El historial sí guarda el objetivo, los parámetros operativos
   (puerto, tasa, duración, interfaz, BSSID y `spoofSource` cuando apliquen) y
-  los flags primitivos de L4/L7 en `DosRunRecord.options`.
+  los flags primitivos de L4/L7/recursos en `DosRunRecord.options`.
 
 ## Guía rápida: impacto y puerto
 
@@ -317,11 +336,13 @@ El apagado global ya está cubierto: `DosProcessSupervisor.dispose()` se registr
 en `IAppShutdownCoordinator`; si hay una sesión activa la detiene con SIGINT y
 fuerza SIGKILL dentro del timeout de 5 s.
 
-1. Backend real de las familias recursos, inalámbrico y amplificación; hoy
-   están declaradas y deshabilitadas con `Backend pendiente para esta familia.`.
+1. Backend real de las familias inalámbrico y amplificación; hoy están
+   declaradas y deshabilitadas con `Backend pendiente para esta familia.`. Sus
+   herramientas (`mdk4`, `aireplay-ng`) también siguen pendientes de
+   provisioning.
 2. Cobertura de las opciones de los binarios de esas familias cuando exista
-   backend. La cobertura de L4/L7 y la entrada híbrida ya están implementadas;
-   ver [`technical-debt.md`](technical-debt.md) §2 y §3.
+   backend. La cobertura de L4/L7, la de recursos y la entrada híbrida ya están
+   implementadas; ver [`technical-debt.md`](technical-debt.md) §2 y §3.
 3. Objetivo con hostname/vhost en la UI local (hoy solo IPv4) y autoconmutación
    de puerto al activar TLS; ver [`technical-debt.md`](technical-debt.md) §5 y
    §6.
@@ -334,15 +355,16 @@ bajo el label `dos`:
 | Acción | Argumentos principales | Salida |
 |---|---|---|
 | `dos.capabilities` | — | root, herramientas/versiones, interfaces, monitor y sesión activa |
-| `dos.start` | `technique` y `target` obligatorios; `port`, `rate` (pps o conn/s), `duration`, `dataSize`, `ttl`, `sourcePort`, `window`, `tos`, `dataLength`, `path`, `concurrency`, `interval`; `flood`, `randSource`, `portSweep`, `fragment`, `tls` (bool); `tcpFlag`, `sourceIp`; `confirmed` obligatorio `true` | `sessionId`, `pid`, `startedAt`, `techniqueId`, `target` |
+| `dos.start` | `technique` obligatorio y `target` obligatorio según la técnica; `port`, `rate` (pps o conn/s), `duration`, `dataSize`, `ttl`, `sourcePort`, `window`, `tos`, `dataLength`, `path`, `concurrency`, `interval`, `interface`, `count`; `flood`, `randSource`, `portSweep`, `fragment`, `tls` (bool); `tcpFlag`, `sourceIp`; `confirmed` obligatorio `true` | `sessionId`, `pid`, `startedAt`, `techniqueId`, `target` |
 | `dos.stop` | — (detiene la sesión activa) | `outcome`, `exitCode` |
 | `dos.history` | `limit` (int, default 20) | registros sin payload, con `options` |
 
 `dos.capabilities` responde también en el daemon headless. `dos.start` sin
 `confirmed=true` devuelve `dos_confirmation_required`; no hay un flag de
 aceptación de riesgo aparte. La pantalla remota `dos` replica el flujo de la UI
-local (técnica L4/L7, objetivo, parámetros, confirmación, consola, `Detener` en
-el app bar e historial). A diferencia de la UI local, `target` acepta hostname.
+local (técnica L4/L7/recursos, objetivo, interfaz, parámetros, confirmación,
+consola, `Detener` en el app bar e historial). A diferencia de la UI local,
+`target` acepta hostname.
 
 ## Entrada híbrida
 
@@ -359,16 +381,17 @@ el app bar e historial). A diferencia de la UI local, `target` acepta hostname.
 ## Cómo probar
 
 Requisitos: ejecutar como **root** y tener instalados `hping3` (SYN/UDP/ICMP),
-`nmap`/`nping` (TCP connect), `siege` (HTTP flood) y `slowhttptest`
-(slowloris/slow read/slow post). El target de campo corre la app como root; en el
-portátil, sin root, las cuatro técnicas L4 aparecen deshabilitadas (las L7 no
-requieren root).
+`nmap`/`nping` (TCP connect y agotamiento TCP), `siege` (HTTP flood),
+`slowhttptest` (slowloris/slow read/slow post) y, para recursos, `yersinia`,
+`arping` (paquete `iputils-arping`) y `macof` (paquete `dsniff`). El target de
+campo corre la app como root; en el portátil, sin root, las técnicas que lo
+requieren aparecen deshabilitadas (las L7 no requieren root).
 
 1. Abrir el shell y elegir **DoS** en el menú (ventana 480x320 o
    `DRY_DEVIL_WINDOW_WIDTH/HEIGHT` para emular el LCD).
-2. Elegir **Transporte** o **Aplicación** y una técnica. Recursos, inalámbrico y
-   amplificación aparecen deshabilitadas con `Backend pendiente para esta
-   familia.`.
+2. Elegir **Transporte**, **Aplicación** o **Recursos** y una técnica. Solo
+   inalámbrico y amplificación aparecen deshabilitadas con `Backend pendiente
+   para esta familia.`.
 3. Comprobar que el objetivo arranca en la IP local detectada (no loopback) y
    que editar la IP a mano sobrevive a un cambio de paso.
 4. Configurar una prueba corta a `127.0.0.1` con duración y tasa bajas y, en
@@ -382,15 +405,22 @@ requieren root).
    Luego probar `slowloris` y comprobar `slowhttptest -H -c -r -i -l -u`. La
    confirmación debe mostrar ruta, TLS e intervalo. Para HTTPS, activar `tls` y
    elegir el puerto 443 a mano.
-7. `Iniciar` (app bar) debe mostrar la consola real con líneas acotadas a 20/s.
+7. En **Recursos**, probar `arp_flood` contra un host de laboratorio con
+   interfaz y `count` bajos y verificar `arping -U -q -c … -i … -I …`; probar
+   `mac_flood`/`dhcp_starvation` con la interfaz local (`macof -i … -n …`,
+   `yersinia dhcp -attack 1 -interface …`) y `tcp_exhaustion` contra un servidor
+   local con `nping --tcp-connect`. DHCP/ARP/MAC pueden afectar al segmento:
+   usalos solo en el laboratorio autorizado.
+8. `Iniciar` (app bar) debe mostrar la consola real con líneas acotadas a 20/s.
    Probar la acción `Detener` también en el app bar y verificar que no queden
-   procesos ni workers: `pgrep -af 'hping3|nping|siege|slowhttptest'`.
-8. Dejar terminar otra prueba por duración y comprobar que el historial aparece
+   procesos ni workers:
+   `pgrep -af 'hping3|nping|siege|slowhttptest|yersinia|arping|macof'`.
+9. Dejar terminar otra prueba por duración y comprobar que el historial aparece
    tras reiniciar la app (caja Hive `dos_history`, máximo 50 registros, sin
    payloads, con `options`).
-9. Desde SDUI/control API: `dos.capabilities`, `dos.start` con
-   `confirmed=true`, `dos.stop` y `dos.history`; la pantalla remota `dos` debe
-   replicar el flujo y `Detener` debe cortar el mismo proceso.
+10. Desde SDUI/control API: `dos.capabilities`, `dos.start` con
+    `confirmed=true`, `dos.stop` y `dos.history`; la pantalla remota `dos` debe
+    replicar el flujo y `Detener` debe cortar el mismo proceso.
 
 > Los switches de aceptación de riesgo/autorización se eliminaron de DoS
 > (`highRiskAcknowledged`) y de Router Audit (`acknowledged`). La autorización

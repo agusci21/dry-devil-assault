@@ -6,7 +6,7 @@ Architecture: __ARCH__
 Maintainer: Dry Devil contributors
 Depends: libgtk-3-0, liblzma5, python3, python3-dbus, python3-gi, bluez
 Recommends: hostapd, dnsmasq-base, network-manager, iw, hping3, siege, slowhttptest
-Suggests: nmap, aircrack-ng, hashcat, pocl-opencl-icd, hcxtools, hcxdumptool, bettercap, chromium, chromium-driver
+Suggests: nmap, aircrack-ng, hashcat, pocl-opencl-icd, hcxtools, hcxdumptool, bettercap, chromium, chromium-driver, yersinia, iputils-arping, dsniff
 Description: Portable network auditing assistant
  Dry Devil is an AGPL-3.0 security-audit assistant (UI-first, touch-friendly)
  for authorized auditing. Runs on low-resource Linux systems (x86_64/arm64),

@@ -87,11 +87,14 @@ add_tok 'g_ether.host_addr=02:dd:dd:dd:dd:02'
 sudo apt-get install -y nmap aircrack-ng iw hashcat pocl-opencl-icd
 sudo apt-get install -y hcxtools hcxdumptool          # opcional (handshake)
 sudo apt-get install -y bettercap                     # opcional
+sudo apt-get install -y yersinia iputils-arping dsniff # opcional (DoS recursos)
 ```
 
 > El script de §4.1 hace esto con `--with-tools` (por defecto en la Pi). El
-> `.deb` ya **no** los declara como `Depends`, así que instalarlo en un portátil
-> no arrastra hashcat/PoCL.
+> `.deb` ya **no** los declara como `Depends`: `nmap`, `hcxtools`, `bettercap`,
+> `yersinia`, `iputils-arping` y `dsniff` quedan en `Suggests`, así que
+> instalarlo en un portátil no arrastra hashcat/PoCL ni las herramientas
+> opcionales.
 
 Nuclei, Naabu, Nikto, Wapiti y SearchSploit **no** se instalan con este bloque:
 se descargan desde **Inicio → Software requerido → Herramientas de auditoría**

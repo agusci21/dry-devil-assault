@@ -66,6 +66,7 @@ final class DosConfirmStep extends StatelessWidget {
     final rateLabel = spec.param('rate')?.label ?? 'Tasa';
     final interval = _intParam('interval');
     final duration = _intParam('duration');
+    final count = _intParam('count');
     final rate = _intParam('rate');
     final concurrency = _intParam('concurrency');
     final interfaceName = _textParam('interface').trim();
@@ -93,10 +94,13 @@ final class DosConfirmStep extends StatelessWidget {
             children: [
               DdInfoRow(label: 'Técnica', value: spec.label),
               DdInfoRow(label: 'Familia', value: spec.family.label),
-              DdInfoRow(
-                label: 'Objetivo',
-                value: state.target.trim().isEmpty ? '—' : state.target.trim(),
-              ),
+              if (spec.requiresTarget)
+                DdInfoRow(
+                  label: 'Objetivo',
+                  value: state.target.trim().isEmpty
+                      ? '—'
+                      : state.target.trim(),
+                ),
               if (port != null)
                 DdInfoRow(label: 'Puerto', value: '$port', mono: true),
               if (spec.param('path') != null && path.isNotEmpty)
@@ -105,6 +109,7 @@ final class DosConfirmStep extends StatelessWidget {
                 DdInfoRow(label: 'Esquema', value: tls ? 'HTTPS' : 'HTTP'),
               if (duration != null)
                 DdInfoRow(label: 'Duración', value: '${duration}s'),
+              if (count != null) DdInfoRow(label: 'Cantidad', value: '$count'),
               if (rate != null) DdInfoRow(label: rateLabel, value: '$rate'),
               if (concurrency != null)
                 DdInfoRow(label: 'Concurrencia', value: '$concurrency'),

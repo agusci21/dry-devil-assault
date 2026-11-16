@@ -3,6 +3,7 @@ import 'package:dry_devil/core/logging/i_app_logger.dart';
 import 'package:dry_devil/core/logging/noop_app_logger.dart';
 import 'package:dry_devil/core/result/result.dart';
 import 'package:dry_devil/modules/dos/entities/dos_family.dart';
+import 'package:dry_devil/modules/dos/entities/dos_requirement.dart';
 import 'package:dry_devil/modules/dos/entities/dos_run_config.dart';
 import 'package:dry_devil/modules/dos/entities/dos_run_record.dart';
 import 'package:dry_devil/modules/dos/entities/dos_session.dart';
@@ -64,6 +65,7 @@ final class DosService implements IDosService {
     'concurrency',
     'interval',
     'tls',
+    'count',
   ];
 
   final IDosRepository _repository;
@@ -135,6 +137,19 @@ final class DosService implements IDosService {
       return StartDosAttackFailed(
         CouldNotExecute('dos_unavailable', details: availability.reason),
       );
+    }
+
+    if (spec.requires(DosRequirement.interface)) {
+      final requestedInterface = config.stringParam('interface');
+      final availableInterfaces = spec.requires(DosRequirement.monitorMode)
+          ? capabilities.monitorInterfaces
+          : capabilities.interfaces;
+      if (requestedInterface != null &&
+          !availableInterfaces.contains(requestedInterface)) {
+        return const StartDosAttackFailed(
+          InvalidOperation('dos_invalid_interface'),
+        );
+      }
     }
 
     final built = _catalog.builderFor(spec).build(config);

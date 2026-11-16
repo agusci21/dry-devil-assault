@@ -15,6 +15,9 @@ enum SoftwareToolId {
   nping,
   siege,
   slowhttptest,
+  yersinia,
+  arping,
+  macof,
 }
 
 extension SoftwareToolInfo on SoftwareToolId {
@@ -29,6 +32,9 @@ extension SoftwareToolInfo on SoftwareToolId {
     SoftwareToolId.nping => 'Nping',
     SoftwareToolId.siege => 'Siege',
     SoftwareToolId.slowhttptest => 'Slowhttptest',
+    SoftwareToolId.yersinia => 'yersinia',
+    SoftwareToolId.arping => 'arping',
+    SoftwareToolId.macof => 'macof',
   };
 
   String get executable => switch (this) {
@@ -42,24 +48,35 @@ extension SoftwareToolInfo on SoftwareToolId {
     SoftwareToolId.nping => 'nping',
     SoftwareToolId.siege => 'siege',
     SoftwareToolId.slowhttptest => 'slowhttptest',
+    SoftwareToolId.yersinia => 'yersinia',
+    SoftwareToolId.arping => 'arping',
+    SoftwareToolId.macof => 'macof',
   };
 
   List<String> get versionArguments => switch (this) {
     SoftwareToolId.hcxdumptool || SoftwareToolId.hcxpcapngtool => const ['-v'],
     SoftwareToolId.bettercap => const ['-version'],
     SoftwareToolId.slowhttptest => const ['-h'],
+    SoftwareToolId.yersinia || SoftwareToolId.arping => const ['-V'],
+    SoftwareToolId.macof => const ['-h'],
     _ => const ['--version'],
   };
 
-  /// HCX tools are optional: airmon works without them and can keep a `.cap`.
+  /// Optional tools never block startup: if they are missing, the modules that
+  /// use them (Handshake, DoS resources) degrade and disable their techniques.
   bool get isOptional =>
       this == SoftwareToolId.hcxdumptool ||
-      this == SoftwareToolId.hcxpcapngtool;
+      this == SoftwareToolId.hcxpcapngtool ||
+      this == SoftwareToolId.yersinia ||
+      this == SoftwareToolId.arping ||
+      this == SoftwareToolId.macof;
 
   /// Debian/Raspberry Pi OS package that provides the tool.
   String get packageName => switch (this) {
     SoftwareToolId.hcxpcapngtool => 'hcxtools',
     SoftwareToolId.nping => 'nmap',
+    SoftwareToolId.arping => 'iputils-arping',
+    SoftwareToolId.macof => 'dsniff',
     _ => executable,
   };
 }

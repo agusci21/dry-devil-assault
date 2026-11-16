@@ -83,7 +83,7 @@ final class DosRunRecord extends Equatable {
     final startedAt = _date(json['startedAt']);
     final techniqueId = _string(json['techniqueId']);
     final family = _family(json['family']);
-    final target = _string(json['target']);
+    final target = _target(json['target']);
     final outcome = _outcome(json['outcome']);
     if (id == null ||
         startedAt == null ||
@@ -156,6 +156,14 @@ Map<String, Object?> _options(Object? raw) {
   }
   return options;
 }
+
+/// Required target value.
+///
+/// The key must exist and be a `String`: local techniques (DHCP starvation,
+/// MAC flood) legitimately persist an empty target. A missing key or a
+/// non-string value keeps the whole record invalid, matching the tolerant
+/// reader contract.
+String? _target(Object? raw) => raw is String ? raw.trim() : null;
 
 String? _string(Object? raw) {
   final value = raw?.toString().trim();

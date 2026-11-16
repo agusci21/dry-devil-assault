@@ -218,6 +218,7 @@ final class DosTechniqueCatalog {
       requirements: [DosRequirement.root, DosRequirement.interface],
       params: [_interfaceParam, _durationParam],
       riskNote: 'Puede dejar sin dirección IP a clientes legítimos de la red.',
+      requiresTarget: false,
     ),
     DosTechniqueSpec(
       id: 'arp_flood',
@@ -250,6 +251,7 @@ final class DosTechniqueCatalog {
       params: [_interfaceParam, _count1000Param, _durationParam],
       riskNote:
           'El switch puede empezar a inundar tráfico a todos los puertos.',
+      requiresTarget: false,
     ),
     DosTechniqueSpec(
       id: 'tcp_exhaustion',
@@ -410,10 +412,13 @@ final class DosTechniqueCatalog {
 
   /// Families with a real backend in this phase.
   ///
-  /// Transport (L4) and application (L7) techniques can run; the remaining
-  /// families stay declared in the catalog but disabled in the UI.
+  /// Transport (L4), application (L7) and resource techniques can run; the
+  /// wireless and amplification families stay declared in the catalog but
+  /// disabled in the UI.
   bool supportsFamily(DosFamily family) {
-    return family == DosFamily.transport || family == DosFamily.application;
+    return family == DosFamily.transport ||
+        family == DosFamily.application ||
+        family == DosFamily.resource;
   }
 
   /// Declares whether [family] can run at all in this phase.
