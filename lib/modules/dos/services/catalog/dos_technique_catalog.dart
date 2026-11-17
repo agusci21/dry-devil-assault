@@ -412,13 +412,14 @@ final class DosTechniqueCatalog {
 
   /// Families with a real backend in this phase.
   ///
-  /// Transport (L4), application (L7) and resource techniques can run; the
-  /// wireless and amplification families stay declared in the catalog but
-  /// disabled in the UI.
+  /// Transport (L4), application (L7), resource and wireless techniques can
+  /// run; the amplification family stays declared in the catalog but disabled
+  /// in the UI.
   bool supportsFamily(DosFamily family) {
     return family == DosFamily.transport ||
         family == DosFamily.application ||
-        family == DosFamily.resource;
+        family == DosFamily.resource ||
+        family == DosFamily.wireless;
   }
 
   /// Declares whether [family] can run at all in this phase.
@@ -445,6 +446,22 @@ final class DosTechniqueCatalog {
       return DosTechniqueAvailability.unavailable(
         'Falta ${spec.binary} (paquete ${spec.aptPackage}).',
       );
+    }
+    // Wireless runs do not require a pre-existing monitor interface: any
+    // managed WiFi interface can be switched by the monitor manager, so the
+    // monitorMode requirement is satisfied by either kind and the generic
+    // interface/monitor checks below do not apply.
+    if (spec.family == DosFamily.wireless) {
+      if (!capabilities.hasWirelessInterface) {
+        return DosTechniqueAvailability.unavailable(
+          capabilities.iwAvailable
+              ? 'No hay interfaz WiFi gestionada ni en modo monitor. '
+                    'Verificá el adaptador con `iw dev`.'
+              : 'Requiere iw y una interfaz WiFi. Instalá iw (paquete iw) y '
+                    'verificá el adaptador.',
+        );
+      }
+      return const DosTechniqueAvailability.available();
     }
     if (spec.requires(DosRequirement.interface) && !capabilities.hasInterface) {
       return const DosTechniqueAvailability.unavailable(

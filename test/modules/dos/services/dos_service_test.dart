@@ -1,6 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:dry_devil/core/result/result.dart';
+import 'package:dry_devil/integrations/wireless/entities/monitor_mode_lease.dart';
+import 'package:dry_devil/integrations/wireless/entities/monitor_restore_result.dart';
+import 'package:dry_devil/integrations/wireless/i_monitor_mode_manager.dart';
+import 'package:dry_devil/integrations/wireless/query/enable_monitor_mode_query.dart';
+import 'package:dry_devil/integrations/wireless/query/restore_monitor_mode_query.dart';
 import 'package:dry_devil/modules/dos/entities/dos_capabilities.dart';
 import 'package:dry_devil/modules/dos/entities/dos_process_handle.dart';
 import 'package:dry_devil/modules/dos/entities/dos_run_config.dart';
@@ -70,6 +75,56 @@ final class _FakeHistoryRepository implements IDosHistoryRepository {
   }
 }
 
+final class _FakeMonitorModeManager implements IMonitorModeManager {
+  int enableCalls = 0;
+  int restoreCalls = 0;
+  int recoverCalls = 0;
+
+  @override
+  Future<Result<MonitorModeLease>> enable(EnableMonitorModeQuery query) async {
+    enableCalls++;
+    return Success<MonitorModeLease>(
+      MonitorModeLease(
+        baseInterface: query.interfaceName,
+        monitorInterface: '${query.interfaceName}mon',
+        owned: true,
+        alreadyMonitor: false,
+        createdAt: DateTime.utc(2026, 1, 1),
+      ),
+    );
+  }
+
+  @override
+  Future<Result<MonitorRestoreResult>> restore(
+    RestoreMonitorModeQuery query,
+  ) async {
+    restoreCalls++;
+    return Success<MonitorRestoreResult>(
+      MonitorRestoreResult(
+        baseInterface: query.baseInterface,
+        monitorInterface: query.monitorInterface,
+        restored: query.owned,
+      ),
+    );
+  }
+
+  @override
+  Future<Result<MonitorModeLease?>> loadLease() async {
+    return const Success<MonitorModeLease?>(null);
+  }
+
+  @override
+  Future<Result<void>> clearLease() async {
+    return const Success<void>(null);
+  }
+
+  @override
+  Future<Result<MonitorRestoreResult?>> recoverStaleLease() async {
+    recoverCalls++;
+    return const Success<MonitorRestoreResult?>(null);
+  }
+}
+
 void main() {
   test('una corrida resource persiste interfaceName y count', () async {
     final handle = DosProcessHandle(
@@ -82,12 +137,14 @@ void main() {
     final repository = _FakeDosRepository(handle);
     final history = _FakeHistoryRepository();
     final supervisor = DosProcessSupervisor(repository: repository);
+    final monitor = _FakeMonitorModeManager();
     addTearDown(supervisor.dispose);
     final service = DosService(
       repository: repository,
       historyRepository: history,
       catalog: const DosTechniqueCatalog(),
       supervisor: supervisor,
+      monitorModeManager: monitor,
     );
 
     final finished = service.events
@@ -114,6 +171,9 @@ void main() {
     expect(record!.target, isEmpty);
     expect(record.interfaceName, 'eth0');
     expect(record.options['count'], 500);
+    expect(monitor.enableCalls, 0);
+    expect(monitor.recoverCalls, 0);
+    expect(monitor.restoreCalls, 0);
   });
 
   test('rechaza una interfaz que el sistema no detectó', () async {
@@ -133,6 +193,7 @@ void main() {
       historyRepository: history,
       catalog: const DosTechniqueCatalog(),
       supervisor: supervisor,
+      monitorModeManager: _FakeMonitorModeManager(),
     );
 
     final output = await service.start(

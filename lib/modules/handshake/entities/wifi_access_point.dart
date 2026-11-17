@@ -35,6 +35,24 @@ final class WifiAccessPoint extends Equatable {
 
   String get summary => 'canal $channel · $bandLabel · $signalLabel';
 
+  WifiAccessPoint copyWith({
+    String? bssid,
+    String? ssid,
+    int? channel,
+    int? frequencyMhz,
+    int? signalDbm,
+    String? security,
+  }) {
+    return WifiAccessPoint(
+      bssid: bssid ?? this.bssid,
+      ssid: ssid ?? this.ssid,
+      channel: channel ?? this.channel,
+      frequencyMhz: frequencyMhz ?? this.frequencyMhz,
+      signalDbm: signalDbm ?? this.signalDbm,
+      security: security ?? this.security,
+    );
+  }
+
   @override
   List<Object?> get props => [
     bssid,

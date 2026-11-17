@@ -6,7 +6,12 @@ import 'package:dry_devil/integrations/app_shutdown/i_app_shutdown_coordinator.d
 /// bloquee el cierre. Los errores se capturan y quedan en [errors]; [run] nunca
 /// lanza, de modo que el resto de las paradas siempre se intenta.
 final class AppShutdownCoordinator implements IAppShutdownCoordinator {
-  AppShutdownCoordinator({this.timeout = const Duration(seconds: 5)});
+  /// 15 s: the DoS supervisor may spend up to 4 s stopping the process (3 s
+  /// graceful + 1 s SIGKILL) and then restoring the monitor interface, where
+  /// `systemctl start NetworkManager` / `wpa_supplicant` can take several
+  /// seconds. This is a ceiling, not a wait: a fast callback still finishes
+  /// immediately and a hung one is abandoned.
+  AppShutdownCoordinator({this.timeout = const Duration(seconds: 15)});
 
   final Duration timeout;
   final List<ShutdownCallback> _callbacks = <ShutdownCallback>[];

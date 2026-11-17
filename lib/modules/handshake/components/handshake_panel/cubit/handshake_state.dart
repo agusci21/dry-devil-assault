@@ -4,6 +4,7 @@ import 'package:dry_devil/modules/handshake/entities/handshake_backend.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_band.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_config.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_event.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_injection_status.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_record.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_session.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_stats.dart';
@@ -60,6 +61,7 @@ final class HandshakeState extends Equatable {
     required this.view,
     required this.historySaved,
     required this.historyError,
+    this.injectionStatus,
   });
 
   const HandshakeState.initial()
@@ -98,7 +100,8 @@ final class HandshakeState extends Equatable {
       finishing = false,
       view = HandshakeResultView.events,
       historySaved = false,
-      historyError = null;
+      historyError = null,
+      injectionStatus = null;
 
   final HandshakeConfig config;
   final HandshakeStep step;
@@ -152,6 +155,11 @@ final class HandshakeState extends Equatable {
   final HandshakeResultView view;
   final bool historySaved;
   final String? historyError;
+
+  /// Estado observable de la inyección de deauth durante la captura.
+  ///
+  /// `null` antes de capturar, al terminar y en capturas que no inyectan.
+  final HandshakeInjectionStatus? injectionStatus;
 
   bool get hasPrevious => step.index > 0;
 
@@ -236,6 +244,7 @@ final class HandshakeState extends Equatable {
     HandshakeResultView? view,
     bool? historySaved,
     Object? historyError = _unset,
+    Object? injectionStatus = _unset,
   }) {
     return HandshakeState(
       config: config ?? this.config,
@@ -304,6 +313,9 @@ final class HandshakeState extends Equatable {
       historyError: identical(historyError, _unset)
           ? this.historyError
           : historyError as String?,
+      injectionStatus: identical(injectionStatus, _unset)
+          ? this.injectionStatus
+          : injectionStatus as HandshakeInjectionStatus?,
     );
   }
 
@@ -345,5 +357,6 @@ final class HandshakeState extends Equatable {
     view,
     historySaved,
     historyError,
+    injectionStatus,
   ];
 }

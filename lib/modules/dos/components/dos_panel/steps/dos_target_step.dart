@@ -58,12 +58,27 @@ final class DosTargetStep extends StatelessWidget {
 
   DosParamSpec? get _tlsParam => spec.param('tls');
 
-  List<String> get _interfaceOptions {
+  List<DosChoice<String>> get _interfaceChoices {
     final caps = capabilities;
     if (caps == null) return const [];
-    return spec.requires(DosRequirement.monitorMode)
+    if (spec.family == DosFamily.wireless) {
+      return [
+        for (final name in caps.wirelessInterfaceOptions)
+          DosChoice(
+            value: name,
+            label: name,
+            description: caps.monitorInterfaces.contains(name)
+                ? 'Ya en modo monitor'
+                : 'Se cambiará a modo monitor',
+          ),
+      ];
+    }
+    final options = spec.requires(DosRequirement.monitorMode)
         ? caps.monitorInterfaces
         : caps.interfaces;
+    return [
+      for (final option in options) DosChoice(value: option, label: option),
+    ];
   }
 
   String _text(String name) {
@@ -167,13 +182,22 @@ final class DosTargetStep extends StatelessWidget {
   }
 
   Widget _buildInterfaceSection() {
-    final options = _interfaceOptions;
+    final choices = _interfaceChoices;
+    final isWireless = spec.family == DosFamily.wireless;
     final needsMonitor = spec.requires(DosRequirement.monitorMode);
+
     return DdPanel(
-      title: needsMonitor ? 'Interfaz en modo monitor' : 'Interfaz de red',
-      child: options.isEmpty
+      title: isWireless
+          ? 'Interfaz WiFi'
+          : needsMonitor
+          ? 'Interfaz en modo monitor'
+          : 'Interfaz de red',
+      child: choices.isEmpty
           ? DdText(
-              needsMonitor
+              isWireless
+                  ? capabilities?.wirelessUnavailableReason ??
+                        'No se pudieron comprobar las capacidades del equipo.'
+                  : needsMonitor
                   ? 'No hay ninguna interfaz en modo monitor. Actívalo desde '
                         'Handshake antes de usar esta técnica.'
                   : 'No hay interfaces de red disponibles en este equipo.',
@@ -181,10 +205,7 @@ final class DosTargetStep extends StatelessWidget {
               color: AppColors.warning,
             )
           : DosChoiceList<String>(
-              choices: [
-                for (final option in options)
-                  DosChoice(value: option, label: option),
-              ],
+              choices: choices,
               value: _text('interface'),
               onChanged: (next) => onParamChanged('interface', next),
             ),
@@ -205,13 +226,6 @@ final class DosTargetStep extends StatelessWidget {
               label: 'BSSID',
               value: bssid,
               onChanged: (next) => onParamChanged('bssid', next),
-            ),
-            const SizedBox(height: DdSpacing.xs),
-            const DdText(
-              'MAC del AP objetivo. Selecciona la interfaz en modo monitor '
-              'donde ya está capturando Handshake.',
-              variant: DdTextVariant.caption,
-              color: AppColors.textSecondary,
             ),
           ],
         ),

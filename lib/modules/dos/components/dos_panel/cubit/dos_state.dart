@@ -8,6 +8,7 @@ import 'package:dry_devil/modules/dos/entities/dos_run_config.dart';
 import 'package:dry_devil/modules/dos/entities/dos_run_record.dart';
 import 'package:dry_devil/modules/dos/entities/dos_session.dart';
 import 'package:dry_devil/modules/dos/entities/dos_technique_spec.dart';
+import 'package:dry_devil/modules/dos/services/command_builder/dos_argv_support.dart';
 
 /// Wizard phase of the DoS panel.
 enum DosPhase {
@@ -134,13 +135,44 @@ final class DosState extends Equatable {
         !_isValidIp(_textParam('spoofSource'))) {
       return 'Completa la IP de la víctima (fuente spoofeada).';
     }
+    if (spec.family == DosFamily.wireless) {
+      final caps = capabilities;
+      final unavailable = caps?.wirelessUnavailableReason;
+      if (unavailable != null) return unavailable;
+    }
     if (spec.param('interface') != null &&
         _textParam('interface').trim().isEmpty) {
-      return 'Selecciona la interfaz de red.';
+      return spec.family == DosFamily.wireless
+          ? 'Selecciona la interfaz WiFi.'
+          : 'Selecciona la interfaz de red.';
+    }
+    if (spec.family == DosFamily.wireless) {
+      final caps = capabilities;
+      final interfaceName = _textParam('interface').trim();
+      if (caps != null &&
+          interfaceName.isNotEmpty &&
+          !caps.wirelessInterfaceOptions.contains(interfaceName)) {
+        return 'Selecciona una interfaz WiFi válida.';
+      }
     }
     final bssid = spec.param('bssid');
-    if (bssid != null && bssid.required && !_isValidMac(_textParam('bssid'))) {
-      return 'Completa el BSSID del punto de acceso.';
+    if (bssid != null) {
+      final value = _textParam('bssid').trim();
+      if (bssid.required && !DosArgvSupport.isUsableMac(value)) {
+        return 'Completa el BSSID del punto de acceso.';
+      }
+      if (!bssid.required &&
+          value.isNotEmpty &&
+          !DosArgvSupport.isUsableMac(value)) {
+        return 'Completa el BSSID opcional o déjalo vacío.';
+      }
+    }
+    final client = spec.param('client');
+    final clientValue = _textParam('client').trim();
+    if (client != null &&
+        clientValue.isNotEmpty &&
+        !DosArgvSupport.isUsableMac(clientValue)) {
+      return 'Completa la MAC del cliente o déjala vacía.';
     }
     return null;
   }
@@ -161,24 +193,8 @@ final class DosState extends Equatable {
     return octets.any((octet) => octet != 0);
   }
 
-  /// Strict MAC parser: six hex groups of 1–2 digits, not all zero.
-  static bool _isValidMac(String source) {
-    final match = _macPattern.firstMatch(source.trim());
-    if (match == null) return false;
-    final bytes = [
-      for (var index = 1; index <= 6; index++)
-        int.parse(match.group(index)!, radix: 16),
-    ];
-    return bytes.any((byte) => byte != 0);
-  }
-
   static final RegExp _ipPattern = RegExp(
     r'^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$',
-  );
-
-  static final RegExp _macPattern = RegExp(
-    r'^([0-9a-fA-F]{1,2}):([0-9a-fA-F]{1,2}):([0-9a-fA-F]{1,2}):'
-    r'([0-9a-fA-F]{1,2}):([0-9a-fA-F]{1,2}):([0-9a-fA-F]{1,2})$',
   );
 
   /// Label of the target step: techniques that run without a target show the
@@ -186,8 +202,14 @@ final class DosState extends Equatable {
   /// misleading «Objetivo».
   String get _targetPhaseLabel {
     final spec = technique;
-    final label = spec?.label ?? '';
-    if (spec == null || spec.requiresTarget) return 'Objetivo · $label';
+    if (spec == null) return 'Configuración';
+    final label = spec.label;
+    if (spec.family == DosFamily.wireless) {
+      return spec.param('interface') != null
+          ? 'Interfaz WiFi · $label'
+          : 'Datos · $label';
+    }
+    if (spec.requiresTarget) return 'Objetivo · $label';
     if (spec.param('interface') != null) return 'Interfaz · $label';
     return 'Configuración · $label';
   }

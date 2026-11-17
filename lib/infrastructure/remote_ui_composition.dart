@@ -5,8 +5,11 @@
 // Lo usa el daemon headless (`tool/control/main.dart`); el kiosco arma las
 // mismas pantallas desde `ioc_manager.dart`. No importa Flutter, cubits ni
 // `ioc_manager.dart` para que `dart compile exe` siga funcionando sin display.
+import 'dart:async';
+
 import 'package:dry_devil/core/logging/i_app_logger.dart';
 import 'package:dry_devil/core/logging/noop_app_logger.dart';
+import 'package:dry_devil/core/result/result.dart';
 import 'package:dry_devil/integrations/app_shutdown/app_shutdown_coordinator.dart';
 import 'package:dry_devil/integrations/app_shutdown/i_app_shutdown_coordinator.dart';
 import 'package:dry_devil/integrations/bettercap/bettercap_api_client_factory.dart';
@@ -23,6 +26,8 @@ import 'package:dry_devil/integrations/storage/hive_bettercap_store.dart';
 import 'package:dry_devil/integrations/storage/hive_dos_history_store.dart';
 import 'package:dry_devil/integrations/storage/hive_handshake_history_store.dart';
 import 'package:dry_devil/integrations/storage/hive_nmap_history_store.dart';
+import 'package:dry_devil/integrations/wireless/i_monitor_mode_manager.dart';
+import 'package:dry_devil/integrations/wireless/monitor_mode_manager.dart';
 import 'package:dry_devil/modules/bettercap/repositories/bettercap_engine/bettercap_engine_repository.dart';
 import 'package:dry_devil/modules/bettercap/repositories/bettercap_history/bettercap_history_repository.dart';
 import 'package:dry_devil/modules/bettercap/repositories/bettercap_history/bettercap_run_recorder.dart';
@@ -186,6 +191,7 @@ RemoteUiBundle buildRemoteUiBundle({
     logger: logger,
   );
   shutdown.register(dosSupervisor.dispose);
+  final monitorModeManager = MonitorModeManager(processRunner: processRunner);
   final dosService = DosService(
     repository: dosRepository,
     historyRepository: DosHistoryRepository(
@@ -194,8 +200,15 @@ RemoteUiBundle buildRemoteUiBundle({
     ),
     catalog: dosTechniqueCatalog,
     supervisor: dosSupervisor,
+    monitorModeManager: monitorModeManager,
     logger: logger,
   );
+
+  // A wireless DoS that crashed left the adapter in monitor mode and
+  // NetworkManager stopped; undo it once at startup with the same store the
+  // service uses. Best-effort and non-blocking: it is skipped while a session
+  // is already running and never delays building the server.
+  _recoverStaleMonitorLease(monitorModeManager, dosSupervisor, logger);
 
   // Campo
   final fieldControlRepository = FieldControlRepository(
@@ -249,4 +262,37 @@ RemoteUiBundle buildRemoteUiBundle({
     remoteUi: remoteUi,
     shutdown: shutdown,
   );
+}
+
+/// Restores a monitor lease left by a crashed wireless run.
+///
+/// Runs after the bundle is wired and is deliberately not awaited: the daemon
+/// must start even when `systemctl start NetworkManager` is slow or fails. It
+/// is skipped while a DoS session is already active so a live run is never
+/// torn down.
+void _recoverStaleMonitorLease(
+  IMonitorModeManager monitorModeManager,
+  DosProcessSupervisor supervisor,
+  IAppLogger logger,
+) {
+  if (supervisor.activeSession != null) return;
+  unawaited(() async {
+    if (supervisor.activeSession != null) return;
+    try {
+      final result = await monitorModeManager.recoverStaleLease();
+      if (result case Failure(:final error)) {
+        logger.warning(
+          'dos.monitor_recover_failed',
+          'No se pudo restaurar el modo monitor de una corrida anterior.',
+          data: <String, Object?>{'errorCode': error.code},
+        );
+      }
+    } on Object catch (error) {
+      logger.warning(
+        'dos.monitor_recover_failed',
+        'No se pudo restaurar el modo monitor de una corrida anterior.',
+        data: <String, Object?>{'details': '$error'},
+      );
+    }
+  }());
 }

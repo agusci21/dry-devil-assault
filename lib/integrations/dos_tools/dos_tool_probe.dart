@@ -58,6 +58,17 @@ final class DosToolProbe implements IDosToolProbe {
   /// Matches `ip -o link show` headers: `2: eth0: <…>` / `7: tap0@if9: <…>`.
   static final RegExp _linkPattern = RegExp(r'^\s*\d+:\s+([^:@\s]+)(?:@\S+)?:');
 
+  /// `iw dev` blocks: `phy#0`, `Interface wlan0`, `type managed`,
+  /// `channel 36 (5180 MHz), …`.
+  static final RegExp _iwPhyPattern = RegExp(r'^\s*phy#(\d+)\s*$');
+  static final RegExp _iwInterfacePattern = RegExp(
+    r'^\s*Interface\s+(\S+)\s*$',
+  );
+  static final RegExp _iwTypePattern = RegExp(r'^\s*type\s+(\S+)\s*$');
+  static final RegExp _iwChannelPattern = RegExp(
+    r'^\s*channel\s+(\d+)(?:\s*\((\d+)\s*MHz\))?',
+  );
+
   final IProcessRunner _processRunner;
   final IAppLogger _logger;
   final SysfsInterfaceLister _sysfsInterfaces;
@@ -71,12 +82,15 @@ final class DosToolProbe implements IDosToolProbe {
         tools[toolId] = await _probeTool(toolId);
       }
       final interfaces = await _probeInterfaces();
+      final wireless = await _probeWirelessInterfaces();
       return Success(
         DosCapabilities(
           isRoot: isRoot,
           tools: Map<DosToolId, DosToolStatus>.unmodifiable(tools),
           interfaces: interfaces,
-          monitorInterfaces: const [],
+          monitorInterfaces: wireless.monitorInterfaces,
+          wirelessInterfaces: wireless.interfaces,
+          iwAvailable: wireless.iwAvailable,
           activeSessionId: null,
         ),
       );
@@ -176,6 +190,127 @@ final class DosToolProbe implements IDosToolProbe {
     } on FileSystemException {
       return const <String>[];
     }
+  }
+
+  /// Detects wireless interfaces through `iw dev`.
+  ///
+  /// A missing or failing `iw` is a normal state: it yields empty lists and
+  /// `iwAvailable: false` so the catalog can ask the operator to install it.
+  /// The call is read-only and never changes the interface mode.
+  Future<
+    ({
+      List<DosWirelessInterface> interfaces,
+      List<String> monitorInterfaces,
+      bool iwAvailable,
+    })
+  >
+  _probeWirelessInterfaces() async {
+    try {
+      final result = await _processRunner.run('iw', const ['dev']);
+      if (!result.isSuccess) {
+        _logger.debug(
+          'dos.probe_iw_failed',
+          'iw dev no está disponible; no se detectan interfaces WiFi.',
+          data: <String, Object?>{'exit': result.exitCode},
+        );
+        return (
+          interfaces: const <DosWirelessInterface>[],
+          monitorInterfaces: const <String>[],
+          iwAvailable: false,
+        );
+      }
+      final interfaces = _parseIwDev(result.stdout);
+      return (
+        interfaces: interfaces,
+        monitorInterfaces: [
+          for (final iface in interfaces)
+            if (iface.isMonitor) iface.name,
+        ],
+        iwAvailable: true,
+      );
+    } catch (error) {
+      _logger.warning(
+        'dos.probe_iw_error',
+        'No se pudo ejecutar iw dev; no se detectan interfaces WiFi.',
+        data: <String, Object?>{'error': '$error'},
+      );
+      return (
+        interfaces: const <DosWirelessInterface>[],
+        monitorInterfaces: const <String>[],
+        iwAvailable: false,
+      );
+    }
+  }
+
+  /// Tolerant `iw dev` parser. Unknown or malformed lines are ignored; fields
+  /// that are absent stay `null` and the interface is typed
+  /// [DosWirelessInterfaceType.other].
+  List<DosWirelessInterface> _parseIwDev(String stdout) {
+    final interfaces = <DosWirelessInterface>[];
+    String? phy;
+    String? name;
+    var type = DosWirelessInterfaceType.other;
+    int? channel;
+    int? frequencyMhz;
+
+    void flush() {
+      final currentName = name;
+      if (currentName != null &&
+          currentName.isNotEmpty &&
+          currentName != 'lo') {
+        interfaces.add(
+          DosWirelessInterface(
+            name: currentName,
+            type: type,
+            phy: phy,
+            channel: channel,
+            frequencyMhz: frequencyMhz,
+          ),
+        );
+      }
+      name = null;
+      type = DosWirelessInterfaceType.other;
+      channel = null;
+      frequencyMhz = null;
+    }
+
+    for (final line in const LineSplitter().convert(stdout)) {
+      final phyMatch = _iwPhyPattern.firstMatch(line);
+      if (phyMatch != null) {
+        flush();
+        phy = phyMatch.group(1);
+        continue;
+      }
+      final interfaceMatch = _iwInterfacePattern.firstMatch(line);
+      if (interfaceMatch != null) {
+        flush();
+        name = interfaceMatch.group(1);
+        continue;
+      }
+      if (name == null) continue;
+      final typeMatch = _iwTypePattern.firstMatch(line);
+      if (typeMatch != null) {
+        type = switch (typeMatch.group(1)!.toLowerCase()) {
+          'managed' => DosWirelessInterfaceType.managed,
+          'monitor' => DosWirelessInterfaceType.monitor,
+          _ => DosWirelessInterfaceType.other,
+        };
+        continue;
+      }
+      final channelMatch = _iwChannelPattern.firstMatch(line);
+      if (channelMatch != null) {
+        channel = int.tryParse(channelMatch.group(1)!);
+        final frequency = channelMatch.group(2);
+        frequencyMhz = frequency == null ? null : int.tryParse(frequency);
+      }
+    }
+    flush();
+
+    final unique = <String, DosWirelessInterface>{};
+    for (final iface in interfaces) {
+      unique.putIfAbsent(iface.name, () => iface);
+    }
+    return List<DosWirelessInterface>.unmodifiable(unique.values);
   }
 
   Future<DosToolStatus> _probeTool(DosToolId toolId) async {

@@ -40,6 +40,8 @@ SoftwareReport reportWith({
           SoftwareToolId.yersinia => 'yersinia 0.8.2',
           SoftwareToolId.arping => 'arping 2.25',
           SoftwareToolId.macof => 'macof (dsniff) 2.4',
+          SoftwareToolId.mdk4 => 'mdk4 4.2',
+          SoftwareToolId.aireplayNg => 'aireplay-ng 1.7',
         },
       ),
   ], auditTools: auditTools);

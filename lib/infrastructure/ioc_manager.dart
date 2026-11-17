@@ -97,6 +97,10 @@ import 'package:dry_devil/integrations/systemd/i_remote_access_daemon.dart';
 import 'package:dry_devil/integrations/systemd/remote_access_daemon.dart';
 import 'package:dry_devil/integrations/vuln_tools/i_vuln_tool_probe.dart';
 import 'package:dry_devil/integrations/vuln_tools/vuln_tool_probe.dart';
+import 'package:dry_devil/integrations/wireless/i_monitor_mode_lease_store.dart';
+import 'package:dry_devil/integrations/wireless/i_monitor_mode_manager.dart';
+import 'package:dry_devil/integrations/wireless/monitor_mode_manager.dart';
+import 'package:dry_devil/integrations/wireless/runtime_monitor_mode_lease_store.dart';
 import 'package:dry_devil/modules/bettercap/components/bettercap_panel/cubit/bettercap_cubit.dart';
 import 'package:dry_devil/modules/bettercap/repositories/bettercap_engine/bettercap_engine_repository.dart';
 import 'package:dry_devil/modules/bettercap/repositories/bettercap_engine/i_bettercap_engine_repository.dart';
@@ -290,6 +294,16 @@ abstract final class IoCManager {
       ..registerLazySingleton<IProcessRunner>(
         () => LoggingProcessRunner(
           inner: ProcessRunner(),
+          logger: i.resolve<IAppLogger>(),
+        ),
+      )
+      ..registerLazySingleton<IMonitorModeLeaseStore>(
+        RuntimeMonitorModeLeaseStore.new,
+      )
+      ..registerLazySingleton<IMonitorModeManager>(
+        () => MonitorModeManager(
+          processRunner: i.resolve<IProcessRunner>(),
+          leaseStore: i.resolve<IMonitorModeLeaseStore>(),
           logger: i.resolve<IAppLogger>(),
         ),
       )
@@ -872,6 +886,7 @@ abstract final class IoCManager {
           historyRepository: i.resolve<IDosHistoryRepository>(),
           catalog: i.resolve<DosTechniqueCatalog>(),
           supervisor: i.resolve<DosProcessSupervisor>(),
+          monitorModeManager: i.resolve<IMonitorModeManager>(),
           logger: i.resolve<IAppLogger>(),
         ),
       )
@@ -941,6 +956,14 @@ abstract final class IoCManager {
   /// Clears the registered injector. Intended for tests and re-initialization.
   static void reset() {
     _injector = null;
+  }
+
+  /// Whether [T] is registered, without resolving it.
+  ///
+  /// The boot uses this to skip optional recoveries when a test or an
+  /// alternate composition provides a minimal locator.
+  static bool isRegistered<T extends Object>() {
+    return _injector?.isRegistered<T>() ?? false;
   }
 
   static T get<T extends Object>() {

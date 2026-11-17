@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/integrations/process/i_process_runner.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_backend.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_injection_status.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_injection_status_notifier.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_session.dart';
 import 'package:dry_devil/modules/handshake/entities/hcx_version.dart';
 import 'package:dry_devil/modules/handshake/entities/wireless_interface.dart';
@@ -211,7 +213,7 @@ Wiphy phy0
       () async {
         final logger = RecordingLogger();
         final runner = QueuedProcessRunner()
-          ..runResults.addAll(List<CommandResult>.filled(4, failed()))
+          ..runResults.addAll(List<CommandResult>.filled(5, failed()))
           ..startHandles.add(FakeProcessHandle());
         final repository = repositoryWith(runner, logger: logger);
 
@@ -367,23 +369,29 @@ Wiphy phy0
     test(
       'creates the monitor and starts airodump-ng with the exact args',
       () async {
+        final logger = RecordingLogger();
         final handle = FakeProcessHandle();
         final runner = QueuedProcessRunner()
           ..runResults.addAll([
-            ...List<CommandResult>.filled(4, ok()),
+            ...List<CommandResult>.filled(6, ok()),
             ok(),
             ok('monitor mode vif enabled for [phy0]wlan1 on [phy0]wlan1mon'),
             ok('Interface wlan1mon\n\ttype monitor\n'),
           ])
           ..startHandles.add(handle);
         final files = FakeHcxCaptureFiles();
-        final result = await repositoryWith(runner, files: files).startCapture(
-          StartHandshakeCaptureQuery(
-            backend: HandshakeBackend.airmon,
-            config: targetedConfig(),
-            captureId: 'abc',
-          ),
-        );
+        final result =
+            await repositoryWith(
+              runner,
+              files: files,
+              logger: logger,
+            ).startCapture(
+              StartHandshakeCaptureQuery(
+                backend: HandshakeBackend.airmon,
+                config: targetedConfig(),
+                captureId: 'abc',
+              ),
+            );
 
         final session = result.valueOrNull!;
         expect(session.pcapngPath, '/tmp/capture-01.cap');
@@ -414,6 +422,11 @@ Wiphy phy0
           'wlan1mon',
         ]);
         expect(session.stdoutLines, handle.stdoutLines);
+        expect(session.injectionStatus, isNull);
+
+        final capture = logger.events('handshake.capture_started').single;
+        expect(capture.data['command'], 'airodump-ng');
+        expect(capture.data['args'], started.arguments.sublist(3));
       },
     );
 
@@ -421,7 +434,7 @@ Wiphy phy0
       final handle = FakeProcessHandle();
       final runner = QueuedProcessRunner()
         ..runResults.addAll([
-          ...List<CommandResult>.filled(4, ok()),
+          ...List<CommandResult>.filled(6, ok()),
           ok(),
           ok('monitor mode vif enabled for [phy0]wlan1 on [phy0]wlan1mon'),
           ok('Interface wlan1mon\n\ttype monitor\n'),
@@ -457,7 +470,7 @@ Wiphy phy0
       final handle = FakeProcessHandle();
       final runner = QueuedProcessRunner()
         ..runResults.addAll([
-          ...List<CommandResult>.filled(4, ok()),
+          ...List<CommandResult>.filled(6, ok()),
           ok(),
           failed(stderr: 'ERROR adding monitor mode interface: -95'),
           ok(
@@ -467,6 +480,7 @@ Wiphy phy0
             '\tInterface wlan1mon\n'
             '\t\ttype monitor\n',
           ),
+          ok('Interface wlan1mon\n\ttype monitor\n'),
         ])
         ..startHandles.add(handle);
       final result = await repositoryWith(runner).startCapture(
@@ -497,18 +511,18 @@ Wiphy phy0
     });
 
     test('starts aireplay-ng beside airodump-ng in active mode', () async {
+      final logger = RecordingLogger();
       final airodump = FakeProcessHandle();
-      final injection = FakeProcessHandle();
       final deauth = FakeProcessHandle();
       final runner = QueuedProcessRunner()
         ..runResults.addAll([
-          ...List<CommandResult>.filled(4, ok()),
+          ...List<CommandResult>.filled(6, ok()),
           ok(),
           ok(),
           ok('Interface wlan1mon\n\ttype monitor\n'),
         ])
-        ..startHandles.addAll([airodump, injection, deauth]);
-      final result = await repositoryWith(runner).startCapture(
+        ..startHandles.addAll([airodump, deauth]);
+      final result = await repositoryWith(runner, logger: logger).startCapture(
         StartHandshakeCaptureQuery(
           backend: HandshakeBackend.airmon,
           config: targetedConfig(passive: false),
@@ -516,61 +530,95 @@ Wiphy phy0
         ),
       );
 
+      final session = result.valueOrNull!;
+      expect(session.injectionStatus, isNotNull);
+      expect(
+        session.injectionStatus!.value.phase,
+        HandshakeInjectionPhase.active,
+      );
+      await waitFor(
+        () => startedDeauthBursts(runner) == 1,
+        reason: 'La primera ráfaga de deauth no arrancó.',
+      );
+
       final started = runner.invocations.where((item) => item.started).toList();
-      expect(started, hasLength(3));
+      expect(started, hasLength(2));
       expect(started[0].arguments, contains('airodump-ng'));
-      expect(started[0].arguments, isNot(contains('--test')));
       expect(started[0].arguments, isNot(contains('--deauth')));
       expect(started[1].arguments, [
         '-oL',
         '-eL',
         'aireplay-ng',
-        '--test',
-        'wlan1mon',
-      ]);
-      expect(started[2].arguments, [
-        '-oL',
-        '-eL',
-        'aireplay-ng',
         '--deauth',
-        '5',
+        '10',
         '-a',
         'aa:bb:cc:dd:ee:ff',
         'wlan1mon',
       ]);
 
-      // Let the unawaited aireplay-ng tasks finish storing their handles so
-      // stop() can interrupt every live process.
-      await Future<void>.delayed(Duration.zero);
-      result.valueOrNull!.stop();
+      final attempt = logger.events('handshake.deauth_attempt').first;
+      expect(attempt.data['command'], 'aireplay-ng');
+      expect(attempt.data['args'], containsAllInOrder(['--deauth', '10']));
+
+      await deauth.finish(0);
+      await waitFor(
+        () => logger.events('handshake.deauth_burst').isNotEmpty,
+        reason: 'La ráfaga no se registró como completada.',
+      );
+      expect(
+        session.injectionStatus!.value.phase,
+        HandshakeInjectionPhase.active,
+      );
+
+      session.stop();
       expect(airodump.killCalls, 1);
-      expect(injection.killCalls, 1);
-      expect(deauth.killCalls, 1);
+      // The burst already finished, so stop() has nothing left to kill.
+      expect(deauth.killCalls, 0);
     });
 
-    test('starts one aireplay-ng per target and stops them all', () async {
+    test('sends one deauth burst per target sequentially', () async {
+      final logger = RecordingLogger();
       final airodump = FakeProcessHandle();
-      final injection = FakeProcessHandle();
       final firstDeauth = FakeProcessHandle();
       final secondDeauth = FakeProcessHandle();
       final runner = QueuedProcessRunner()
         ..runResults.addAll([
-          ...List<CommandResult>.filled(4, ok()),
+          ...List<CommandResult>.filled(6, ok()),
           ok(),
           ok(),
           ok('Interface wlan1mon\n\ttype monitor\n'),
         ])
-        ..startHandles.addAll([airodump, injection, firstDeauth, secondDeauth]);
-      final result = await repositoryWith(runner).startCapture(
-        StartHandshakeCaptureQuery(
-          backend: HandshakeBackend.airmon,
-          config: multiTargetConfig(passive: false),
-          captureId: 'abc',
-        ),
+        ..startHandles.addAll([airodump, firstDeauth, secondDeauth]);
+      final result =
+          await repositoryWith(
+            runner,
+            logger: logger,
+            deauthRetryInterval: const Duration(seconds: 5),
+          ).startCapture(
+            StartHandshakeCaptureQuery(
+              backend: HandshakeBackend.airmon,
+              config: multiTargetConfig(passive: false),
+              captureId: 'abc',
+            ),
+          );
+
+      await waitFor(
+        () => startedDeauthBursts(runner) >= 1,
+        reason: 'La primera ráfaga no arrancó.',
+      );
+      await firstDeauth.finish(0);
+      await waitFor(
+        () => startedDeauthBursts(runner) >= 2,
+        reason: 'La segunda ráfaga no arrancó tras terminar la primera.',
+      );
+      await secondDeauth.finish(0);
+      await waitFor(
+        () => logger.events('handshake.deauth_burst').length >= 2,
+        reason: 'Las dos ráfagas no se registraron.',
       );
 
       final started = runner.invocations.where((item) => item.started).toList();
-      expect(started, hasLength(4));
+      expect(started, hasLength(3));
       expect(started[0].arguments, contains('airodump-ng'));
       expect(
         started[0].arguments,
@@ -585,48 +633,39 @@ Wiphy phy0
       );
       expect(
         started[1].arguments,
-        containsAllInOrder(['aireplay-ng', '--test', 'wlan1mon']),
-      );
-      expect(
-        started[2].arguments,
         containsAllInOrder([
           'aireplay-ng',
           '--deauth',
-          '5',
+          '10',
           '-a',
           'aa:bb:cc:dd:ee:ff',
           'wlan1mon',
         ]),
       );
       expect(
-        started[3].arguments,
+        started[2].arguments,
         containsAllInOrder([
           'aireplay-ng',
           '--deauth',
-          '5',
+          '10',
           '-a',
           'aa:bb:cc:dd:ee:02',
           'wlan1mon',
         ]),
       );
 
-      // Let the unawaited aireplay-ng tasks finish storing their handles so
-      // stop() can interrupt every live process.
-      await Future<void>.delayed(Duration.zero);
       result.valueOrNull!.stop();
       expect(airodump.killCalls, 1);
-      expect(injection.killCalls, 1);
-      expect(firstDeauth.killCalls, 1);
-      expect(secondDeauth.killCalls, 1);
+      expect(firstDeauth.killCalls, 0);
+      expect(secondDeauth.killCalls, 0);
     });
 
     test('skips deauth entirely for a global capture', () async {
       final airodump = FakeProcessHandle();
       final runner = QueuedProcessRunner()
         ..runResults.addAll([
-          ...List<CommandResult>.filled(4, ok()),
-          ok(),
-          ok(),
+          ...List<CommandResult>.filled(6, ok()),
+          ok('monitor mode vif enabled for [phy0]wlan1 on [phy0]wlan1mon'),
           ok('Interface wlan1mon\n\ttype monitor\n'),
         ])
         ..startHandles.add(airodump);
@@ -651,18 +690,17 @@ Wiphy phy0
       () async {
         final logger = RecordingLogger();
         final airodump = FakeProcessHandle();
-        final injection = FakeProcessHandle();
         final firstDeauth = FakeProcessHandle();
         final files = FakeHcxCaptureFiles();
         final runner = QueuedProcessRunner()
           ..runResults.addAll([
-            ...List<CommandResult>.filled(4, ok()),
+            ...List<CommandResult>.filled(6, ok()),
             ok(),
             ok(),
             ok('Interface wlan1mon\n\ttype monitor\n'),
           ])
-          ..startHandles.addAll([airodump, injection, firstDeauth])
-          ..startErrors.addAll([null, null, null, StateError('no aireplay')]);
+          ..startHandles.addAll([airodump, firstDeauth])
+          ..startErrors.addAll([null, null, StateError('no aireplay')]);
         final result =
             await repositoryWith(
               runner,
@@ -677,117 +715,332 @@ Wiphy phy0
             );
 
         final session = result.valueOrNull!;
+        await waitFor(
+          () => startedDeauthBursts(runner) >= 1,
+          reason: 'La ráfaga del primer target no arrancó.',
+        );
+        await firstDeauth.finish(0);
+        // The second target cannot start; the worker logs it and keeps going.
+        await waitFor(
+          () => logger.events('handshake.deauth_failed').isNotEmpty,
+          reason: 'No se registró el fallo del segundo target.',
+        );
+
         final started = runner.invocations
             .where((item) => item.started)
             .toList();
-        expect(started, hasLength(4));
+        expect(started, hasLength(3));
+        expect(started[0].arguments, contains('airodump-ng'));
         expect(
           started[1].arguments,
-          containsAllInOrder(['aireplay-ng', '--test', 'wlan1mon']),
-        );
-        expect(
-          started[2].arguments,
           containsAllInOrder([
             'aireplay-ng',
             '--deauth',
-            '5',
+            '10',
             '-a',
             'aa:bb:cc:dd:ee:ff',
             'wlan1mon',
           ]),
         );
-        // The second target was attempted but never yielded a handle.
+        // The second target was attempted and its start failed.
         expect(
-          started[3].arguments,
+          started[2].arguments,
           containsAllInOrder([
             'aireplay-ng',
             '--deauth',
-            '5',
+            '10',
             '-a',
             'aa:bb:cc:dd:ee:02',
             'wlan1mon',
           ]),
         );
-        // Let the unawaited deauth burst reach the failing start and log it.
-        await Future<void>.delayed(Duration.zero);
-        expect(logger.events('handshake.deauth_failed'), hasLength(1));
+        expect(
+          session.injectionStatus!.value.phase,
+          HandshakeInjectionPhase.active,
+        );
+        expect(files.deleted, isNot(contains('/tmp/capture-01.cap')));
 
         session.stop();
         expect(airodump.killCalls, 1);
-        expect(injection.killCalls, 1);
-        expect(firstDeauth.killCalls, 1);
-        expect(files.deleted, isNot(contains('/tmp/capture-01.cap')));
+        // The first burst already finished, so stop() does not kill it.
+        expect(firstDeauth.killCalls, 0);
       },
     );
 
-    test(
-      'continues with deauth when aireplay-ng --test cannot start',
-      () async {
-        final logger = RecordingLogger();
-        final airodump = FakeProcessHandle();
-        final deauth = FakeProcessHandle();
-        final files = FakeHcxCaptureFiles();
-        final runner = QueuedProcessRunner()
-          ..runResults.addAll([
-            ...List<CommandResult>.filled(4, ok()),
-            ok(),
-            ok(),
-            ok('Interface wlan1mon\n\ttype monitor\n'),
-          ])
-          ..startHandles.addAll([airodump, deauth])
-          ..startErrors.addAll([null, StateError('no aireplay'), null]);
-        final result =
-            await repositoryWith(
-              runner,
-              files: files,
-              logger: logger,
-            ).startCapture(
-              StartHandshakeCaptureQuery(
-                backend: HandshakeBackend.airmon,
-                config: targetedConfig(passive: false),
-                captureId: 'abc',
-              ),
-            );
+    test('keeps retrying when aireplay-ng cannot start', () async {
+      final logger = RecordingLogger();
+      final airodump = FakeProcessHandle();
+      final files = FakeHcxCaptureFiles();
+      final runner = QueuedProcessRunner()
+        ..runResults.addAll([
+          ...List<CommandResult>.filled(6, ok()),
+          ok(),
+          ok(),
+          ok('Interface wlan1mon\n\ttype monitor\n'),
+        ])
+        ..startHandles.add(airodump)
+        ..startErrors.addAll([
+          null,
+          StateError('no aireplay'),
+          StateError('no aireplay'),
+          StateError('no aireplay'),
+        ]);
+      final result =
+          await repositoryWith(
+            runner,
+            files: files,
+            logger: logger,
+            injectionRetryDelay: const Duration(milliseconds: 10),
+            deauthFailureBackoffMax: const Duration(milliseconds: 50),
+          ).startCapture(
+            StartHandshakeCaptureQuery(
+              backend: HandshakeBackend.airmon,
+              config: targetedConfig(passive: false),
+              captureId: 'abc',
+            ),
+          );
 
-        final session = result.valueOrNull!;
-        final started = runner.invocations
-            .where((item) => item.started)
-            .toList();
-        expect(started, hasLength(3));
-        expect(
-          started[1].arguments,
-          containsAllInOrder(['aireplay-ng', '--test', 'wlan1mon']),
-        );
-        expect(
-          started[2].arguments,
-          containsAllInOrder([
-            'aireplay-ng',
-            '--deauth',
-            '5',
-            '-a',
-            'aa:bb:cc:dd:ee:ff',
-            'wlan1mon',
-          ]),
-        );
-        expect(logger.events('handshake.injection_test'), hasLength(1));
-        expect(files.deleted, isNot(contains('/tmp/capture-01.cap')));
-        expect(
-          runner.called('systemctl').map((call) => call.arguments.join(' ')),
-          isNot(contains('start avahi-daemon')),
-        );
+      final session = result.valueOrNull!;
+      final status = session.injectionStatus!;
+      await waitFor(
+        () => status.value.phase == HandshakeInjectionPhase.retrying,
+        reason: 'La deauth no pasó a retrying tras no poder arrancar.',
+      );
+      expect(status.value.attempt, 1);
+      expect(logger.events('handshake.deauth_failed'), isNotEmpty);
+      expect(logger.events('handshake.deauth_retry_scheduled'), isNotEmpty);
+      // The capture keeps running while aireplay-ng cannot start.
+      expect(airodump.killCalls, 0);
+      expect(files.deleted, isNot(contains('/tmp/capture-01.cap')));
+      expect(
+        runner.called('systemctl').map((call) => call.arguments.join(' ')),
+        isNot(contains('start avahi-daemon')),
+      );
 
-        session.stop();
-        expect(airodump.killCalls, 1);
-        expect(deauth.killCalls, 1);
-      },
-    );
+      session.stop();
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(airodump.killCalls, 1);
+    });
+
+    test('recovers from a failed burst and logs deauth_recovered', () async {
+      final logger = RecordingLogger();
+      final airodump = FakeProcessHandle();
+      final firstBurst = FakeProcessHandle();
+      final secondBurst = FakeProcessHandle();
+      final runner = QueuedProcessRunner()
+        ..runResults.addAll([
+          ...List<CommandResult>.filled(6, ok()),
+          ok(),
+          ok(),
+          ok('Interface wlan1mon\n\ttype monitor\n'),
+        ])
+        ..startHandles.addAll([airodump, firstBurst, secondBurst]);
+      final session =
+          (await repositoryWith(
+                runner,
+                logger: logger,
+                injectionRetryDelay: const Duration(milliseconds: 10),
+                deauthFailureBackoffMax: const Duration(milliseconds: 50),
+                deauthRetryInterval: const Duration(seconds: 5),
+              ).startCapture(
+                StartHandshakeCaptureQuery(
+                  backend: HandshakeBackend.airmon,
+                  config: targetedConfig(passive: false),
+                  captureId: 'abc',
+                ),
+              ))
+              .valueOrNull!;
+      final status = session.injectionStatus!;
+      await waitFor(
+        () => startedDeauthBursts(runner) >= 1,
+        reason: 'La primera ráfaga no arrancó.',
+      );
+      await firstBurst.finish(1);
+      await waitForInjectionPhase(status, HandshakeInjectionPhase.retrying);
+      expect(status.value.attempt, 1);
+      expect(logger.events('handshake.deauth_failed'), isNotEmpty);
+      expect(logger.events('handshake.deauth_retry_scheduled'), isNotEmpty);
+      // The capture keeps running while the burst retries.
+      expect(airodump.killCalls, 0);
+
+      await waitFor(
+        () => startedDeauthBursts(runner) >= 2,
+        reason: 'La deauth no se reintentó tras el backoff.',
+      );
+      await secondBurst.finish(0);
+      await waitForInjectionPhase(status, HandshakeInjectionPhase.active);
+
+      expect(logger.events('handshake.deauth_recovered'), hasLength(1));
+      expect(logger.events('handshake.deauth_attempt'), hasLength(2));
+      expect(
+        logger.events('handshake.deauth_attempt').first.data['args'],
+        containsAllInOrder(['--deauth', '10']),
+      );
+
+      session.stop();
+      expect(airodump.killCalls, 1);
+      // The notifier stays alive so a listening UI can read the final state.
+      expect(status.value.phase, isNot(HandshakeInjectionPhase.unknown));
+    });
+
+    test('keeps retrying forever without going passive', () async {
+      final logger = RecordingLogger();
+      final airodump = FakeProcessHandle();
+      final bursts = [
+        FakeProcessHandle(),
+        FakeProcessHandle(),
+        FakeProcessHandle(),
+      ];
+      final runner = QueuedProcessRunner()
+        ..runResults.addAll([
+          ...List<CommandResult>.filled(6, ok()),
+          ok(),
+          ok(),
+          ok('Interface wlan1mon\n\ttype monitor\n'),
+        ])
+        ..startHandles.addAll([airodump, ...bursts]);
+      final session =
+          (await repositoryWith(
+                runner,
+                logger: logger,
+                injectionRetryDelay: const Duration(milliseconds: 10),
+                deauthFailureBackoffMax: const Duration(milliseconds: 50),
+              ).startCapture(
+                StartHandshakeCaptureQuery(
+                  backend: HandshakeBackend.airmon,
+                  config: targetedConfig(passive: false),
+                  captureId: 'abc',
+                ),
+              ))
+              .valueOrNull!;
+      final status = session.injectionStatus!;
+      for (var i = 0; i < bursts.length; i++) {
+        await waitFor(
+          () => startedDeauthBursts(runner) >= i + 1,
+          reason: 'La ráfaga ${i + 1} no arrancó.',
+        );
+        await bursts[i].finish(1);
+        await waitFor(
+          () => status.value.attempt == i + 1,
+          reason: 'La deauth no contabilizó el fallo ${i + 1}.',
+        );
+        await waitForInjectionPhase(status, HandshakeInjectionPhase.retrying);
+      }
+
+      expect(status.value.phase, HandshakeInjectionPhase.retrying);
+      expect(status.value.attempt, 3);
+      expect(status.value.nextRetry, isNotNull);
+      expect(status.value.nextRetry!.inMilliseconds, lessThanOrEqualTo(50));
+      expect(logger.events('handshake.injection_disabled'), isEmpty);
+      expect(
+        logger.events('handshake.deauth_failed').length,
+        greaterThanOrEqualTo(3),
+      );
+      // Airodump-ng keeps capturing after repeated deauth failures.
+      expect(startedDeauthBursts(runner), 3);
+      expect(airodump.killCalls, 0);
+
+      session.stop();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(startedDeauthBursts(runner), 3);
+      expect(airodump.killCalls, 1);
+    });
+
+    test('kills a stuck burst and retries without hanging', () async {
+      final logger = RecordingLogger();
+      final airodump = FakeProcessHandle();
+      final stalled = FakeProcessHandle();
+      final nextBurst = FakeProcessHandle();
+      final runner = QueuedProcessRunner()
+        ..runResults.addAll([
+          ...List<CommandResult>.filled(6, ok()),
+          ok(),
+          ok(),
+          ok('Interface wlan1mon\n\ttype monitor\n'),
+        ])
+        ..startHandles.addAll([airodump, stalled, nextBurst]);
+      final session =
+          (await repositoryWith(
+                runner,
+                logger: logger,
+                injectionRetryDelay: const Duration(milliseconds: 10),
+                deauthMaxDuration: const Duration(milliseconds: 20),
+                deauthFailureBackoffMax: const Duration(milliseconds: 50),
+              ).startCapture(
+                StartHandshakeCaptureQuery(
+                  backend: HandshakeBackend.airmon,
+                  config: targetedConfig(passive: false),
+                  captureId: 'abc',
+                ),
+              ))
+              .valueOrNull!;
+      final status = session.injectionStatus!;
+      await waitFor(
+        () => startedDeauthBursts(runner) >= 1,
+        reason: 'La ráfaga inicial no arrancó.',
+      );
+      await waitForInjectionPhase(status, HandshakeInjectionPhase.retrying);
+      // The stuck process was interrupted and killed, not awaited forever.
+      expect(stalled.killCalls, greaterThan(0));
+      expect(airodump.killCalls, 0);
+
+      await waitFor(
+        () => startedDeauthBursts(runner) >= 2,
+        reason: 'La ráfaga con timeout no se reintentó.',
+      );
+      await nextBurst.finish(0);
+      await waitForInjectionPhase(status, HandshakeInjectionPhase.active);
+
+      session.stop();
+      expect(airodump.killCalls, 1);
+    });
+
+    test('cancels the pending deauth backoff on stop', () async {
+      final airodump = FakeProcessHandle();
+      final firstBurst = FakeProcessHandle();
+      final runner = QueuedProcessRunner()
+        ..runResults.addAll([
+          ...List<CommandResult>.filled(6, ok()),
+          ok(),
+          ok(),
+          ok('Interface wlan1mon\n\ttype monitor\n'),
+        ])
+        ..startHandles.addAll([airodump, firstBurst]);
+      final session =
+          (await repositoryWith(
+                runner,
+                injectionRetryDelay: const Duration(milliseconds: 100),
+                deauthFailureBackoffMax: const Duration(milliseconds: 100),
+              ).startCapture(
+                StartHandshakeCaptureQuery(
+                  backend: HandshakeBackend.airmon,
+                  config: targetedConfig(passive: false),
+                  captureId: 'abc',
+                ),
+              ))
+              .valueOrNull!;
+      final status = session.injectionStatus!;
+      await waitFor(
+        () => startedDeauthBursts(runner) >= 1,
+        reason: 'La ráfaga inicial no arrancó.',
+      );
+      await firstBurst.finish(1);
+      await waitForInjectionPhase(status, HandshakeInjectionPhase.retrying);
+      expect(startedDeauthBursts(runner), 1);
+
+      session.stop();
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      // The backoff was cancelled: no extra burst is launched after stop.
+      expect(startedDeauthBursts(runner), 1);
+      expect(airodump.killCalls, 1);
+    });
 
     test(
       'falls back to <iface>mon when airmon output names another monitor',
       () async {
         final runner = QueuedProcessRunner()
           ..runResults.addAll([
-            ...List<CommandResult>.filled(4, ok()),
+            ...List<CommandResult>.filled(6, ok()),
             ok(),
             ok('on [phy0]monX'),
             failed(),
@@ -811,16 +1064,21 @@ Wiphy phy0
       },
     );
 
-    test('uses the candidate monitor when iw cannot verify it', () async {
+    test('recovers the monitor when iw reports managed mode', () async {
       final logger = RecordingLogger();
+      final handle = FakeProcessHandle();
       final runner = QueuedProcessRunner()
         ..runResults.addAll([
-          ...List<CommandResult>.filled(4, ok()),
+          ...List<CommandResult>.filled(6, ok()),
           ok(),
-          ok(),
-          failed(),
+          ok('monitor mode vif enabled for [phy0]wlan1 on [phy0]wlan1mon'),
+          ok('Interface wlan1mon\n\ttype managed\n'),
+          ok(), // readlink: driver not brcmfmac
+          ok(), // recovery: airmon-ng check kill
+          ok('monitor mode vif enabled for [phy0]wlan1 on [phy0]wlan1mon'),
+          ok('Interface wlan1mon\n\ttype monitor\n'),
         ])
-        ..startHandles.add(FakeProcessHandle());
+        ..startHandles.add(handle);
       final result = await repositoryWith(runner, logger: logger).startCapture(
         StartHandshakeCaptureQuery(
           backend: HandshakeBackend.airmon,
@@ -829,8 +1087,69 @@ Wiphy phy0
         ),
       );
 
-      expect(result.valueOrNull?.monitorInterface, 'wlan1mon');
-      expect(logger.events('handshake.monitor_unverified'), hasLength(1));
+      final session = result.valueOrNull!;
+      expect(session.monitorInterface, 'wlan1mon');
+      expect(logger.events('handshake.monitor_recovered'), hasLength(1));
+      expect(
+        runner.called('airmon-ng').map((call) => call.arguments).toList(),
+        [
+          ['check', 'kill'],
+          ['start', 'wlan1'],
+          ['check', 'kill'],
+          ['start', 'wlan1'],
+        ],
+      );
+      expect(runner.invocations.where((item) => item.started), hasLength(1));
+    });
+
+    test('fails cleanly when the monitor never reaches monitor mode', () async {
+      final logger = RecordingLogger();
+      final files = FakeHcxCaptureFiles();
+      final runner = QueuedProcessRunner()
+        ..runResults.addAll([
+          ...List<CommandResult>.filled(6, ok()),
+          ok(),
+          ok('monitor mode vif enabled for [phy0]wlan1 on [phy0]wlan1mon'),
+          ok('Interface wlan1mon\n\ttype managed\n'),
+          ok(), // readlink
+          ok(), // recovery: airmon-ng check kill
+          ok('monitor mode vif enabled for [phy0]wlan1 on [phy0]wlan1mon'),
+          ok('Interface wlan1mon\n\ttype managed\n'),
+        ]);
+      final result = await repositoryWith(runner, files: files, logger: logger)
+          .startCapture(
+            StartHandshakeCaptureQuery(
+              backend: HandshakeBackend.airmon,
+              config: targetedConfig(),
+              captureId: 'abc',
+            ),
+          );
+
+      expect(result.errorOrNull?.code, 'airmon_monitor_not_ready');
+      expect(
+        (result.errorOrNull as CouldNotExecute).details,
+        contains('type managed'),
+      );
+      expect(runner.called('airmon-ng').last.arguments, ['stop', 'wlan1mon']);
+      expect(runner.invocations.where((item) => item.started), isEmpty);
+      expect(
+        files.deleted,
+        containsAll([
+          '/tmp/capture-01.cap',
+          files.paths.pcapngPath,
+          files.paths.hashPath,
+        ]),
+      );
+      expect(
+        runner.called('systemctl').map((call) => call.arguments).toList(),
+        containsAll([
+          ['stop', 'NetworkManager'],
+          ['stop', 'wpa_supplicant'],
+          ['start', 'NetworkManager'],
+          ['start', 'wpa_supplicant'],
+          ['start', 'avahi-daemon'],
+        ]),
+      );
     });
 
     test(
@@ -839,7 +1158,7 @@ Wiphy phy0
         final files = FakeHcxCaptureFiles();
         final runner = QueuedProcessRunner()
           ..runResults.addAll([
-            ...List<CommandResult>.filled(4, ok()),
+            ...List<CommandResult>.filled(6, ok()),
             ok(),
             failed(stderr: 'no monitor'),
           ]);
@@ -853,7 +1172,7 @@ Wiphy phy0
 
         expect(result.errorOrNull?.code, 'airmon_capture_start_failed');
         expect((result.errorOrNull as CouldNotExecute).details, 'no monitor');
-        expect(runner.called('nmcli'), hasLength(4));
+        expect(runner.called('nmcli'), hasLength(7));
         expect(files.deleted, contains(files.paths.hashPath));
         expect(
           runner.called('systemctl').map((call) => call.arguments).toList(),
@@ -872,7 +1191,7 @@ Wiphy phy0
       final files = FakeHcxCaptureFiles();
       final runner = QueuedProcessRunner()
         ..runResults.addAll([
-          ...List<CommandResult>.filled(4, ok()),
+          ...List<CommandResult>.filled(6, ok()),
           ok(),
           failed(stdout: 'sin stderr', stderr: ''),
         ]);
@@ -892,7 +1211,7 @@ Wiphy phy0
       final files = FakeHcxCaptureFiles();
       final runner = QueuedProcessRunner()
         ..runResults.addAll([
-          ...List<CommandResult>.filled(4, ok()),
+          ...List<CommandResult>.filled(6, ok()),
           ok(),
           ok('on [phy0]wlan1mon'),
           ok('type monitor'),
@@ -929,6 +1248,88 @@ Wiphy phy0
             ),
           );
       expect(result.errorOrNull?.code, 'hcx_output_prepare_failed');
+    });
+  });
+
+  group('airmon channel refresh', () {
+    test('revalidates the target channel with a fresh scan', () async {
+      final logger = RecordingLogger();
+      final runner = QueuedProcessRunner()
+        ..runResults.addAll([
+          ok(r'AA\:BB\:CC\:DD\:EE\:FF:MiRed:11:80:WPA2'),
+          ok(),
+          ...List<CommandResult>.filled(5, ok()),
+          ok('monitor mode vif enabled for [phy0]wlan1 on [phy0]wlan1mon'),
+          ok('Interface wlan1mon\n\ttype monitor\n'),
+        ])
+        ..startHandles.add(FakeProcessHandle());
+      final result = await repositoryWith(runner, logger: logger).startCapture(
+        StartHandshakeCaptureQuery(
+          backend: HandshakeBackend.airmon,
+          config: targetedConfig(),
+          captureId: 'abc',
+        ),
+      );
+
+      expect(result.isSuccess, isTrue);
+      expect(runner.called('nmcli').first.arguments, [
+        '-t',
+        '-f',
+        'BSSID,SSID,CHAN,SIGNAL,SECURITY',
+        'device',
+        'wifi',
+        'list',
+        'ifname',
+        'wlan1',
+        '--rescan',
+        'yes',
+      ]);
+      final started = runner.invocations.firstWhere(
+        (item) => item.started && item.arguments.contains('airodump-ng'),
+      );
+      expect(
+        started.arguments,
+        containsAllInOrder(['--bssid', 'aa:bb:cc:dd:ee:ff', '--channel', '11']),
+      );
+      final refreshed = logger.events('handshake.channel_refreshed').single;
+      expect(refreshed.data['interface'], 'wlan1');
+      expect(refreshed.data['bssid'], 'aa:bb:cc:dd:ee:ff');
+      expect(refreshed.data['oldChannel'], 6);
+      expect(refreshed.data['newChannel'], 11);
+      result.valueOrNull!.stop();
+    });
+
+    test('keeps the previous channel when the scan fails', () async {
+      final logger = RecordingLogger();
+      final runner = QueuedProcessRunner()
+        ..runResults.addAll([
+          failed(stderr: 'nmcli busy'),
+          ok(),
+          ...List<CommandResult>.filled(5, ok()),
+          ok('monitor mode vif enabled for [phy0]wlan1 on [phy0]wlan1mon'),
+          ok('Interface wlan1mon\n\ttype monitor\n'),
+        ])
+        ..startHandles.add(FakeProcessHandle());
+      final result = await repositoryWith(runner, logger: logger).startCapture(
+        StartHandshakeCaptureQuery(
+          backend: HandshakeBackend.airmon,
+          config: targetedConfig(),
+          captureId: 'abc',
+        ),
+      );
+
+      expect(result.isSuccess, isTrue);
+      final started = runner.invocations.firstWhere(
+        (item) => item.started && item.arguments.contains('airodump-ng'),
+      );
+      expect(started.arguments, containsAllInOrder(['--channel', '6']));
+      expect(started.arguments, isNot(contains('11')));
+      final failure = logger.events('handshake.channel_refresh_failed').single;
+      expect(failure.level.name, 'warning');
+      expect(failure.data['interface'], 'wlan1');
+      expect(failure.data['error'], 'nmcli busy');
+      expect(logger.events('handshake.channel_refreshed'), isEmpty);
+      result.valueOrNull!.stop();
     });
   });
 
@@ -1081,7 +1482,7 @@ Wiphy phy0
       final runner = QueuedProcessRunner()
         ..runResults.addAll([
           ok(),
-          ...List<CommandResult>.filled(5, ok()),
+          ...List<CommandResult>.filled(6, ok()),
           ok('ok'),
         ]);
       final result = await repositoryWith(runner, files: files).finishCapture(
@@ -1116,7 +1517,7 @@ Wiphy phy0
         ..runResults.addAll([
           failed(),
           ok(),
-          ...List<CommandResult>.filled(5, ok()),
+          ...List<CommandResult>.filled(6, ok()),
           ok('ok'),
         ]);
       final result = await repositoryWith(runner, files: files).finishCapture(
@@ -1140,7 +1541,7 @@ Wiphy phy0
         ..runResults.addAll([
           ok(),
           ok(),
-          ...List<CommandResult>.filled(5, ok()),
+          ...List<CommandResult>.filled(6, ok()),
           ok('ok'),
         ]);
       final result = await repositoryWith(runner, files: files).finishCapture(
@@ -1271,6 +1672,7 @@ Wiphy phy0
         QueuedProcessRunner()
           ..runResults.addAll([
             ok('type monitor'),
+            ok(), // GENERAL.CONNECTION
             ok(),
             ok(),
             ok(),
@@ -1312,7 +1714,124 @@ Wiphy phy0
         );
       },
     );
+
+    test('brings the saved NetworkManager profile back up', () async {
+      final logger = RecordingLogger();
+      final runner = QueuedProcessRunner()
+        ..runResults.addAll([
+          ok('Interface wlan1\n\ttype monitor\n'),
+          ok('GENERAL.CONNECTION:MiRed\n'),
+          ...List<CommandResult>.filled(12, ok()),
+          ok('GENERAL.STATE:100 (connected)\n'),
+        ]);
+      final result = await repositoryWith(
+        runner,
+        logger: logger,
+      ).restoreManagedInterface(const RestoreManagedInterfaceQuery('wlan1'));
+
+      expect(result.valueOrNull?.wasMonitor, isTrue);
+      final nmcli = runner
+          .called('nmcli')
+          .map((call) => call.arguments)
+          .toList();
+      expect(nmcli.first, [
+        '-t',
+        '-f',
+        'GENERAL.CONNECTION',
+        'device',
+        'show',
+        'wlan1',
+      ]);
+      expect(
+        nmcli,
+        containsAllInOrder([
+          ['device', 'disconnect', 'wlan1'],
+          ['device', 'set', 'wlan1', 'managed', 'no'],
+          ['device', 'set', 'wlan1', 'managed', 'yes'],
+          ['connection', 'up', 'id', 'MiRed'],
+        ]),
+      );
+      expect(nmcli, isNot(contains(['device', 'connect', 'wlan1'])));
+      expect(
+        logger.events('handshake.connection_saved').single.data['connection'],
+        'MiRed',
+      );
+      final restore = logger.events('handshake.network_restore').single;
+      expect(restore.data['connection'], 'MiRed');
+      expect(restore.data['attempt'], 1);
+      expect(restore.data['exitCode'], 0);
+      expect(logger.events('handshake.network_restore_ok'), hasLength(1));
+      expect(logger.events('handshake.network_restore_failed'), isEmpty);
+    });
+
+    test('falls back to device connect when the saved profile fails', () async {
+      final logger = RecordingLogger();
+      final runner = QueuedProcessRunner()
+        ..runResults.addAll([
+          ok('Interface wlan1\n\ttype monitor\n'),
+          ok('GENERAL.CONNECTION:MiRed\n'),
+          ...List<CommandResult>.filled(11, ok()),
+          failed(stderr: 'no profile'),
+          failed(stderr: 'no profile'),
+          failed(stderr: 'no profile'),
+          failed(stderr: 'sin enlace'),
+          ok('GENERAL.STATE:20 (unavailable)\n'),
+        ]);
+      final result = await repositoryWith(
+        runner,
+        logger: logger,
+      ).restoreManagedInterface(const RestoreManagedInterfaceQuery('wlan1'));
+
+      expect(result.valueOrNull?.wasMonitor, isTrue);
+      final nmcli = runner
+          .called('nmcli')
+          .map((call) => call.arguments)
+          .toList();
+      expect(
+        nmcli.where((args) => args.take(2).join(' ') == 'connection up'),
+        hasLength(3),
+      );
+      expect(
+        nmcli.any((args) => args.join(' ') == 'device connect wlan1'),
+        isTrue,
+      );
+      // Three `connection up` attempts plus the fallback are logged.
+      expect(logger.events('handshake.network_restore'), hasLength(4));
+      final failure = logger.events('handshake.network_restore_failed').single;
+      expect(failure.level.name, 'warning');
+      expect(failure.data['stderr'], 'sin enlace');
+      expect(logger.events('handshake.network_restore_ok'), isEmpty);
+    });
   });
+}
+
+Future<void> waitFor(
+  bool Function() condition, {
+  String? reason,
+  Duration timeout = const Duration(seconds: 2),
+}) async {
+  final deadline = DateTime.now().add(timeout);
+  while (!condition()) {
+    if (DateTime.now().isAfter(deadline)) {
+      fail(reason ?? 'La condición no se cumplió en $timeout.');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+}
+
+int startedDeauthBursts(QueuedProcessRunner runner) => runner.invocations
+    .where((item) => item.started && item.arguments.contains('--deauth'))
+    .length;
+
+Future<void> waitForInjectionPhase(
+  HandshakeInjectionStatusNotifier notifier,
+  HandshakeInjectionPhase phase,
+) async {
+  await waitFor(
+    () => notifier.value.phase == phase,
+    reason:
+        'La deauth no llegó a $phase; estado actual: ${notifier.value.phase}',
+  );
 }
 
 HandshakeRepository repositoryWith(
@@ -1321,6 +1840,12 @@ HandshakeRepository repositoryWith(
   RecordingLogger? logger,
   IHandshakeParser parser = const HandshakeParser(),
   Duration liveHashProbeInterval = const Duration(hours: 1),
+  Duration injectionRetryDelay = const Duration(seconds: 10),
+  Duration injectionTestTimeout = const Duration(seconds: 12),
+  int injectionMaxAttempts = 3,
+  Duration deauthRetryInterval = const Duration(seconds: 10),
+  Duration deauthMaxDuration = const Duration(seconds: 8),
+  Duration deauthFailureBackoffMax = const Duration(seconds: 20),
 }) {
   return HandshakeRepository(
     processRunner: runner,
@@ -1328,6 +1853,12 @@ HandshakeRepository repositoryWith(
     parser: parser,
     logger: logger,
     liveHashProbeInterval: liveHashProbeInterval,
+    injectionRetryDelay: injectionRetryDelay,
+    injectionTestTimeout: injectionTestTimeout,
+    injectionMaxAttempts: injectionMaxAttempts,
+    deauthRetryInterval: deauthRetryInterval,
+    deauthMaxDuration: deauthMaxDuration,
+    deauthFailureBackoffMax: deauthFailureBackoffMax,
   );
 }
 

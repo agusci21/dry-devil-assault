@@ -6,6 +6,8 @@ import 'package:dry_devil/modules/handshake/entities/handshake_backend.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_band.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_config.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_event.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_injection_status.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_injection_status_notifier.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_record.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_session.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_stats.dart';
@@ -82,6 +84,9 @@ final class HandshakeUiState {
   final List<HandshakeEvent> events = [];
   final List<String> lines = [];
 
+  /// Last injection phase mirrored from the session, if the backend exposes it.
+  HandshakeInjectionStatus? injectionStatus;
+
   HandshakeConversion? conversion;
   String? conversionError;
   String? hashPath;
@@ -117,6 +122,10 @@ final class HandshakeUiState {
   StreamSubscription<String>? _stdoutSubscription;
   StreamSubscription<String>? _stderrSubscription;
   StreamSubscription<HandshakeConversion>? _liveHashSubscription;
+  HandshakeInjectionStatusNotifier? _injectionListenable;
+  void Function()? _injectionListener;
+  HandshakeInjectionPhase? _lastInjectionPhase;
+  String? _lastInjectionMessage;
   Timer? _scanTimer;
   Timer? _apsPatchTimer;
   Timer? _elapsedTimer;
@@ -857,6 +866,7 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
           ..hashPath = session.hashPath
           ..capturePath = session.pcapngPath
           ..interfaceMode = WirelessInterfaceMode.monitor;
+        _attachInjectionStatus(state, context, token, session);
         state._targetHandshakes.clear();
         state._captureOutputDone = Completer<void>();
         state._captureStdoutDone = false;
@@ -1033,6 +1043,69 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
     }
   }
 
+  /// Mirrors the injection phase into the remote screen.
+  ///
+  /// The notifier is owned by the repository: this screen only adds and removes
+  /// its own listener and never disposes it.
+  void _attachInjectionStatus(
+    HandshakeUiState state,
+    UiScreenContext context,
+    int token,
+    HandshakeSession session,
+  ) {
+    _detachInjectionStatus(state);
+    final listenable = session.injectionStatus;
+    if (listenable == null) return;
+
+    void onChange() {
+      if (token != state._captureToken || !state._captureActive) return;
+      final status = listenable.value;
+      if (status.phase == state._lastInjectionPhase &&
+          status.message == state._lastInjectionMessage) {
+        return;
+      }
+      state
+        .._lastInjectionPhase = status.phase
+        .._lastInjectionMessage = status.message
+        ..injectionStatus = status;
+      if (status.isWarning) {
+        _addEvent(
+          state,
+          context,
+          token,
+          HandshakeEvent(
+            text: status.message,
+            kind: status.phase == HandshakeInjectionPhase.unavailable
+                ? HandshakeEventKind.error
+                : HandshakeEventKind.warning,
+            timestamp: DateTime.now(),
+          ),
+        );
+      }
+      context.emitScreen(build(state));
+    }
+
+    state
+      .._injectionListenable = listenable
+      .._injectionListener = onChange;
+    listenable.addListener(onChange);
+    onChange();
+  }
+
+  void _detachInjectionStatus(HandshakeUiState state) {
+    final listenable = state._injectionListenable;
+    final listener = state._injectionListener;
+    if (listenable != null && listener != null) {
+      listenable.removeListener(listener);
+    }
+    state
+      .._injectionListenable = null
+      .._injectionListener = null
+      .._lastInjectionPhase = null
+      .._lastInjectionMessage = null
+      ..injectionStatus = null;
+  }
+
   void _onLiveHashes(
     HandshakeUiState state,
     UiScreenContext context,
@@ -1183,6 +1256,7 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
     state._elapsedTimer = null;
     state.elapsed = _elapsedUntil(state, DateTime.now()) ?? state.elapsed;
     state.phase = HandshakeUiPhase.finishing;
+    _detachInjectionStatus(state);
     state._session?.stop();
   }
 
@@ -1354,6 +1428,7 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
     state._stdoutSubscription = null;
     state._stderrSubscription = null;
     state._liveHashSubscription = null;
+    _detachInjectionStatus(state);
   }
 
   // ---------------------------------------------------------------------
@@ -1802,10 +1877,19 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
 
   UiNode _runningRoot(HandshakeUiState state) {
     final finishing = state.phase == HandshakeUiPhase.finishing;
+    final injection = state.injectionStatus;
     return UiNode(
       type: 'screen',
       children: [
         _header(state, subtitle: finishing ? 'Finalizando' : 'Capturando'),
+        if (injection != null && injection.isWarning)
+          _alert(
+            'handshake.injection.status',
+            injection.message,
+            severity: injection.phase == HandshakeInjectionPhase.unavailable
+                ? 'error'
+                : 'warning',
+          ),
         UiNode(
           type: 'section',
           props: {'title': 'Captura'},

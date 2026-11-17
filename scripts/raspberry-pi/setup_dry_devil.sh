@@ -168,7 +168,7 @@ log "configurando Raspberry Pi"
 
 if [ "$WITH_TOOLS" -eq 1 ]; then
   log "instalando herramientas de auditoría"
-  run apt-get install -y nmap aircrack-ng hashcat pocl-opencl-icd hcxtools \
+  run apt-get install -y nmap aircrack-ng mdk4 hashcat pocl-opencl-icd hcxtools \
     hping3 slowhttptest siege yersinia iputils-arping dsniff
 fi
 

@@ -6,10 +6,12 @@ import 'package:dry_devil/app.dart';
 import 'package:dry_devil/core/constants/app_constants.dart';
 import 'package:dry_devil/core/logging/i_app_logger.dart';
 import 'package:dry_devil/core/logging/i_log_feed.dart';
+import 'package:dry_devil/core/result/result.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
 import 'package:dry_devil/integrations/storage/hive_bootstrap.dart';
 import 'package:dry_devil/integrations/storage/i_settings_store.dart';
 import 'package:dry_devil/integrations/systemd/i_remote_access_daemon.dart';
+import 'package:dry_devil/integrations/wireless/i_monitor_mode_manager.dart';
 import 'package:dry_devil/modules/control_api/services/control_server/i_control_server.dart';
 import 'package:dry_devil/modules/control_api/services/control_server/input_output/start_control_server_output.dart';
 import 'package:dry_devil/modules/debug_http/services/debug_http/i_debug_http_service.dart';
@@ -36,6 +38,7 @@ final class AppBootstrap {
     Future<void> Function()? startDebugHttp,
     Future<void> Function()? startControlServer,
     Future<void> Function()? startRemoteApi,
+    Future<void> Function()? recoverMonitorLease,
   }) : _logger = logger,
        _logFeed = logFeed,
        _settings = settings,
@@ -52,6 +55,7 @@ final class AppBootstrap {
     _startDebugHttp = startDebugHttp ?? _defaultStartDebugHttp;
     _startControlServer = startControlServer ?? _defaultStartControlServer;
     _startRemoteApi = startRemoteApi ?? _defaultStartRemoteApi;
+    _recoverMonitorLease = recoverMonitorLease ?? _defaultRecoverMonitorLease;
   }
 
   final IAppLogger _logger;
@@ -64,6 +68,7 @@ final class AppBootstrap {
   late final Future<void> Function() _startDebugHttp;
   late final Future<void> Function() _startControlServer;
   late final Future<void> Function() _startRemoteApi;
+  late final Future<void> Function() _recoverMonitorLease;
 
   Future<void> run() async {
     _logger.info(
@@ -85,6 +90,10 @@ final class AppBootstrap {
     try {
       await _initializeStorage();
       _registerDependencies(_logger);
+      // A monitor lease left by a crashed run is restored best-effort before
+      // any DoS session exists. A live foreign owner is respected; the boot is
+      // never delayed or failed by this recovery.
+      unawaited(_recoverStaleMonitorLeaseSafely());
       _launch();
       // The console is auxiliary: it must never delay (or break) the boot.
       unawaited(_startDebugHttpSafely());
@@ -101,6 +110,34 @@ final class AppBootstrap {
       );
       await _logger.flush();
       rethrow;
+    }
+  }
+
+  /// Recovers a stale monitor lease without propagating failures.
+  Future<void> _recoverStaleMonitorLeaseSafely() async {
+    try {
+      await _recoverMonitorLease();
+    } catch (error) {
+      _logger.warning(
+        'dos.monitor_recover_failed',
+        'No se pudo restaurar el modo monitor de una corrida anterior.',
+        data: <String, Object?>{'details': '$error'},
+      );
+    }
+  }
+
+  /// Default recovery: only runs when the locator provides the manager, so a
+  /// minimal composition (tests) boots without wireless side effects.
+  Future<void> _defaultRecoverMonitorLease() async {
+    if (!IoCManager.isRegistered<IMonitorModeManager>()) return;
+    final result = await IoCManager.get<IMonitorModeManager>()
+        .recoverStaleLease();
+    if (result case Failure(:final error)) {
+      _logger.warning(
+        'dos.monitor_recover_failed',
+        'No se pudo restaurar el modo monitor de una corrida anterior.',
+        data: <String, Object?>{'errorCode': error.code},
+      );
     }
   }
 

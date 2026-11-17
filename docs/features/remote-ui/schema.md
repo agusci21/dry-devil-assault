@@ -67,7 +67,7 @@ contador de orden de parches, no una versión.
 | `nmap` | Escaneo de redes | Implementado |
 | `history` | Historial | Placeholder |
 | `vulnerabilities` | Vulnerabilidades | Placeholder |
-| `handshake` | Captura de handshakes | Placeholder |
+| `handshake` | Captura de handshakes | Implementado (airmon/hcx; aviso de inyección en captura) |
 | `hashcat` | Hashcat | Placeholder |
 | `bettercap` | Bettercap | Placeholder |
 | `router_audit` | Auditoría de router | Placeholder |
@@ -144,6 +144,31 @@ Cada entrada de `props.items` es un objeto con:
 
 `choices` en un `enum` es una lista de `{"value":"tcpSyn","label":"TCP SYN"}`.
 `min`/`max` solo aplican a `integer`.
+
+### Metadata de formato en `text`
+
+Un campo `kind: "text"` puede incluir metadata opcional de formato. No es un
+`kind` nuevo: un cliente que no la conozca la ignora y sigue mostrando el campo
+como texto editable.
+
+| Prop | Tipo | Uso |
+|---|---|---|
+| `format` | string | `"mac"` para una MAC `aa:bb:cc:dd:ee:ff`. |
+| `bytes` | int | Cantidad de bytes esperados (`6` para MAC). |
+| `separator` | string | Separador canónico (`":"` para MAC). |
+
+Ejemplo:
+
+```json
+{"id": "param:bssid", "type": "field",
+ "props": {"kind": "text", "format": "mac", "label": "BSSID",
+           "value": "", "bytes": 6, "separator": ":", "enabled": true},
+ "action": {"type": "event", "event": "change"}}
+```
+
+El cliente puede dividir el valor en seis editores de byte; si no, manda el
+texto completo por `ui.event.value`. El servidor valida la MAC igual en ambos
+caminos y responde con el error normalizado si es inválida.
 
 ### Pantalla Ajustes (puerto de datos)
 

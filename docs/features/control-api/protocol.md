@@ -232,7 +232,39 @@ Pi → cliente:
 ]}
 ```
 
-Tipos de argumento: `string`, `int`, `bool`, `enum` (con `choices`).
+Tipos de argumento: `string`, `int`, `bool`, `enum` (con `choices`) y `mac`.
+`mac` es un `string` con formato `aa:bb:cc:dd:ee:ff` (seis pares hex separados
+por `:`); el servidor lo valida con esa misma expresión y rechaza la MAC todo
+ceros (`00:00:00:00:00:00`) porque no es un BSSID/cliente utilizable. No acepta
+`aa-bb-cc-dd-ee-ff` ni el formato sin separadores. Hoy lo usan `bssid` y
+`client` de `dos.start`; `client` vacío significa "todos los clientes" y un
+`bssid` obligatorio vacío es inválido. Un cliente que no conozca `mac` puede
+tratarlo como `string`: la validación real ocurre en la Pi y un valor inválido
+devuelve `error invalid_operation` con el código `dos_invalid_bssid` o
+`dos_invalid_client`.
+
+### `dos.capabilities`
+
+`execute` con `{"module":"dos","action":"capabilities"}` responde en `result` con
+un snapshot aditivo. Campos estables:
+
+| Campo | Tipo | Uso |
+|---|---|---|
+| `isRoot` | bool | La app corre como root. |
+| `tools` | objeto | `{binario: {installed, version?}}`. |
+| `interfaces` | string[] | Interfaces de red generales. |
+| `monitorInterfaces` | string[] | Interfaces ya en modo monitor. |
+| `wirelessInterfaces` | objeto[] | `{name, type, phy?, channel?, frequencyMhz?}`; `type` es `managed`, `monitor` u `other`. |
+| `monitorableInterfaces` | string[] | Interfaces `managed` que el gestor puede pasar a monitor. |
+| `wirelessInterfaceOptions` | string[] | Opciones válidas para `interface` en técnicas inalámbricas (monitorables primero, luego las que ya están en monitor). |
+| `iwAvailable` | bool | `iw` pudo ejecutarse durante el probe. |
+| `wirelessUnavailableReason` | string o null | Motivo accionable cuando no hay interfaz inalámbrica; `null` si se puede iniciar. |
+| `activeSessionId` | string o null | Sesión DoS activa. |
+| `techniques` | objeto[] | Catálogo con `params`, `available` y `reason`. |
+
+El cliente debe distinguir las interfaces `managed` de las `monitor` con
+`wirelessInterfaces[].type` (o `monitorableInterfaces`) y mostrar
+`wirelessUnavailableReason` cuando `wirelessInterfaceOptions` esté vacío.
 
 ### `execute`
 

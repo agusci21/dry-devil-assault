@@ -14,6 +14,7 @@ import 'package:dry_devil/modules/dos/entities/dos_run_record.dart';
 import 'package:dry_devil/modules/dos/entities/dos_session.dart';
 import 'package:dry_devil/modules/dos/entities/dos_technique_spec.dart';
 import 'package:dry_devil/modules/dos/services/catalog/dos_technique_catalog.dart';
+import 'package:dry_devil/modules/dos/services/command_builder/dos_argv_support.dart';
 import 'package:dry_devil/modules/dos/services/i_dos_service.dart';
 import 'package:dry_devil/modules/dos/services/input_output/check_dos_capabilities/check_dos_capabilities_input.dart';
 import 'package:dry_devil/modules/dos/services/input_output/check_dos_capabilities/check_dos_capabilities_output.dart';
@@ -128,6 +129,10 @@ final class DosUiScreen implements IUiScreenDefinition {
     final state = rawState as DosUiState;
     final spec = _selectedSpec(state);
     final editable = !state.isBusy;
+    final readiness = spec == null || state.isBusy
+        ? null
+        : _readinessError(spec, state);
+    final ackRequired = state.phase == DosUiPhase.finished;
 
     return UiScreen(
       id: id,
@@ -139,10 +144,15 @@ final class DosUiScreen implements IUiScreenDefinition {
           _header(state),
           _capabilitiesSection(state),
           _techniqueSection(state, editable: editable),
+          if (spec != null && spec.riskNote.trim().isNotEmpty)
+            _riskNotice(spec),
           _targetSection(state, spec, editable: editable),
           if (spec != null && _advancedParams(spec).isNotEmpty)
             _advancedSection(state, spec, editable: editable),
           if (state.error != null) _errorAlert(state),
+          if (readiness != null && state.error == null)
+            _readinessNotice(readiness),
+          if (ackRequired) _acknowledgementNotice(),
           _actions(state, spec),
           if (state.phase == DosUiPhase.running ||
               state.phase == DosUiPhase.finished)
@@ -230,6 +240,20 @@ final class DosUiScreen implements IUiScreenDefinition {
 
   Future<UiReduceResult> _start(DosUiState state) async {
     if (state.phase == DosUiPhase.running) {
+      return UiReduceResult(state: state, screen: build(state));
+    }
+    // After a completed run the operator must acknowledge the outcome and the
+    // risk notice by returning to configuration («Nueva prueba»), mirroring
+    // the explicit confirmation step of the local panel. A failed capabilities
+    // probe is not an outcome: retrying re-runs the probe instead.
+    if (state.phase == DosUiPhase.finished) {
+      state.error =
+          'Revisá el aviso de riesgo y pulsá Nueva prueba antes de iniciar.';
+      return UiReduceResult(state: state, screen: build(state));
+    }
+    if (state.capabilities == null) {
+      state.initialized = false;
+      await initialize(state);
       return UiReduceResult(state: state, screen: build(state));
     }
     final spec = _selectedSpec(state);
@@ -325,7 +349,7 @@ final class DosUiScreen implements IUiScreenDefinition {
     return UiReduceResult(state: state, screen: build(state));
   }
 
-  UiReduceResult _reset(DosUiState state) {
+  Future<UiReduceResult> _reset(DosUiState state) async {
     final subscription = state._events;
     state._events = null;
     if (subscription != null) unawaited(subscription.cancel());
@@ -335,6 +359,10 @@ final class DosUiScreen implements IUiScreenDefinition {
       ..sessionId = null
       ..error = null;
     state.lines.clear();
+    if (state.capabilities == null) {
+      state.initialized = false;
+      await initialize(state);
+    }
     return UiReduceResult(state: state, screen: build(state));
   }
 
@@ -471,7 +499,9 @@ final class DosUiScreen implements IUiScreenDefinition {
             for (final param in spec.params)
               if (!param.advanced) param,
           ];
-    final showsTarget = spec == null || spec.requiresTarget;
+    final wireless = spec?.family == DosFamily.wireless;
+    final showsTarget = spec == null || (spec.requiresTarget && !wireless);
+    final monitorNotice = _monitorNotice(spec, state);
     return UiNode(
       type: 'section',
       props: {
@@ -480,6 +510,7 @@ final class DosUiScreen implements IUiScreenDefinition {
             : 'Interfaz y parámetros',
       },
       children: [
+        ?monitorNotice,
         if (showsTarget)
           _textField(
             'target',
@@ -561,13 +592,14 @@ final class DosUiScreen implements IUiScreenDefinition {
           for (final choice in param.choices) (choice.value, choice.label),
         ], enabled: editable);
       case DosParamType.ip:
-      case DosParamType.mac:
         return _textField(
           nodeId,
           param.label,
           value?.toString() ?? '',
           enabled: editable,
         );
+      case DosParamType.mac:
+        return _macField(nodeId, param, value, enabled: editable);
       case DosParamType.interface:
         final options = _interfaceOptions(spec, state.capabilities);
         if (options.isEmpty) {
@@ -582,7 +614,10 @@ final class DosUiScreen implements IUiScreenDefinition {
           nodeId,
           param.label,
           _interfaceValue(value, options),
-          [for (final option in options) (option, option)],
+          [
+            for (final option in options)
+              (option, _interfaceLabel(option, state.capabilities)),
+          ],
           enabled: editable,
         );
     }
@@ -593,6 +628,42 @@ final class DosUiScreen implements IUiScreenDefinition {
       id: 'dos-error',
       type: 'alert',
       props: {'severity': 'error', 'message': state.error},
+    );
+  }
+
+  /// Every technique exposes its risk note before the operator starts.
+  UiNode _riskNotice(DosTechniqueSpec spec) {
+    return UiNode(
+      id: 'dos-risk',
+      type: 'alert',
+      props: {
+        'severity': 'warning',
+        'message': 'Riesgo ${spec.risk.label}: ${spec.riskNote}',
+      },
+    );
+  }
+
+  /// Visible reason why «Iniciar» stays disabled.
+  UiNode _readinessNotice(String message) {
+    return UiNode(
+      id: 'dos-readiness',
+      type: 'alert',
+      props: {'severity': 'warning', 'message': message},
+    );
+  }
+
+  /// The local panel requires an explicit confirmation step before every run.
+  /// The remote screen has no separate confirm phase, so returning to
+  /// configuration with «Nueva prueba» is the explicit acknowledgement.
+  UiNode _acknowledgementNotice() {
+    return const UiNode(
+      id: 'dos-ack-required',
+      type: 'text',
+      props: {
+        'text':
+            'Revisá el aviso de riesgo y pulsá Nueva prueba para volver a '
+            'configurar antes de iniciar otra vez.',
+      },
     );
   }
 
@@ -636,7 +707,11 @@ final class DosUiScreen implements IUiScreenDefinition {
   }
 
   UiNode _actions(DosUiState state, DosTechniqueSpec? spec) {
-    final canStart = !state.isBusy && spec != null && _isReady(spec, state);
+    final ackRequired = state.phase == DosUiPhase.finished;
+    final canStart =
+        !state.isBusy &&
+        !ackRequired &&
+        (state.capabilities == null || (spec != null && _isReady(spec, state)));
     return UiNode(
       type: 'actions',
       children: [
@@ -644,8 +719,7 @@ final class DosUiScreen implements IUiScreenDefinition {
         if (state.sessionId != null)
           _button('dos.stop', 'Detener', style: 'danger'),
         _button('dos.history', 'Actualizar historial'),
-        if (state.phase == DosUiPhase.finished)
-          _button('dos.reset', 'Nueva prueba'),
+        if (ackRequired) _button('dos.reset', 'Nueva prueba'),
         _navButton('nav.home', 'Inicio', 'home'),
       ],
     );
@@ -688,12 +762,41 @@ final class DosUiScreen implements IUiScreenDefinition {
 
   /// Short, user-facing reason why [spec] cannot start yet, or `null`.
   String? _readinessError(DosTechniqueSpec spec, DosUiState state) {
-    if (spec.requiresTarget && state.target.trim().isEmpty) {
+    final wireless = spec.family == DosFamily.wireless;
+    if (spec.requiresTarget && !wireless && state.target.trim().isEmpty) {
       return 'Selecciona un objetivo antes de iniciar.';
     }
     if (spec.param('interface') != null &&
         _isBlank(state.params['interface'])) {
-      return 'Selecciona la interfaz antes de iniciar.';
+      return wireless
+          ? 'Selecciona la interfaz WiFi antes de iniciar.'
+          : 'Selecciona la interfaz antes de iniciar.';
+    }
+    if (wireless) {
+      final selected = _textParam(state, 'interface');
+      final options = _interfaceOptions(spec, state.capabilities);
+      if (options.isNotEmpty && !options.contains(selected)) {
+        return 'Selecciona una interfaz WiFi válida.';
+      }
+    }
+    final bssid = spec.param('bssid');
+    if (bssid != null) {
+      final value = _textParam(state, 'bssid');
+      if (bssid.required && !DosArgvSupport.isUsableMac(value)) {
+        return 'Completa el BSSID del punto de acceso.';
+      }
+      if (!bssid.required &&
+          value.isNotEmpty &&
+          !DosArgvSupport.isUsableMac(value)) {
+        return 'Completa el BSSID opcional o déjalo vacío.';
+      }
+    }
+    final client = spec.param('client');
+    if (client != null) {
+      final value = _textParam(state, 'client');
+      if (value.isNotEmpty && !DosArgvSupport.isUsableMac(value)) {
+        return 'Completa la MAC del cliente o déjala vacía.';
+      }
     }
     for (final param in spec.params) {
       if (!param.required) continue;
@@ -702,6 +805,10 @@ final class DosUiScreen implements IUiScreenDefinition {
       }
     }
     return null;
+  }
+
+  String _textParam(DosUiState state, String name) {
+    return state.params[name]?.toString().trim() ?? '';
   }
 
   bool _isBlank(Object? value) {
@@ -739,9 +846,50 @@ final class DosUiScreen implements IUiScreenDefinition {
     DosCapabilities? capabilities,
   ) {
     if (capabilities == null) return const <String>[];
+    if (spec.family == DosFamily.wireless) {
+      return capabilities.wirelessInterfaceOptions;
+    }
     return spec.requires(DosRequirement.monitorMode)
         ? capabilities.monitorInterfaces
         : capabilities.interfaces;
+  }
+
+  /// Short status for a wireless interface option.
+  String _interfaceLabel(String name, DosCapabilities? capabilities) {
+    if (capabilities == null) return name;
+    final isMonitor =
+        capabilities.monitorInterfaces.contains(name) ||
+        capabilities.wirelessInterfaces.any(
+          (iface) => iface.name == name && iface.isMonitor,
+        );
+    if (isMonitor) return '$name · ya en modo monitor';
+    if (capabilities.monitorableInterfaces.contains(name)) {
+      return '$name · se cambiará a modo monitor';
+    }
+    return name;
+  }
+
+  /// Warning shown before a monitor-mode run; `null` for other techniques.
+  UiNode? _monitorNotice(DosTechniqueSpec? spec, DosUiState state) {
+    if (spec == null || !spec.requires(DosRequirement.monitorMode)) {
+      return null;
+    }
+    final iface = _textParam(state, 'interface');
+    final alreadyMonitor =
+        iface.isNotEmpty &&
+        _interfaceLabel(iface, state.capabilities).contains('ya en modo');
+    return UiNode(
+      id: 'dos-monitor-notice',
+      type: 'alert',
+      props: {
+        'severity': 'warning',
+        'message': alreadyMonitor
+            ? 'La interfaz ya está en modo monitor; el WiFi se cortará '
+                  'durante la prueba.'
+            : 'Se activará el modo monitor y se cortará el WiFi durante '
+                  'la prueba.',
+      },
+    );
   }
 
   Object? _coerceParam(
@@ -827,6 +975,35 @@ final class DosUiScreen implements IUiScreenDefinition {
     DosOutcome.cancelled => 'Cancelado',
     DosOutcome.interrupted => 'Interrumpido',
   };
+
+  /// Editable MAC field.
+  ///
+  /// The wire `kind` is `text` so clients without MAC support still render it
+  /// as a validated text input. `format:mac` is optional metadata: renderers
+  /// that understand it may split the value into six byte editors; the rest
+  /// ignore it. The server validates the MAC on `change` either way.
+  UiNode _macField(
+    String id,
+    DosParamSpec param,
+    Object? value, {
+    required bool enabled,
+  }) {
+    return UiNode(
+      id: id,
+      type: 'field',
+      props: {
+        'kind': 'text',
+        'format': 'mac',
+        'label': param.label,
+        'value': value?.toString() ?? '',
+        'bytes': 6,
+        'separator': ':',
+        'enabled': enabled,
+        if (param.help.isNotEmpty) 'hint': param.help,
+      },
+      action: const UiAction(type: 'event', event: 'change'),
+    );
+  }
 
   UiNode _textField(
     String id,

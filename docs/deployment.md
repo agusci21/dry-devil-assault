@@ -88,13 +88,83 @@ RASPI_HOST=faci@faci-pi-zero ./scripts/copy_and_install_in_raspi.sh
 FORCE=1 ./scripts/copy_and_install_in_raspi.sh              # reinstala aunque no haya cambios
 ```
 
-El script coge el `.deb` **arm64** más reciente bajo `dist/` y consulta en la Pi
-la versión instalada (`dpkg-query -W -f='${Version}' dry-devil`). Si el sufijo
-`.g<hash12>` coincide con el del `.deb`, imprime `status=skipped` y **no copia
-ni instala**. Si no coincide, copia a `/tmp`, instala con `apt-get install`
-(resuelve `libgtk-3-0`/`liblzma5`) e imprime `status=installed`. Los `.deb`
-antiguos sin `.g<hash>` se instalan siempre. Antes comprueba que la Pi sea
-`arm64`; si el nombre no resuelve por mDNS, usa el sufijo `.local`.
+El script consulta la arquitectura del equipo remoto
+(`dpkg --print-architecture`) y coge el `.deb` **amd64 o arm64** más reciente
+bajo `dist/` (`dist/` o `dist/linux_<arch>/`). Después consulta la versión
+instalada (`dpkg-query -W -f='${Version}' dry-devil`). Si el sufijo `.g<hash12>`
+coincide con el del `.deb`, imprime `status=skipped` y **no copia ni instala**.
+Si no coincide, copia a `/tmp`, instala con `apt-get install` (resuelve
+`libgtk-3-0`/`liblzma5`) e imprime `status=installed`. Los `.deb` antiguos sin
+`.g<hash>` se instalan siempre. Si el nombre no resuelve por mDNS, usa el sufijo
+`.local`.
+
+## Scripts interactivos de build y deploy
+
+Dos envoltorios sobre los scripts de siempre: preguntan las arquitecturas al
+compilar y el equipo destino al instalar. Sin TTY no hay menú; se usan flags o
+variables.
+
+| Script | Hace | Flags |
+|---|---|---|
+| `scripts/build-deb-package.sh` | Elige arquitecturas y compila los `.deb` | `--platforms <csv>`, `--version <v>`, `-h` |
+| `scripts/deploy-deb-package.sh` | Elige destino y delega copia + instalación | `--host <usuario@host>`, `--force`, `-h` |
+
+### Build: elegir arquitecturas
+
+```bash
+./scripts/build-deb-package.sh          # menú, ambas arquitecturas marcadas
+```
+
+Teclas: ↑/↓ (o `k`/`j`) mover, espacio marcar/desmarcar, `a` todas, `n`
+ninguna, Enter confirmar, `q`/ESC cancelar (no compila y sale con 3). Las
+opciones son `linux/amd64` y `linux/arm64`; cualquier otra se rechaza. Con
+`--platforms`/`PLATFORMS` definido no se pregunta:
+
+```bash
+./scripts/build-deb-package.sh --platforms=linux/arm64
+PLATFORMS=linux/arm64 ./scripts/build-deb-package.sh </dev/null   # sin TTY, CI
+./scripts/build-deb-package.sh --platforms linux/amd64,linux/arm64 --version 0.1.2
+```
+
+Al terminar lista los `.deb` de `dist/` (marcando los nuevos) y emite
+`status=built platforms=<csv>`.
+
+### Deploy: elegir equipo
+
+```bash
+./scripts/deploy-deb-package.sh         # menú de destino
+```
+
+El menú lista los `Host` literales de `~/.ssh/config` (ignora `*`, `?` y `!`)
+con `alias  usuario@host:puerto` cuando el bloque los declara, más
+**Otro (host o IP)**. En «Otro» pide host/IP y, si no lleva `@`, el usuario
+(por defecto tu usuario local). Para saltar el menú:
+
+```bash
+./scripts/deploy-deb-package.sh --host faci-pi-5            # alias de ~/.ssh/config
+./scripts/deploy-deb-package.sh --host faci@192.168.1.50    # host o IP directa
+FORCE=1 ./scripts/deploy-deb-package.sh --host faci-pi-5    # reinstala igual
+```
+
+### Variables y modo no interactivo
+
+| Variable | Script | Efecto |
+|---|---|---|
+| `PLATFORMS` | build | Plataformas separadas por coma (`linux/amd64`, `linux/arm64`); equivale a `--platforms` |
+| `VERSION` | build | Versión literal del paquete; si se omite, se autogenera con timestamp y hash |
+| `DEB_DIR` | deploy | Directorio de los `.deb` (por defecto `dist/`) |
+| `FORCE` | deploy | `1` reinstala aunque el hash coincida; equivale a `--force` |
+
+Sin TTY no se dibuja ningún menú: el build usa `PLATFORMS` o compila ambas
+plataformas avisando por stderr (`⚠ sin TTY: ...`), y el deploy exige
+`--host`/`RASPI_HOST` y falla con un mensaje claro en vez de esperar.
+
+### Multiarch
+
+`copy_and_install_in_raspi.sh` ya no exige arm64: lee la arquitectura remota y
+elige el `.deb` de esa arquitectura. Si el host responde `armhf`/`i386`, o no
+hay build para su arquitectura en `DEB_DIR`, aborta sin instalar y sugiere cómo
+compilarlo con `build-deb-package.sh` (`PLATFORMS=linux/<arch>`).
 
 ### Recompilar, desinstalar, instalar y ver logs en un paso
 

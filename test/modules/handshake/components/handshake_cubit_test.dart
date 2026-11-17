@@ -8,6 +8,8 @@ import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/han
 import 'package:dry_devil/modules/handshake/entities/handshake_backend.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_event.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_band.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_injection_status.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_injection_status_notifier.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_record.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_session.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_step.dart';
@@ -68,6 +70,19 @@ Future<HandshakeCubit> initializedCubit({
   addTearDown(cubit.close);
   return cubit;
 }
+
+HandshakeSession injectionSession(
+  FakeProcessHandle handle,
+  HandshakeInjectionStatusNotifier status,
+) => HandshakeSession(
+  pcapngPath: '/tmp/capture.pcapng',
+  hashPath: '/tmp/capture.hc22000',
+  stdoutLines: handle.stdoutLines,
+  stderrLines: handle.stderrLines,
+  exitCode: handle.exitCode,
+  stop: handle.kill,
+  injectionStatus: status,
+);
 
 const scanLine = ' 6|08:43:02|08:43:02| -45|aabbccddeeff|MiRed';
 const captureLine = '14:22:01 M12   aabbccddeeff 112233445566 MiRed';
@@ -1375,6 +1390,153 @@ void main() {
       await start;
       expect(cubit.state.phase, HandshakePhase.configuring);
       await handle.finish(0);
+    });
+  });
+
+  group('injection status', () {
+    test(
+      'publishes phases, warns once and clears when the capture ends',
+      () async {
+        final handle = FakeProcessHandle();
+        final notifier = HandshakeInjectionStatusNotifier(
+          const HandshakeInjectionStatus(
+            phase: HandshakeInjectionPhase.testing,
+            message: 'Probando deauth',
+          ),
+        );
+        addTearDown(notifier.dispose);
+        final service = FakeHandshakeService()
+          ..captureOutput = StartHandshakeCaptureSuccess(
+            injectionSession(handle, notifier),
+          );
+        final cubit = await initializedCubit(service: service);
+        cubit.selectAccessPoint(targetAccessPoint);
+        cubit.goToStep(HandshakeStep.confirm);
+        await cubit.start();
+
+        expect(
+          cubit.state.injectionStatus?.phase,
+          HandshakeInjectionPhase.testing,
+        );
+        expect(cubit.state.events, isEmpty);
+
+        notifier.value = const HandshakeInjectionStatus(
+          phase: HandshakeInjectionPhase.retrying,
+          message: 'Reintentando deauth (1/3)',
+        );
+        await pumpEventQueue();
+        expect(
+          cubit.state.injectionStatus?.phase,
+          HandshakeInjectionPhase.retrying,
+        );
+        expect(cubit.state.events, hasLength(1));
+        expect(cubit.state.events.single.kind, HandshakeEventKind.warning);
+
+        // Un cambio de metadatos con la misma fase/mensaje no vuelve a volcar
+        // el aviso en la consola.
+        notifier.value = const HandshakeInjectionStatus(
+          phase: HandshakeInjectionPhase.retrying,
+          message: 'Reintentando deauth (1/3)',
+          attempt: 1,
+        );
+        await pumpEventQueue();
+        expect(cubit.state.events, hasLength(1));
+
+        notifier.value = const HandshakeInjectionStatus(
+          phase: HandshakeInjectionPhase.passive,
+          message: 'Sin deauth, captura pasiva',
+        );
+        await pumpEventQueue();
+        expect(
+          cubit.state.injectionStatus?.phase,
+          HandshakeInjectionPhase.passive,
+        );
+        expect(cubit.state.events.last.kind, HandshakeEventKind.warning);
+        expect(
+          cubit.state.events.where(
+            (event) => event.kind == HandshakeEventKind.warning,
+          ),
+          hasLength(2),
+        );
+
+        notifier.value = const HandshakeInjectionStatus(
+          phase: HandshakeInjectionPhase.active,
+          message: 'Deauth activo',
+        );
+        await pumpEventQueue();
+        expect(
+          cubit.state.injectionStatus?.phase,
+          HandshakeInjectionPhase.active,
+        );
+        expect(
+          cubit.state.events.where(
+            (event) => event.kind == HandshakeEventKind.warning,
+          ),
+          hasLength(2),
+        );
+
+        notifier.value = const HandshakeInjectionStatus(
+          phase: HandshakeInjectionPhase.unavailable,
+          message: 'No se pudo inyectar',
+        );
+        await pumpEventQueue();
+        expect(cubit.state.events.last.kind, HandshakeEventKind.error);
+
+        await handle.finish(0);
+        await pumpEventQueue();
+        expect(cubit.state.phase, HandshakePhase.finished);
+        expect(cubit.state.injectionStatus, isNull);
+
+        final eventsAfterExit = cubit.state.events.length;
+        notifier.value = const HandshakeInjectionStatus(
+          phase: HandshakeInjectionPhase.passive,
+          message: 'Sin deauth, captura pasiva',
+        );
+        await pumpEventQueue();
+        expect(cubit.state.injectionStatus, isNull);
+        expect(cubit.state.events, hasLength(eventsAfterExit));
+        await cubit.close();
+      },
+    );
+
+    test('removes the listener when the capture is discarded', () async {
+      final handle = FakeProcessHandle();
+      final notifier = HandshakeInjectionStatusNotifier(
+        const HandshakeInjectionStatus(
+          phase: HandshakeInjectionPhase.active,
+          message: 'Deauth activo',
+        ),
+      );
+      addTearDown(notifier.dispose);
+      final service = FakeHandshakeService()
+        ..captureOutput = StartHandshakeCaptureSuccess(
+          injectionSession(handle, notifier),
+        );
+      final cubit = await initializedCubit(service: service);
+      cubit.selectAccessPoint(targetAccessPoint);
+      cubit.goToStep(HandshakeStep.confirm);
+      await cubit.start();
+      expect(
+        cubit.state.injectionStatus?.phase,
+        HandshakeInjectionPhase.active,
+      );
+
+      cubit.edit();
+      expect(cubit.state.phase, HandshakePhase.configuring);
+      expect(cubit.state.injectionStatus, isNull);
+      expect(cubit.state.events, isEmpty);
+
+      notifier.value = const HandshakeInjectionStatus(
+        phase: HandshakeInjectionPhase.passive,
+        message: 'Sin deauth, captura pasiva',
+      );
+      await pumpEventQueue();
+      expect(cubit.state.injectionStatus, isNull);
+      expect(cubit.state.events, isEmpty);
+
+      await handle.finish(0);
+      await pumpEventQueue();
+      await cubit.close();
     });
   });
 }

@@ -76,6 +76,12 @@ final class _FakeDosService implements IDosService {
         tools: _resourceTools,
         interfaces: ['eth0', 'wlan0'],
         monitorInterfaces: [],
+        wirelessInterfaces: [
+          DosWirelessInterface(
+            name: 'wlan0',
+            type: DosWirelessInterfaceType.managed,
+          ),
+        ],
       ),
     );
   }
@@ -342,5 +348,36 @@ void main() {
     expect(cubit.state.phase, DosPhase.finished);
     expect(find.text('Nueva prueba'), findsOneWidget);
     expect(find.text('Detener'), findsNothing);
+  });
+
+  testWidgets('Inalámbrico: el paso usa interfaz en vez de objetivo', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(480, 320));
+    final harness = _build();
+    final cubit = harness.cubit;
+    await tester.pumpWidget(_wrap(cubit));
+    await _settle(tester);
+
+    cubit.selectFamily(DosFamily.wireless);
+    await _settle(tester);
+    cubit.selectTechnique(_catalog.byId('deauth_flood')!);
+    await _settle(tester);
+
+    expect(cubit.state.phase, DosPhase.configuringTarget);
+    expect(cubit.state.phaseLabel, 'Interfaz WiFi · Deauth/disassoc flood');
+    expect(find.text('Objetivo'), findsNothing);
+    expect(find.text('MAC del AP objetivo.'), findsNothing);
+
+    cubit.next();
+    await _settle(tester);
+    cubit.next();
+    await _settle(tester);
+    expect(cubit.state.phase, DosPhase.confirming);
+    expect(cubit.state.phaseLabel, isNot(contains('Objetivo')));
+    expect(find.text('Objetivo:'), findsNothing);
+    expect(find.text('Interfaz WiFi:'), findsOneWidget);
+    expect(find.text('BSSID:'), findsOneWidget);
+    _expectNoWizardChrome();
   });
 }

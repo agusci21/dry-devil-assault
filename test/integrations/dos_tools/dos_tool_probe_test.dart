@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:dry_devil/integrations/dos_tools/dos_tool_probe.dart';
 import 'package:dry_devil/integrations/process/i_process_runner.dart';
+import 'package:dry_devil/modules/dos/entities/dos_capabilities.dart';
 import 'package:dry_devil/modules/dos/entities/dos_technique_spec.dart';
 
 typedef RunnerHandler = Future<CommandResult> Function(
@@ -44,6 +45,27 @@ const String _links = r'''
 basura sin formato
 ''';
 
+const String _iwDev = '''
+phy#0
+	Interface wlan0
+		ifindex 3
+		wdev 0x1
+		addr dc:a6:32:aa:bb:cc
+		type managed
+		channel 36 (5180 MHz), width: 80 MHz, center1: 5210 MHz
+phy#1
+	Interface wlan1mon
+		ifindex 4
+		wdev 0x2
+		addr dc:a6:32:aa:bb:dd
+		type monitor
+		channel 6 (2437 MHz), width: 20 MHz
+	Interface p2p-dev-wlan1
+		wdev 0x3
+		addr dc:a6:32:aa:bb:dd
+		type P2P-device
+''';
+
 RunnerHandler _happyHandler({String? missingBinary}) {
   return (executable, arguments) async {
     switch (executable) {
@@ -51,6 +73,8 @@ RunnerHandler _happyHandler({String? missingBinary}) {
         return ok('0');
       case 'ip':
         return ok(_links);
+      case 'iw':
+        return fail(stderr: 'iw no instalado');
       case 'which':
         final binary = arguments.single;
         return binary == missingBinary ? fail() : ok('/usr/bin/$binary');
@@ -86,7 +110,7 @@ void main() {
       ]);
     });
 
-    test('solo usa id, which, ip y los binarios sondeados', () async {
+    test('solo usa id, which, ip, iw y los binarios sondeados', () async {
       final runner = FakeProcessRunner(_happyHandler());
       final probe = DosToolProbe(
         processRunner: runner,
@@ -99,6 +123,7 @@ void main() {
         'id',
         'which',
         'ip',
+        'iw',
         'hping3',
         'nping',
         'siege',
@@ -234,5 +259,111 @@ void main() {
         expect(capabilities.isInstalled(DosToolId.macof), isTrue);
       },
     );
+  });
+
+  group('DosToolProbe iw', () {
+    test('parsea iw dev y separa gestionadas de monitores', () async {
+      final runner = FakeProcessRunner((executable, arguments) async {
+        if (executable == 'id') return ok('0');
+        if (executable == 'ip') return ok(_links);
+        if (executable == 'iw') return ok(_iwDev);
+        if (executable == 'which') return ok('/usr/bin/${arguments.single}');
+        return ok('version');
+      });
+      final probe = DosToolProbe(
+        processRunner: runner,
+        sysfsInterfaces: () => const <String>[],
+      );
+
+      final capabilities = (await probe.probe()).valueOrNull!;
+
+      expect(runner.calls, contains('iw dev'));
+      expect(capabilities.iwAvailable, isTrue);
+      expect(capabilities.monitorInterfaces, ['wlan1mon']);
+      expect(capabilities.monitorableInterfaces, ['wlan0']);
+      expect(capabilities.hasWirelessInterface, isTrue);
+
+      expect(capabilities.wirelessInterfaces, hasLength(3));
+      final managed = capabilities.wirelessInterfaces[0];
+      expect(managed.name, 'wlan0');
+      expect(managed.type, DosWirelessInterfaceType.managed);
+      expect(managed.phy, '0');
+      expect(managed.channel, 36);
+      expect(managed.frequencyMhz, 5180);
+
+      final monitor = capabilities.wirelessInterfaces[1];
+      expect(monitor.name, 'wlan1mon');
+      expect(monitor.type, DosWirelessInterfaceType.monitor);
+      expect(monitor.phy, '1');
+      expect(monitor.channel, 6);
+      expect(monitor.frequencyMhz, 2437);
+
+      final p2p = capabilities.wirelessInterfaces[2];
+      expect(p2p.name, 'p2p-dev-wlan1');
+      expect(p2p.type, DosWirelessInterfaceType.other);
+      expect(p2p.isMonitorable, isFalse);
+    });
+
+    test('si iw falla deja listas vacías y lo marca no disponible', () async {
+      final probe = DosToolProbe(
+        processRunner: FakeProcessRunner((executable, arguments) async {
+          if (executable == 'id') return ok('0');
+          if (executable == 'ip') return ok(_links);
+          if (executable == 'iw') return fail(stderr: 'iw no instalado');
+          if (executable == 'which') return ok('/usr/bin/${arguments.single}');
+          return ok('version');
+        }),
+        sysfsInterfaces: () => const <String>[],
+      );
+
+      final result = await probe.probe();
+
+      expect(result.isSuccess, isTrue);
+      final capabilities = result.valueOrNull!;
+      expect(capabilities.iwAvailable, isFalse);
+      expect(capabilities.wirelessInterfaces, isEmpty);
+      expect(capabilities.monitorInterfaces, isEmpty);
+      expect(capabilities.monitorableInterfaces, isEmpty);
+      expect(capabilities.hasWirelessInterface, isFalse);
+    });
+
+    test('si iw lanza, el probe sigue y no propaga la excepción', () async {
+      final probe = DosToolProbe(
+        processRunner: FakeProcessRunner((executable, arguments) async {
+          if (executable == 'id') return ok('0');
+          if (executable == 'ip') return ok(_links);
+          if (executable == 'iw') throw StateError('iw roto');
+          if (executable == 'which') return ok('/usr/bin/${arguments.single}');
+          return ok('version');
+        }),
+        sysfsInterfaces: () => const <String>[],
+      );
+
+      final result = await probe.probe();
+
+      expect(result.isSuccess, isTrue);
+      final capabilities = result.valueOrNull!;
+      expect(capabilities.iwAvailable, isFalse);
+      expect(capabilities.hasWirelessInterface, isFalse);
+      expect(capabilities.interfaces, isNotEmpty);
+    });
+
+    test('una salida de iw sin interfaces mantiene iw disponible', () async {
+      final probe = DosToolProbe(
+        processRunner: FakeProcessRunner((executable, arguments) async {
+          if (executable == 'id') return ok('0');
+          if (executable == 'ip') return ok(_links);
+          if (executable == 'iw') return ok('');
+          if (executable == 'which') return ok('/usr/bin/${arguments.single}');
+          return ok('version');
+        }),
+        sysfsInterfaces: () => const <String>[],
+      );
+
+      final capabilities = (await probe.probe()).valueOrNull!;
+
+      expect(capabilities.iwAvailable, isTrue);
+      expect(capabilities.wirelessInterfaces, isEmpty);
+    });
   });
 }

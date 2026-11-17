@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 
 import 'package:dry_devil/modules/handshake/entities/handshake_band.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_injection_status_notifier.dart';
 import 'package:dry_devil/modules/handshake/entities/wifi_access_point.dart';
 import 'package:dry_devil/modules/handshake/entities/wireless_interface.dart';
 
@@ -16,6 +17,7 @@ final class HandshakeSession {
     this.monitorInterface,
     this.liveHashes,
     this.effectiveBand,
+    this.injectionStatus,
   });
 
   final String pcapngPath;
@@ -41,6 +43,12 @@ final class HandshakeSession {
   /// informational for the UI; the capture command was already built with this
   /// value.
   final HandshakeBand? effectiveBand;
+
+  /// Estado observable de la inyección de deauth.
+  ///
+  /// Solo el backend airmon con monitor activo lo publica; `null` en hcx y en
+  /// captura pasiva, donde no hay inyección que reportar.
+  final HandshakeInjectionStatusNotifier? injectionStatus;
 }
 
 /// A running discovery phase.

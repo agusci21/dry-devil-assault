@@ -1,34 +1,38 @@
 # Plan: módulo DoS (pruebas de denegación de servicio autorizadas)
 
-> Estado: **L4, L7 y recursos implementados con opciones avanzadas, SDUI/control
-> API y entrada híbrida; inalámbrico/amplificación planificadas**.
+> Estado: **L4, L7, recursos e inalámbrico v1 implementados con opciones
+> avanzadas, SDUI/control API y entrada híbrida; amplificación planificada**.
 > Este documento es el plan de ejecución para el pipeline
 > `explore → planner → implementer → headless-reviewer + sdui-reviewer`.
 > No autoriza por sí mismo el uso contra terceros: todo ensayo debe ocurrir en
 > redes propias, de un cliente que contrató la auditoría o en réplicas de
 > laboratorio.
 >
-> **Implementado al 2026-11-13:** `DosService` real en IoC (sustituye a
+> **Implementado al 2026-11-16:** `DosService` real en IoC (sustituye a
 > `MockDosService`), probe con `id -u` + `which`/versión de `hping3`, `nping`,
-> `siege`, `slowhttptest`, `yersinia`, `arping` y `macof`, ejecución de
-> `syn_flood`, `udp_flood`, `icmp_flood`, `tcp_connect_flood`, `http_flood`,
-> `slowloris`, `slow_read`, `slow_post`, `dhcp_starvation`, `arp_flood`,
-> `mac_flood` y `tcp_exhaustion`, `DosProcessSupervisor` con sesión única,
-> throttle de 20 líneas/s, corte por duración y detención (SIGINT → 3 s →
-> SIGKILL → 1 s), historial Hive `dos_history` con retención de 50 registros,
-> flags L4 avanzados (`flood`, `randSource`, `portSweep`, `tcpFlag`, `dataSize`,
-> `ttl`, `sourcePort`, `window`, `fragment`, `tos`), opciones L7 (`port`, `path`,
-> `tls`, `concurrency`, `rate`, `interval`, `duration`) y parámetros de recursos
-> (`interface`, `count`, `interval`, `port`, `rate`), arranque en sesión propia
-> (`setsid`/PGID) con señales al grupo para no dejar workers huérfanos,
+> `siege`, `slowhttptest`, `yersinia`, `arping`, `macof`, `mdk4` y `aireplay-ng`,
+> ejecución de `syn_flood`, `udp_flood`, `icmp_flood`, `tcp_connect_flood`,
+> `http_flood`, `slowloris`, `slow_read`, `slow_post`, `dhcp_starvation`,
+> `arp_flood`, `mac_flood`, `tcp_exhaustion`, `deauth_flood`, `auth_flood` y
+> `beacon_flood`, `DosProcessSupervisor` con sesión única, throttle de 20
+> líneas/s, corte por duración y detención (SIGINT → 3 s → SIGKILL → 1 s),
+> historial Hive `dos_history` con retención de 50 registros, flags L4
+> avanzados (`flood`, `randSource`, `portSweep`, `tcpFlag`, `dataSize`, `ttl`,
+> `sourcePort`, `window`, `fragment`, `tos`), opciones L7 (`port`, `path`, `tls`,
+> `concurrency`, `rate`, `interval`, `duration`), parámetros de recursos
+> (`interface`, `count`, `interval`, `port`, `rate`) e inalámbrico v1
+> (`interface`, `bssid`, `client`, `duration`), `MonitorModeManager` con lease
+> runtime, arranque en sesión propia (`setsid`/PGID) con señales al grupo,
 > provisioning de las herramientas, operaciones `dos.*`, pantalla SDUI `dos` y
 > entrada híbrida en los controles de valor. El objetivo por defecto es la IP
 > local detectada. No hay switch de autorización/riesgo: la autorización vive en
 > el README raíz.
 >
-> **Pendiente:** backend de inalámbrico/amplificación y provisioning de sus
-> herramientas (`mdk4`, `aireplay-ng`). El supervisor se registra en
-> `IAppShutdownCoordinator` y fuerza SIGKILL dentro del timeout de apagado.
+> **Pendiente:** backend de amplificación/reflection y su ayuda avanzada,
+> opciones avanzadas de inalámbrico (canal/hopping/pps y `mdk4 d`) y verificación
+> en hardware. El supervisor se registra en `IAppShutdownCoordinator` y fuerza
+> SIGKILL dentro del timeout de 15 s, que también cubre la restauración del
+> monitor.
 
 ## 1. Objetivo
 
@@ -42,7 +46,7 @@ touch-first), por SDUI y por la control API/daemon headless.
 
 | Tema | Decisión |
 |---|---|
-| Vectores v1 | L4 (SYN/UDP/ICMP), L7 (HTTP flood, slowloris, slow read), agotamiento (DHCP, ARP/MAC, conexiones TCP), inalámbrico (deauth/auth/beacon) y amplificación/reflection (DNS/NTP/memcached). |
+| Vectores v1 | L4 (SYN/UDP/ICMP), L7 (HTTP flood, slowloris, slow read), agotamiento (DHCP, ARP/MAC, conexiones TCP) e inalámbrico (deauth/auth/beacon). Amplificación/reflection (DNS/NTP/memcached) queda planificada. |
 | Motor | Envolver **binarios del sistema**; no se implementan floods nativos en Dart. |
 | Salvaguardas | **Solo confirmación explícita.** Sin topes de producto adicionales; los máximos de validación del catálogo son 1.000.000 pps y 86.400 s. Sí: pantalla de confirmación, acción `Detener` en el app bar, cancelación real (SIGINT → 3 s → SIGKILL → 1 s al PGID), cleanup al salir y registro en historial. |
 | Alcance remoto | **Paridad completa desde el inicio**: `FeatureOption`, `app_shell`, `UiScreenRegistry`, `OperationRegistry` y ambos composition roots. |
@@ -54,8 +58,10 @@ touch-first), por SDUI y por la control API/daemon headless.
 
 - No se implementan exploits ni bypass de autorización.
 - No se automatiza el descubrimiento de amplificadores abiertos en Internet.
-- No se activa monitor mode desde este módulo (lo posee Handshake); DoS lo
-  **exige ya activo** y lo detecta.
+- No se capturan paquetes ni se escanea el espectro desde este módulo: DoS no
+  abre captura, no elige canal ni hace channel hopping. Inalámbrico activa y
+  restaura el modo monitor bajo un lease, únicamente para inyectar; el BSSID lo
+  aporta el operador.
 - No se persisten payloads ofensivos completos en el historial.
 
 ## 2. Principios de diseño
@@ -122,8 +128,9 @@ target, la técnica queda deshabilitada (no se vendoriza nada en v1).
 > 1..10.000.000) para no terminar a los 5 paquetes. Root es requisito de las
 > cuatro; si falta `hping3` o `nping`, la técnica se deshabilita con el motivo.
 > El provisioning de `hping3` y `nping` (paquete `nmap`) ya está cubierto; ver
-> §10. La familia aplicación también está implementada (§4.2) y la de recursos
-> en §4.3. Inalámbrico y amplificación siguen declaradas pero sin backend.
+> §10. La familia aplicación también está implementada (§4.2), la de recursos
+> en §4.3 y la de inalámbrico en §4.4; solo amplificación (§4.5) sigue declarada
+> sin backend.
 >
 > **Opciones L4 implementadas:** `flood`, `randSource`, `portSweep`, `tcpFlag`
 > (`syn`/`ack`/`fin`/`rst`/`push`/`urg`/`xmas`/`ymas`), `dataSize`, `ttl`,
@@ -171,17 +178,38 @@ target, la técnica queda deshabilitada (no se vendoriza nada en v1).
 > deshabilita y la app arranca igual. La deuda de hostname/vhost y TLS→443 es de
 > L7 y no cambia con esta familia.
 
-### 4.4 Inalámbrico (requiere monitor mode ya activo)
+### 4.4 Inalámbrico (v1 implementado)
 
 | id | Técnica | Binario / paquete | argv base | Requisitos |
 |---|---|---|---|---|
-| `deauth_flood` | Deauth/disassoc flood | `aireplay-ng` / `aircrack-ng` | `--deauth 0 -a <bssid> [-c <cliente>] <iface>` | root + monitor |
-| `auth_flood` | Auth flood | `mdk4` / `mdk4` | `<iface> a [-a <bssid>]` | root + monitor |
-| `beacon_flood` | Beacon flood | `mdk4` / `mdk4` | `<iface> b [-f <lista_ssid>]` | root + monitor |
+| `deauth_flood` | Deauth/disassoc flood | `aireplay-ng` / `aircrack-ng` | `--deauth 0 -a <bssid> [-c <cliente>] <iface_monitor>` | root + binario + interfaz WiFi (+ BSSID) |
+| `auth_flood` | Auth flood | `mdk4` / `mdk4` | `<iface_monitor> a [-a <bssid>]` | root + binario + interfaz WiFi |
+| `beacon_flood` | Beacon flood | `mdk4` / `mdk4` | `<iface_monitor> b` | root + binario + interfaz WiFi |
 
-Detección de monitor mode: `iw dev <iface> info` → `type monitor`; se reutiliza
-la lógica de Handshake. Si no hay ninguna interfaz en monitor, el paso de
-técnica muestra instructivo y bloquea el inicio; no se ejecuta `airmon-ng`.
+> **Estado (2026-11-16): implementado.** `WirelessArgvBuilder` construye los tres
+> argv con la interfaz **ya en modo monitor**. `DosService` valida la interfaz
+> contra `wirelessInterfaceOptions` (WiFi gestionada o ya en monitor), pide el
+> lease a `IMonitorModeManager.enable` —que ejecuta `nmcli disconnect`,
+> `systemctl stop NetworkManager/wpa_supplicant`, `airmon-ng check kill` y
+> `airmon-ng start <base>`—, sustituye `interface` por la interfaz monitor en el
+> config efectivo y recién entonces delega en el supervisor. BSSID y cliente son
+> MAC `aa:bb:cc:dd:ee:ff`; `DosArgvSupport.isUsableMac` rechaza
+> `00:00:00:00:00:00`. `deauth_flood` exige BSSID; `auth_flood` lo acepta
+> opcional; `beacon_flood` no lo usa. `duration` no se emite al binario: la corta
+> el supervisor.
+>
+> **Restauración:** al terminar por stop, duración, salida, fallo de arranque o
+> dispose, `DosService._restoreMonitor()` devuelve la interfaz a `managed`,
+> levanta la interfaz y reinicia NetworkManager/wpa_supplicant/avahi + `nmcli`.
+> Un monitor que DoS no creó (`owned=false`) no se restaura. El lease se
+> persiste en runtime (`DRY_DEVIL_MONITOR_LEASE`/`DRY_DEVIL_RUNTIME_DIR` →
+> `/run/dry-devil` → XDG/temp), incluye `ownerPid` y `recoverStaleLease` lo
+> reintenta tras un crash. La recuperación omite leases cuyo `ownerPid` sigue
+> vivo en otro proceso (guarda `monitor_mode_lease_foreign_owner`); un
+> `ownerPid` ausente o muerto se trata como huérfano. Corre en el bootstrap de la
+> app kiosco (`app_bootstrap.dart`, sin bloquear), en el arranque del daemon
+> (`remote_ui_composition.dart`) y antes de cada corrida inalámbrica.
+> No se ejecuta `airmon-ng` desde Handshake para esta feature ni se captura.
 
 ### 4.5 Amplificación / reflection (avanzada, alto riesgo)
 
@@ -361,16 +389,18 @@ y skill `design-system`) y no se duplica en el cuerpo del panel.
 
 | Acción | Argumentos | Salida |
 |---|---|---|
-| `dos.capabilities` | — | root, herramientas/versiones, interfaces, monitor, sesión activa y catálogo con disponibilidad/parámetros |
-| `dos.start` | `technique` obligatorio y `target` obligatorio según la técnica; `port`, `rate`, `duration`, `dataSize`, `ttl`, `sourcePort`, `window`, `tos`, `dataLength`, `count`, `interval` (int); `flood`, `randSource`, `portSweep`, `fragment` (bool); `tcpFlag` (enum); `sourceIp`, `interface` (string); `confirmed` (bool, **obligatorio true**) | `sessionId`, `pid`, `startedAt`, `techniqueId`, `target` |
+| `dos.capabilities` | — | root, herramientas/versiones, interfaces, monitor, `wirelessInterfaces`, `monitorableInterfaces`, `wirelessInterfaceOptions`, `iwAvailable`, `wirelessUnavailableReason`, sesión activa y catálogo con disponibilidad/parámetros |
+| `dos.start` | `technique` obligatorio y `target` obligatorio según la técnica (inalámbrico no lo usa); `port`, `rate`, `duration`, `dataSize`, `ttl`, `sourcePort`, `window`, `tos`, `dataLength`, `count`, `interval` (int); `flood`, `randSource`, `portSweep`, `fragment` (bool); `tcpFlag` (enum); `sourceIp`, `interface` (string); `bssid`, `client` (`ControlArgumentType.mac`, MAC `aa:bb:cc:dd:ee:ff`; todo ceros rechazada; `client` vacío = todos); `confirmed` (bool, **obligatorio true**) | `sessionId`, `pid`, `startedAt`, `techniqueId`, `target` |
 | `dos.stop` | — (detiene la sesión activa) | `outcome`, `exitCode` |
 | `dos.history` | `limit` (int, default 20) | registros sin payload, con `options` |
 
 - `dos.start` resuelve los defaults del catálogo para los argumentos omitidos y aplica las mismas validaciones que el builder local.
 - `dos.capabilities` lista todas las familias y técnicas del catálogo; las de
-  transporte (L4), aplicación (L7) y recursos aparecen disponibles (o
-  deshabilitadas por root/binario) y solo inalámbrico y amplificación quedan
-  como `Backend pendiente para esta familia.` con su motivo.
+  transporte (L4), aplicación (L7), recursos e inalámbrico aparecen disponibles
+  (o deshabilitadas por root/binario/`iw`/interfaz WiFi) y solo amplificación
+  queda como `Backend pendiente para esta familia.` con su motivo.
+- `dos.start` acepta `interface` de `wirelessInterfaceOptions` para inalámbrico;
+  el servicio activa o reutiliza el monitor y el argv usa esa interfaz.
 - `cancel()` delega en `IDosService.stop`; el cierre de sesión remota también detiene el proceso.
 - Registrar el label `'dos' → 'DoS'` en `OperationRegistry._moduleLabels`.
 
@@ -378,11 +408,14 @@ y skill `design-system`) y no se duplica en el cuerpo del panel.
 
 `lib/modules/remote_ui/screens/dos_ui_screen.dart`:
 
-- Cabecera + capacidades (root, binarios faltantes, interfaz monitor).
-- Selector de técnica de todas las familias con backend (L4, L7 y recursos)
-  desde el catálogo; inalámbrico y amplificación se muestran como no
-  disponibles con el motivo de `dos.capabilities`.
-- Formulario de objetivo/parámetros con los mismos tipos del esquema.
+- Cabecera + capacidades (root, binarios faltantes, interfaz monitor,
+  `wirelessUnavailableReason`).
+- Selector de técnica de todas las familias con backend (L4, L7, recursos e
+  inalámbrico) desde el catálogo; amplificación se muestra como no disponible
+  con el motivo de `dos.capabilities`.
+- Formulario de objetivo/parámetros con los mismos tipos del esquema. El campo
+  MAC de BSSID/cliente viaja como `kind:'text'` con metadata `format:'mac'`
+  (compatibilidad hacia atrás); el servidor valida la MAC en `change`.
 - Acción Iniciar (con confirmación) y acción Detener en el app bar, y consola
   con streaming.
 - Historial reciente.
@@ -415,24 +448,29 @@ Registrar en `UiScreenRegistry` en `ioc_manager.dart` y en
   objetivo, duración, código de salida y outcome (sin payload).
 - **Root**: la app/daemon ya corren como root (ADR 0003). Si no hay root, las
   técnicas que lo requieren se deshabilitan con motivo.
-- **Monitor mode**: no se activa desde DoS; se detecta y se exige. Si Handshake
-  está capturando, se advierte la colisión y se permite continuar solo tras
-  confirmación (no se bloquea por decisión de salvaguardas mínimas).
+- **Monitor mode:** DoS no captura ni escanea y no cambia canal. Para
+  inalámbrico activa el monitor bajo un **lease** (`IMonitorModeManager`) y lo
+  restaura al terminar; un monitor que no creó no se toca. El lease guarda
+  `ownerPid` y `recoverStaleLease` corre en el bootstrap de la app kiosco, en el
+  daemon headless y antes de cada corrida, omitiendo un lease con owner vivo. Si
+  Handshake está capturando, se advierte la colisión y se permite continuar solo
+  tras confirmación (no se bloquea por decisión de salvaguardas mínimas).
 
 ## 10. Capacidades y provisioning
 
-- **Implementado (2026-11-13):** `SoftwareToolId` incluye `hping3`, `nping`,
+- **Implementado (2026-11-16):** `SoftwareToolId` incluye `hping3`, `nping`,
   `slowhttptest` y `siege` como herramientas **no opcionales**; `nping` se
   provisiona con el paquete `nmap`. Las de recursos (`yersinia`, `arping` con
-  paquete `iputils-arping` y `macof` con paquete `dsniff`) son **opcionales**:
-  el módulo DoS degrada y deshabilita sus técnicas si faltan, pero la app
-  arranca. `setup_dry_devil.sh` instala todas, `packaging/DEBIAN/control` deja
-  las L4/L7 en `Recommends` y las opcionales en `Suggests` (nunca `Depends`), y
-  la pantalla Software ya las muestra, detecta e instala; un binario ausente
-  deshabilita sus técnicas con el motivo (`AppError.NotFound`).
-- **Pendiente:** `mdk4` y `aireplayNg` (paquete `aircrack-ng`) para inalámbrico.
-  Amplificación reutiliza `hping3`, ya provisionado; su backend de ejecución
-  sigue fuera de esta fase.
+  paquete `iputils-arping` y `macof` con paquete `dsniff`) son **opcionales**.
+  Las de inalámbrico, `mdk4` y `aireplayNg` (paquete `aircrack-ng`), están en
+  `Depends` del `.deb` y se instalan desde `setup_dry_devil.sh`; `iw` sigue como
+  dependencia/recomendación existente (`Recommends`) y se usa para detectar y
+  conmutar la interfaz. El módulo DoS degrada y deshabilita sus técnicas si
+  falta una herramienta opcional, pero la app arranca. La pantalla Software ya
+  las muestra, detecta e instala; un binario ausente deshabilita sus técnicas
+  con el motivo (`AppError.NotFound`).
+- **Pendiente:** amplificación reutiliza `hping3`, ya provisionado; su backend
+  de ejecución y su ayuda avanzada siguen fuera de esta fase.
 - `IDosToolProbe` (o reutilizar `IVulnToolProbe`) con `which` + versión
   (`--version`/`-h` con timeout corto) y caché por sesión.
 - `softwarereport`/pantalla Software: reporta las herramientas faltantes y el
@@ -455,6 +493,28 @@ Registrar en `UiScreenRegistry` en `ioc_manager.dart` y en
 
 Cada paso lo ejecuta **un** `implementer` y termina con `flutter analyze`
 limpio para los archivos tocados.
+
+| Paso | Alcance | Estado |
+|---|---|---|
+| 0 | Documentación de la feature | Hecho |
+| 1 | Entidades y catálogo | Hecho |
+| 2 | Capacidades, probe y provisioning | Hecho |
+| 3 | Builders L4 + L7 | Hecho |
+| 4 | Builders recursos + inalámbrico | Hecho |
+| 4b | Inalámbrico v1 (monitor + lease + restore) | Hecho (v1) |
+| 5 | Builders amplificación | Pendiente (fuera de v1) |
+| 6 | Repositorio, supervisor e historial | Hecho |
+| 7 | Servicio y preflight | Hecho |
+| 8 | Cubit | Hecho |
+| 9 | UI local | Hecho |
+| 10 | DI, shell y ruta | Hecho |
+| 11 | SDUI y control API | Hecho |
+| 12 | Revisión headless + SDUI | Hecho |
+| 13 | Tests y gate | Opcional, no ejecutado |
+
+**v1 incluye** L4, L7, recursos e inalámbrico (`deauth_flood`, `auth_flood`,
+`beacon_flood`). Amplificación queda declarada y deshabilitada; no forma parte
+de v1.
 
 ### Paso 0 — Documentación
 
@@ -487,12 +547,27 @@ limpio para los archivos tocados.
 - **Aceptación:** tests manuales de argv (unit opcional si se piden) y
   validación de tipos/rangos; sin shell, sin strings concatenados.
 
-### Paso 4 — Builders recursos + inalámbrico
+### Paso 4 — Builders recursos + inalámbrico (hecho)
 
 - `resource_exhaustion_argv_builder.dart`, `wireless_argv_builder.dart` y sus
   specs.
 - **Aceptación:** requiere iface/monitor/BSSID validados; técnicas
   deshabilitadas si falta capacidad.
+
+### Paso 4b — Inalámbrico v1: monitor, lease y restauración (hecho)
+
+- `IMonitorModeManager`/`MonitorModeManager`, `EnableMonitorModeQuery`,
+  `RestoreMonitorModeQuery`, `MonitorModeLease` y
+  `RuntimeMonitorModeLeaseStore`; `DosService` pide `enable`, usa
+  `monitorInterface` en el config efectivo y restaura en `onFinished`/abortos.
+- Probe de `mdk4`/`aireplay-ng` y de `iw dev`; `DosCapabilities` ampliado con
+  `wirelessInterfaces`, `monitorableInterfaces`, `wirelessInterfaceOptions`,
+  `monitorInterfaces`, `iwAvailable` y `wirelessUnavailableReason`.
+- **Aceptación:** `deauth_flood`/`auth_flood`/`beacon_flood` construyen el argv
+  con la interfaz monitor; la interfaz vuelve a `managed` al terminar; un
+  monitor existente no se restaura; el lease sobrevive a un crash y
+  `recoverStaleLease` lo reintenta (bootstrap de la app, arranque del daemon y
+  antes de cada corrida), omitiéndolo si `ownerPid` sigue vivo en otro proceso.
 
 ### Paso 5 — Builders amplificación
 
@@ -563,9 +638,12 @@ limpio para los archivos tocados.
 | Saturación de la Pi Zero 2 W | UI congelada, SSH caído | Una sesión, defaults bajos, consola acotada, `buildWhen`, proceso separado y corte por duración sugerido. |
 | `siege`/`slowhttptest`/`mdk4` crean workers | Huérfanos tras Detener | Arranque con `setsid` (PGID = PID) y señales al grupo (`killPid(-pid)`); SIGINT, 3 s y SIGKILL, 1 s más. |
 | `IProcessRunner` no soporta env/timeout | Falta control | Supervisor con `Timer` y cancelación; no se modifica la interfaz salvo necesidad justificada. |
-| Paquetes ausentes según distro | Técnicas inutilizables | Probe + estado deshabilitado con motivo; `Recommends`, no `Depends`; script tolerante. |
-| Monitor mode no activo | Wireless falla | Preflight bloquea y explica; no se activa desde DoS. |
-| Colisión con Handshake/captura | Tráfico y radio inestables | Aviso y confirmación; una sesión DoS; no cambiar modo de interfaz. |
+| Paquetes ausentes según distro | Técnicas inutilizables | Probe + estado deshabilitado con motivo; `Recommends`/`Suggests` y script tolerante (solo `mdk4`/`aircrack-ng` van en `Depends`). |
+| Monitor mode no disponible | Wireless no arranca | Preflight con motivo (root, `iw`, interfaz WiFi) y `wirelessUnavailableReason`; el enable falla con rollback. |
+| Fallo al activar/restaurar monitor | Adaptador sin red o en monitor | `MonitorModeManager` revierte el enable, serializa operaciones, conserva el lease si el restore es parcial y `recoverStaleLease` reintenta; nunca restaura un monitor ajeno. |
+| Lease con `ownerPid` vivo en otro proceso | Doble restauración o corte de una corrida ajena | `recoverStaleLease` omite el lease (`monitor_mode_lease_foreign_owner`) hasta que el dueño muera. |
+| Colisión con Handshake/captura | Tráfico y radio inestables | Aviso y confirmación; una sesión DoS; DoS no captura ni cambia canal. |
+| Apagado con sesión wireless activa | Proceso o monitor huérfano | `dispose()` detiene con SIGINT/SIGKILL y restaura el lease dentro del timeout de 15 s. |
 | Interfaz objetivo = uplink local | Pérdida de control del equipo | Aviso en confirmación; no se bloquea (decisión del operador). |
 | Root no disponible | Técnicas L4/wireless no corren | Detección y deshabilitado con `AppError` claro. |
 
@@ -573,8 +651,10 @@ limpio para los archivos tocados.
 
 1. **DHCP starvation:** `yersinia dhcp -attack 1` como primario (paquete Debian);
    `dhcpig` queda como alternativa si está instalado. No se vendoriza.
-2. **Monitor mode:** se exige ya activo; Handshake es el único dueño del cambio
-   de modo.
+2. **Monitor mode:** DoS lo activa y lo restaura bajo un lease
+   (`IMonitorModeManager`); Handshake no participa en esta feature. Un monitor
+   preexistente (`owned=false`) se reutiliza sin restaurarlo. DoS no captura ni
+   escanea.
 3. **Árbol de procesos:** `DosRepository` arranca con
    `IDetachedProcessRunner.startDetached` (`setsid`, sin `-w`, PGID = PID) y el
    supervisor envía SIGINT/SIGKILL al grupo de procesos
@@ -583,13 +663,17 @@ limpio para los archivos tocados.
 4. **Amplificación:** incluida con confirmación explícita y advertencia; el objetivo
    es el amplificador y la fuente spoofeada es la víctima.
 
-## 15. Definición de terminado
+## 15. Definición de terminado (v1)
 
 - Módulo visible en el shell y usable con touch en 480x320.
 - Catálogo con las 18 técnicas y estados de disponibilidad correctos.
+- v1 ejecutable: L4, L7, recursos e inalámbrico (`deauth_flood`, `auth_flood`,
+  `beacon_flood`); amplificación declarada y deshabilitada.
 - Confirmación, acción `Detener` en el app bar, cancelación y cleanup
   verificados.
+- Inalámbrico activa y restaura el modo monitor; un monitor ajeno no se toca.
 - Historial Hive con retención y sin payloads.
-- Paridad SDUI y control API (catálogo + start/stop/history) en GUI y daemon.
+- Paridad SDUI y control API (catálogo + start/stop/history + `bssid`/`client`)
+  en GUI y daemon.
 - `flutter analyze` limpio.
 - `headless-reviewer` y `sdui-reviewer` en PASS.

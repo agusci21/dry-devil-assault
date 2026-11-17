@@ -3,12 +3,13 @@ import 'package:equatable/equatable.dart';
 /// Tipo de argumento de una acción del catálogo de control.
 ///
 /// El nombre Dart es descriptivo (`integer`, `boolean`, `enumeration`) y
-/// [wireName] es el que viaja por NDJSON (`int`, `bool`, `enum`).
+/// [wireName] es el que viaja por NDJSON (`int`, `bool`, `enum`, `mac`).
 enum ControlArgumentType {
   string('string'),
   integer('int'),
   boolean('bool'),
-  enumeration('enum');
+  enumeration('enum'),
+  mac('mac');
 
   const ControlArgumentType(this.wireName);
 

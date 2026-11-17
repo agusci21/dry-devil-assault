@@ -56,9 +56,11 @@ Detalles de captura:
   seleccionadas no envía `--bssid`/`--channel`: captura global con `--band`
   (`abg`, `bg` o `a`). Escribe con `--write <prefix> --output-format pcap
   --write-interval 1`. La interfaz es la `…mon` creada por `airmon-ng start`.
-  `airodump-ng` es pasivo y no tiene `--deauth`; en modo activo el repositorio
-  lanza un `aireplay-ng --deauth 5 -a <bssid> <mon>` por objetivo y los detiene
-  al terminar.
+  `airodump-ng` es pasivo y no tiene `--deauth`; en modo activo un **worker de
+  deauth persistente** corre en paralelo y envía una ráfaga
+  `aireplay-ng --deauth 10 -a <bssid> <mon>` por objetivo, secuencial. Si una
+  ráfaga falla se registra y se reintenta con backoff, sin detener la captura
+  (ver «Inyección, monitor y restauración»).
 - Los procesos hcx y airmon se lanzan como `stdbuf -oL -eL …` para que la salida
   llegue línea a línea al parser. Sin `stdbuf`, la consola se queda congelada
   hasta que el proceso termina. Todos los procesos externos arrancan con
@@ -108,8 +110,9 @@ Detalles de captura:
 4. **Opciones**:
    - **Modo pasivo** (por defecto): no asocia, no desautentica y no responde a
      clientes. Se puede desactivar para usar el modo activo: HCX lo hace con
-     sus propias opciones y airmon lanza `aireplay-ng --deauth 5` junto a
-     `airodump-ng`.
+     sus propias opciones y airmon lanza un worker que envía ráfagas
+     `aireplay-ng --deauth 10` junto a `airodump-ng`. Si la deauth falla, el
+     worker reintenta con backoff y la captura sigue con aviso (ver «Estados»).
    - **Detener al primer handshake** (desactivado por defecto): sólo aplica a
      redes seleccionadas. Con **Todas las redes** no hay objetivo al que
      atribuir el hash y la captura nunca se detiene sola; con varias redes
@@ -137,7 +140,10 @@ Detalles de captura:
      resultado; es la copia recuperable tras un corte de energía.
    - **airmon**: se detiene la interfaz monitor (`airmon-ng stop`, con
      `iw dev <mon> del` como respaldo), se restaura NetworkManager,
-     `wpa_supplicant` y `avahi-daemon`. Si `hcxpcapngtool` está instalado y la
+     `wpa_supplicant` y `avahi-daemon`. La reconexión usa el perfil guardado
+     antes de liberar la interfaz (`GENERAL.CONNECTION`) con `nmcli connection
+     up id <perfil>`, verificando `GENERAL.STATE` y con fallback a `nmcli
+     device connect`. Si `hcxpcapngtool` está instalado y la
      captura terminó normalmente con hashes, el `.cap` (`<prefix>-01.cap`) se
      convierte a `.22000` y se borra; si se cancela/falla o no hay conversor, el
      `.cap` se conserva y el resultado muestra su ruta. Los auxiliares de
@@ -222,6 +228,28 @@ stateDiagram-v2
 - Cambiar de backend en **Adaptador** detiene cualquier búsqueda y limpia APs,
   objetivo y errores de escaneo.
 
+### Inyección de deauth (`HandshakeInjectionStatus`)
+
+`injectionStatus` es un `HandshakeInjectionStatusNotifier` (Dart puro, sin
+Flutter) que publica el repositorio y consumen la UI local y la SDUI sin conocer
+el backend. Lleva `phase`, `message`, `attempt` y `nextRetry`; `maxAttempts` no
+se usa porque el worker no tiene límite de intentos.
+
+| Fase | Significado |
+|---|---|
+| `unknown` | Valor por defecto del enum; la captura pasiva o global sin objetivos no publica estado. |
+| `active` | Estado inicial al lanzar el worker y estado tras un ciclo con al menos una ráfaga OK; espera 10 s antes del próximo ciclo. |
+| `retrying` | Ninguna ráfaga del ciclo tuvo éxito; backoff exponencial en curso (base 2 s, tope 20 s). |
+
+- En producción el worker solo publica `active` y `retrying`. `testing`,
+  `passive` y `unavailable` siguen en el enum por compatibilidad, pero no se
+  emiten durante una captura airmon.
+- `retrying` es warning: la UI local y la SDUI muestran la alerta con el motivo
+  y el próximo reintento; `active` no muestra aviso.
+- Un fallo de deauth **nunca** detiene `airodump-ng`, el timer ni la captura. El
+  worker se detiene solo si el operador detiene la captura o si termina
+  `airodump-ng`. El estado es efímero y se limpia al terminar la sesión.
+
 ## Errores
 
 | Falla | `AppError` | UI |
@@ -235,6 +263,7 @@ stateDiagram-v2
 | Fallo de conversión hcx | `CouldNotExecute('hcx_conversion_failed')` | `DdAlert`; la sesión se guarda con error |
 | Fallo del bucle `nmcli` (airmon) | `CouldNotExecute('airmon_scan_failed')` | `DdAlert` en el paso 2 |
 | Fallo de `airmon-ng start` (airmon) | `CouldNotExecute('airmon_capture_start_failed')` | evento de error + Editar/Nuevo |
+| Monitor no queda en modo monitor | `CouldNotExecute('airmon_monitor_not_ready')` | `DdAlert` + restauración de WiFi |
 | Fallo de conversión airmon | `CouldNotExecute('airmon_conversion_failed')` | `DdAlert`; la sesión se guarda con error |
 | Fallo al preparar la salida | `CouldNotExecute('hcx_output_prepare_failed')` | `DdAlert` |
 | Fallo al comprobar el entorno | `CouldNotExecute('hcx_environment_failed')` | `DdAlert` + reintentar entorno |
@@ -284,9 +313,54 @@ Si una red fija captura pero «Todas las redes» no:
   channel hopping.
 - En modo pasivo no se fuerza ninguna reconexión: la captura global solo verá
   handshakes naturales. Para forzarlos, usar modo activo o seleccionar una red.
-- El adaptador interno `brcmfmac` de la Pi Zero 2 W tiene soporte limitado de
-  monitor mode; para captura global sostenida se recomienda un adaptador USB
-  con monitor mode e inyección.
+  Si el worker de deauth falla, se reintenta con backoff y la captura sigue; no
+  hay fallback pasivo automático ni se detiene la captura.
+- El adaptador interno Broadcom 43430 de la Pi Zero 2 W tiene soporte limitado
+  de monitor mode e inyección; para captura global sostenida se recomienda un
+  adaptador USB con monitor mode e inyección.
+
+## Inyección, monitor y restauración
+
+Con el backend airmon y modo activo:
+
+- **Worker de deauth.** Con la captura en marcha, un worker persistente envía
+  una ráfaga `aireplay-ng --deauth 10 -a <bssid> <mon>` por objetivo,
+  secuencial, mientras `airodump-ng` sigue escuchando. No hay un test previo
+  con `aireplay-ng --test`.
+- **Cuándo falla una ráfaga.** No arranca, exit code distinto de 0, timeout de
+  8 s (`deauthMaxDuration`), 0 ACKs o stderr con «injection is not working»,
+  «not on channel» o «no such device». Una ráfaga colgada se mata a los 8 s y se
+  reintenta.
+- **Ciclo y backoff.** Si alguna ráfaga del ciclo tuvo éxito publica `active`,
+  resetea fallos y espera 10 s (`deauthRetryInterval`); si venía fallando
+  registra `handshake.deauth_recovered`. Si ninguna tuvo éxito publica
+  `retrying` y espera backoff exponencial (base 2 s, tope 20 s) sin límite de
+  intentos: no pasa a pasivo por sí solo.
+- **Nunca corta la captura.** Un fallo de deauth solo se registra;
+  `airodump-ng`, el timer y la duración de la captura siguen. El worker termina
+  solo cuando el operador detiene la captura o cuando termina `airodump-ng`.
+- **Monitor verificado con `iw`.** Antes de capturar se consulta
+  `iw dev <mon> info` y se exige `type monitor`; el `-524` de `brcmfmac` es
+  solo un warning y no alcanza para declarar listo el monitor
+  (`handshake.monitor_verify_failed`). Si no es monitor, se intenta recuperar
+  con `airmon-ng stop` + recarga del driver + `airmon-ng start`; si sigue mal
+  se falla limpio con `airmon_monitor_not_ready` y se restaura WiFi
+  (`handshake.monitor_recovered` si la recuperación funciona).
+- **Canal revalidado.** Justo antes de entrar en monitor se revalida el canal
+  de cada BSSID con un scan `nmcli` fresco; si falla se conserva el canal
+  anterior y se registra `handshake.channel_refresh_failed` (éxito:
+  `handshake.channel_refreshed`).
+- **Restauración de red.** Se guarda `GENERAL.CONNECTION` del perfil antes de
+  liberar la interfaz (`handshake.connection_saved`) y al terminar se restaura
+  con `nmcli connection up id <perfil>`, comprobando `GENERAL.STATE`, con
+  fallback a `nmcli device connect` (`handshake.network_restore` /
+  `network_restore_ok` / `network_restore_failed`).
+
+Eventos del worker: `handshake.deauth_attempt` (target, `command`/`args`,
+`failureCount`), `deauth_burst` (ráfaga OK), `deauth_failed` (target, exit,
+`timedOut`, salida), `deauth_retry_scheduled` (`failures`, `retryInMs`),
+`deauth_recovered`, `deauth_worker_failed`, `deauth_stream_error` e
+`injection_status_failed`. `capture_started` incluye `command`/`args`.
 
 ## Dependencias binarias
 
@@ -297,12 +371,12 @@ Si una red fija captura pero «Todas las redes» no:
   con el builder v6. Si falta y airmon está instalado, la app sigue operativa.
 - `aircrack-ng` (aporta `airmon-ng` y `airodump-ng`): necesario para el backend
   airmon. La app los localiza con `which`.
-- `iw` para listar interfaces y capacidades y para verificar/eliminar la
-  interfaz monitor.
+- `iw` para listar interfaces y capacidades, verificar `type monitor` de la
+  interfaz y eliminarla al terminar.
 - `nmcli` (NetworkManager) para el descubrimiento continuo de airmon con
   `device wifi list ifname … --rescan yes`, para liberar la interfaz antes de
-  rcascan/captura hcx y de la captura airmon, y para reconectarla después. Si
-  no existe, la app no falla.
+  rcascan/captura hcx y de la captura airmon, y para reconectarla después con el
+  perfil guardado (`GENERAL.CONNECTION`). Si no existe, la app no falla.
 - `systemctl` (systemd) para detener NetworkManager/wpa_supplicant mientras el
   módulo usa el adaptador y volver a arrancar NetworkManager, wpa_supplicant y
   **`avahi-daemon`** al restaurar (mDNS). También best-effort.

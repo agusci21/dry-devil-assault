@@ -32,6 +32,10 @@ String dosErrorMessage(AppError? error) {
       return 'La duración no es válida.';
     case 'dos_shutdown':
       return 'La aplicación se está cerrando; no se pudo iniciar la prueba.';
+    case 'dos_monitor_enable_failed':
+      return 'No se pudo activar el modo monitor. Revisá el adaptador WiFi.';
+    case 'dos_monitor_restore_failed':
+      return 'No se pudo restaurar la interfaz WiFi al modo normal.';
     case 'dos_invalid_command':
       return 'La configuración generó un comando inválido.';
     case 'dos_start_failed':

@@ -2,10 +2,12 @@
 
 # DoS — deuda técnica
 
-> **Estado al 2026-11-13.** Las deudas 1–3 están implementadas para L4, L7 y
-> recursos; la SDUI/control API ya existe. Lo que queda fuera de L4/L7/recursos
-> (inalámbrico y amplificación) se lista en la sección 6. La autorización de uso
-> vive en el `README` raíz; la app no la vuelve a pedir con un switch.
+> **Estado al 2026-11-16.** Las deudas 1–4 están implementadas para L4, L7,
+> recursos e inalámbrico v1; la SDUI/control API existe y la recuperación del
+> lease (incluido `ownerPid`) corre en la app kiosco y en el daemon. Lo que queda
+> pendiente (amplificación avanzada, opciones avanzadas de inalámbrico y
+> verificación en hardware) se lista en la sección 6. La autorización de uso vive
+> en el `README` raíz; la app no la vuelve a pedir con un switch.
 
 ## 1. Origen aleatorio por paquete (`--rand-source`)
 
@@ -53,14 +55,14 @@ fija; acá el origen cambia paquete a paquete.
 
 ## 2. Cobertura de todas las opciones operativas del binario
 
-**Estado: implementado para L4, L7 y recursos; cobertura de inalámbrico y
-amplificación pendiente (2026-11-13).**
+**Estado: implementado para L4, L7, recursos e inalámbrico v1; cobertura
+avanzada de inalámbrico y amplificación pendiente (2026-11-16).**
 
 **Regla.** Toda opción operativa que afecte la prueba y que acepte la versión
 soportada del binario debe poder seleccionarse desde Dry Devil; no puede quedar
 solo para la CLI.
 
-**Implementado en L4, L7 y recursos**
+**Implementado en L4, L7, recursos e inalámbrico v1**
 
 | Técnica | Flags expuestos |
 |---|---|
@@ -74,6 +76,9 @@ solo para la CLI.
 | `arp_flood` (`arping`) | `-U -q -c <count> -i <interval> -I <iface> <host>` |
 | `mac_flood` (`macof`) | `-i <iface> -n <count>` |
 | `tcp_exhaustion` (`nping`) | `--tcp-connect -p <port> --rate <rate> -c <count> <host>` |
+| `deauth_flood` (`aireplay-ng`) | `--deauth 0 -a <bssid>`, `-c <client>` opcional, `<iface_monitor>` |
+| `auth_flood` (`mdk4`) | `<iface_monitor> a`, `-a <bssid>` opcional |
+| `beacon_flood` (`mdk4`) | `<iface_monitor> b` |
 
 **Conflictos resueltos explícitamente**
 
@@ -96,9 +101,11 @@ solo para la CLI.
 - Resumen de los flags activos en la confirmación.
 - Historial: los flags operativos quedan en `DosRunRecord.options`.
 
-**Fuera de alcance de esta fase.** Los binarios de inalámbrico y amplificación
-todavía no tienen backend; sus flags se cubrirán cuando se implementen (sección
-6). La cobertura de recursos ya está implementada (`interface`, `count`,
+**Fuera de alcance de esta fase.** Amplificación todavía no tiene backend; sus
+flags se cubrirán cuando se implemente (sección 6). En inalámbrico v1 la
+cobertura es intencionalmente mínima (`interface`, `bssid`, `client`,
+`duration`): no hay canal, hopping ni pps configurables, y `mdk4 d` no está
+expuesto. La cobertura de recursos ya está implementada (`interface`, `count`,
 `interval`, `port` y `rate`). La cobertura de la ayuda completa de
 `hping3`/`nping` más allá de lo listado también queda pendiente de revisión
 contra la versión instalada.
@@ -140,7 +147,7 @@ mano. El teclado es opcional; el camino 100 % táctil sigue existiendo.
 
 ## 4. SDUI y control API
 
-**Estado: implementado (2026-11-13).**
+**Estado: implementado (2026-11-16).**
 
 - Operaciones: `dos.capabilities`, `dos.start`, `dos.stop`, `dos.history`.
 - Pantalla remota `dos` registrada en `UiScreenRegistry` y visible en el menú
@@ -148,10 +155,18 @@ mano. El teclado es opcional; el camino 100 % táctil sigue existiendo.
 - `dos.start` exige `confirmed=true`; no existe `highRiskAcknowledged`. La
   autorización se declara en el `README` raíz y la acción `Iniciar` en el app
   bar es la confirmación.
-- `dos.start` acepta `technique` y `target` obligatorios, más `port`, `rate`
-  (etiqueta «pps o conn/s»), `duration`, `path`, `concurrency`, `interval`,
-  `tls`, `dataSize`, `ttl`, `sourcePort`, `window`, `tos`, `dataLength`,
-  `flood`, `randSource`, `portSweep`, `fragment`, `tcpFlag` y `sourceIp`.
+- `dos.start` acepta `technique` obligatorio y `target` obligatorio según la
+  técnica (inalámbrico no lo usa), más `port`, `rate` (etiqueta «pps o conn/s»),
+  `duration`, `path`, `concurrency`, `interval`, `tls`, `dataSize`, `ttl`,
+  `sourcePort`, `window`, `tos`, `dataLength`, `flood`, `randSource`,
+  `portSweep`, `fragment`, `tcpFlag`, `sourceIp`, `interface` y, para
+  inalámbrico, `bssid`/`client` con tipo wire `mac` (`aa:bb:cc:dd:ee:ff`; la MAC
+  todo ceros se rechaza; `client` vacío = todos).
+- `dos.capabilities` incluye `wirelessInterfaces`, `monitorableInterfaces`,
+  `wirelessInterfaceOptions`, `iwAvailable` y `wirelessUnavailableReason`.
+- La pantalla SDUI envía el campo MAC como `kind:'text'` con metadata
+  `format:'mac'` para clientes que no soportan un editor MAC nativo; el servidor
+  valida el valor en `change`.
 - `dos.history` devuelve los registros con `options` (solo primitivos, sin
   payloads).
 
@@ -175,17 +190,29 @@ El operador debe elegir `443` a mano. La confirmación muestra puerto y esquema
 para hacer visible la combinación, pero no hay autoconmutación ni validación de
 coherencia.
 
-## 6. Pendiente fuera de L4/L7/recursos
+## 6. Comportamiento actual y pendientes
 
-No es deuda de esta fase; son features con backend propio:
+**Recuperación del lease (resuelto).** `MonitorModeLease` persiste `ownerPid`
+(tolerando JSON viejos sin el campo). `recoverStaleLease` restaura solo leases
+huérfanos: si `ownerPid` es `null` o `/proc/<pid>` ya no existe, restaura; si
+pertenece a otro proceso vivo, conserva el lease y registra
+`monitor_mode_lease_foreign_owner`. La recuperación corre en el bootstrap de la
+app kiosco (`lib/infrastructure/app_bootstrap.dart`, `unawaited`, sin bloquear el
+arranque), en el arranque del daemon headless
+(`lib/infrastructure/remote_ui_composition.dart`) y en `DosService.start` antes
+de habilitar un monitor.
 
-- Backend real de las familias inalámbrico (`deauth_flood`, `auth_flood`,
-  `beacon_flood`) y amplificación (`dns_amplification`, `ntp_amplification`,
-  `memcached_amplification`).
-- Provisioning de `mdk4` y `aireplay-ng` (paquete `aircrack-ng`) para
-  inalámbrico. Recursos ya está cubierto: `yersinia`, `arping`/`iputils-arping`
-  y `macof`/`dsniff` están en `SoftwareToolId` como opcionales, en la pantalla
-  Software y en `setup_dry_devil.sh`; las de L4/L7 (`hping3`, `nping`/`nmap`,
-  `siege`, `slowhttptest`) ya estaban cubiertas.
-- Cobertura de opciones de los binarios de inalámbrico/amplificación cuando
-  exista backend. La cobertura de recursos ya está implementada (sección 2).
+Inalámbrico v1 está implementado. Quedan:
+
+- **Amplificación avanzada:** backend real de `dns_amplification`,
+  `ntp_amplification` y `memcached_amplification`; hoy está declarada y
+  deshabilitada con `Backend pendiente para esta familia.`.
+- **Opciones avanzadas de inalámbrico:** no hay canal, channel hopping ni pps
+  configurables, y `mdk4 d` (deauth con mdk4) no está expuesto. La cobertura se
+  limita a `interface`, `bssid`, `client` y `duration`.
+- **Verificación en hardware pendiente:** la conmutación/restauración de monitor
+  está probada con fakes y en el portátil; falta validarla en el adaptador WiFi
+  real de la Pi Zero 2 W y en un AP de laboratorio.
+- **Provisioning:** `mdk4` y `aircrack-ng` ya están en `Depends` y en
+  `setup_dry_devil.sh`; `iw` sigue en `Recommends`. Recursos y L4/L7 ya estaban
+  cubiertos.

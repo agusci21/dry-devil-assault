@@ -5,6 +5,7 @@ import 'package:dry_devil/modules/handshake/components/handshake_history_panel/c
 import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_state.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_backend.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_config.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_injection_status.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_record.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_step.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_tool_info.dart';
@@ -26,6 +27,7 @@ void main() {
     expect(initial.canGoNext, isFalse);
     expect(initial.canExecute, isFalse);
     expect(initial.privilegeWarning, isNull);
+    expect(initial.injectionStatus, isNull);
     expect(initial, const HandshakeState.initial());
 
     final confirm = initial.copyWith(
@@ -72,6 +74,19 @@ void main() {
     );
     expect(state.config.hasTarget, isFalse);
     expect(state.canExecute, isTrue);
+  });
+
+  test('copyWith keeps and clears the injection status', () {
+    const status = HandshakeInjectionStatus(
+      phase: HandshakeInjectionPhase.retrying,
+      message: 'Reintentando deauth',
+    );
+    final initial = const HandshakeState.initial();
+    final withStatus = initial.copyWith(injectionStatus: status);
+    expect(withStatus.injectionStatus, status);
+    expect(withStatus.copyWith().injectionStatus, status);
+    expect(withStatus.copyWith(injectionStatus: null).injectionStatus, isNull);
+    expect(withStatus, isNot(initial));
   });
 
   test('root warning and execution requirements', () {

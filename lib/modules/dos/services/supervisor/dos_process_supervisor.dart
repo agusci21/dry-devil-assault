@@ -204,7 +204,8 @@ final class DosProcessSupervisor {
 
   /// Requests a graceful stop (SIGINT) and forces SIGKILL if the process does
   /// not exit within [_interruptGrace]. The total grace (4 s) stays below the
-  /// 5 s shutdown timeout of `AppShutdownCoordinator`.
+  /// 15 s shutdown timeout of `AppShutdownCoordinator`, which also covers the
+  /// monitor-mode restore (`systemctl start NetworkManager`).
   Future<Result<DosStopResult>> stop({String? sessionId}) async {
     final session = _activeSession;
     if (session == null || (sessionId != null && sessionId != session.id)) {

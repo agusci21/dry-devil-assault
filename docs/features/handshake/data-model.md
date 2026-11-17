@@ -16,6 +16,15 @@ Por eso el esquema Hive sigue en `schemaVersion: 1` y no se añaden campos al
 documento. El backend se deduce del entorno instalado al arrancar y nunca se
 lee de Hive ni de `AppSettings`.
 
+## Inyección de deauth (no persistida)
+
+`HandshakeSession.injectionStatus` es un `HandshakeInjectionStatusNotifier` que
+publica `active` o `retrying` mientras corre el worker de deauth; no hay
+`testing` ni paso automático a `passive`. Es **estado efímero de la sesión**: no
+se persiste en Hive, no añade campos a `HandshakeRecord` ni cambia
+`schemaVersion`. `HandshakeRecord` no cambia; la evidencia que queda es la
+captura (`hashPath`/`capturePath`) y los eventos de la sesión.
+
 ## Documento `HandshakeRecord`
 
 | Campo | Tipo | Notas |

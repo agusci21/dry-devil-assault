@@ -43,6 +43,18 @@ abstract final class DosArgvSupport {
 
   static bool isMac(String value) => RegExp(_macPattern).hasMatch(value.trim());
 
+  /// Strict MAC check for AP/client addresses.
+  ///
+  /// Rejects the all-zero address even though it has a valid shape:
+  /// `00:00:00:00:00:00` is the broadcast/null MAC and is not a usable BSSID
+  /// or client. Shared by the local panel, the remote UI and the control API so
+  /// every path applies the same rule.
+  static bool isUsableMac(String value) {
+    final text = value.trim();
+    if (!isMac(text)) return false;
+    return text.split(':').any((part) => int.parse(part, radix: 16) != 0);
+  }
+
   static bool isInterface(String value) {
     return RegExp(_interfacePattern).hasMatch(value.trim());
   }

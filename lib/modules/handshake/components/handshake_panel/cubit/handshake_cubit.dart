@@ -10,6 +10,8 @@ import 'package:dry_devil/modules/handshake/entities/handshake_backend.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_band.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_config.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_event.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_injection_status.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_injection_status_notifier.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_record.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_session.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_stats.dart';
@@ -91,6 +93,9 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
   StreamSubscription<String>? _scanStdoutSubscription;
   StreamSubscription<String>? _scanStderrSubscription;
   StreamSubscription<HandshakeConversion>? _liveHashSubscription;
+  HandshakeInjectionStatusNotifier? _injectionListenable;
+  HandshakeInjectionPhase? _lastInjectionPhase;
+  String? _lastInjectionMessage;
   Timer? _elapsedTimer;
   Timer? _scanTimer;
   final Set<String> _seenAccessPoints = <String>{};
@@ -435,6 +440,7 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
     _finishing = false;
     _cancelled = false;
     _autoStopped = false;
+    _detachInjectionStatus();
     _activeCaptureId = _captureIdGenerator();
     final config = state.config;
     final output = await _service.startCapture(
@@ -479,6 +485,7 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
             historyError: null,
           ),
         );
+        _attachInjectionStatus(session);
         _seenAccessPoints.clear();
         _seenClients.clear();
         _targetHandshakes.clear();
@@ -792,6 +799,84 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
     );
   }
 
+  /// Subscribes to the session injection notifier and publishes its status.
+  ///
+  /// The repository owns the notifier; the cubit only adds and removes its
+  /// listener, never disposes it.
+  void _attachInjectionStatus(HandshakeSession session) {
+    _removeInjectionListener();
+    final listenable = session.injectionStatus;
+    if (listenable == null) {
+      if (!isClosed && state.injectionStatus != null) {
+        emit(state.copyWith(injectionStatus: null));
+      }
+      return;
+    }
+    _injectionListenable = listenable;
+    listenable.addListener(_onInjectionStatusChanged);
+    _onInjectionStatusChanged();
+  }
+
+  void _onInjectionStatusChanged() {
+    final listenable = _injectionListenable;
+    if (isClosed || listenable == null) return;
+    final status = listenable.value;
+    if (status.phase == _lastInjectionPhase &&
+        status.message == _lastInjectionMessage) {
+      return;
+    }
+    _lastInjectionPhase = status.phase;
+    _lastInjectionMessage = status.message;
+    emit(state.copyWith(injectionStatus: status));
+    switch (status.phase) {
+      case HandshakeInjectionPhase.retrying:
+        _addEvent(
+          HandshakeEvent(
+            text: status.message,
+            kind: HandshakeEventKind.warning,
+            timestamp: _clock(),
+          ),
+        );
+      case HandshakeInjectionPhase.passive:
+        _addEvent(
+          HandshakeEvent(
+            text: status.message,
+            kind: HandshakeEventKind.warning,
+            timestamp: _clock(),
+          ),
+        );
+      case HandshakeInjectionPhase.unavailable:
+        _addEvent(
+          HandshakeEvent(
+            text: status.message,
+            kind: HandshakeEventKind.error,
+            timestamp: _clock(),
+          ),
+        );
+      case HandshakeInjectionPhase.unknown:
+      case HandshakeInjectionPhase.testing:
+      case HandshakeInjectionPhase.active:
+        break;
+    }
+  }
+
+  void _removeInjectionListener() {
+    _injectionListenable?.removeListener(_onInjectionStatusChanged);
+    _injectionListenable = null;
+    _lastInjectionPhase = null;
+    _lastInjectionMessage = null;
+  }
+
+  /// Stops observing the session injection status without touching [phase].
+  void _detachInjectionStatus() {
+    final hadStatus =
+        _injectionListenable != null || state.injectionStatus != null;
+    _removeInjectionListener();
+    if (!isClosed && hadStatus) {
+      emit(state.copyWith(injectionStatus: null));
+    }
+  }
+
   void _addEvent(HandshakeEvent event) {
     if (isClosed || state.phase != HandshakePhase.capturing) return;
     final newAccessPoint =
@@ -927,6 +1012,7 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
     }
     _finishing = true;
     _captureActive = false;
+    _detachInjectionStatus();
     _elapsedTimer?.cancel();
     _elapsedTimer = null;
     _cleanupCaptureSubscriptions();
@@ -1063,6 +1149,7 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
   }
 
   void _stopEverything() {
+    _detachInjectionStatus();
     _captureActive = false;
     _elapsedTimer?.cancel();
     _elapsedTimer = null;

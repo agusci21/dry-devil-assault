@@ -62,6 +62,20 @@ final class DosCapabilitiesOperation implements IControlOperation {
       },
       'interfaces': capabilities.interfaces,
       'monitorInterfaces': capabilities.monitorInterfaces,
+      'wirelessInterfaces': [
+        for (final iface in capabilities.wirelessInterfaces)
+          {
+            'name': iface.name,
+            'type': iface.type.name,
+            if (iface.phy != null) 'phy': iface.phy,
+            if (iface.channel != null) 'channel': iface.channel,
+            if (iface.frequencyMhz != null) 'frequencyMhz': iface.frequencyMhz,
+          },
+      ],
+      'monitorableInterfaces': capabilities.monitorableInterfaces,
+      'wirelessInterfaceOptions': capabilities.wirelessInterfaceOptions,
+      'iwAvailable': capabilities.iwAvailable,
+      'wirelessUnavailableReason': capabilities.wirelessUnavailableReason,
       'activeSessionId': capabilities.activeSessionId,
       'techniques': [
         for (final spec in _catalog.all) _techniqueJson(spec, capabilities),

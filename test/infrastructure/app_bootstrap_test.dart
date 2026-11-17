@@ -13,6 +13,11 @@ import 'package:dry_devil/integrations/injector/injector.dart';
 import 'package:dry_devil/integrations/logging/in_memory_log_sink.dart';
 import 'package:dry_devil/integrations/storage/i_settings_store.dart';
 import 'package:dry_devil/integrations/systemd/i_remote_access_daemon.dart';
+import 'package:dry_devil/integrations/wireless/entities/monitor_mode_lease.dart';
+import 'package:dry_devil/integrations/wireless/entities/monitor_restore_result.dart';
+import 'package:dry_devil/integrations/wireless/i_monitor_mode_manager.dart';
+import 'package:dry_devil/integrations/wireless/query/enable_monitor_mode_query.dart';
+import 'package:dry_devil/integrations/wireless/query/restore_monitor_mode_query.dart';
 import 'package:dry_devil/modules/control_api/services/control_server/i_control_server.dart';
 import 'package:dry_devil/modules/control_api/services/control_server/input_output/start_control_server_output.dart';
 import 'package:dry_devil/modules/debug_http/services/debug_http/i_debug_http_service.dart';
@@ -117,6 +122,41 @@ final class _RecordingRemoteRuntime implements IRemoteAccessRuntime {
   @override
   Future<RemoteApiStatusOutput> stop(StopRemoteAccessInput input) async =>
       statusOutput;
+}
+
+/// Monitor-mode fake: records recovery calls and can hold them open so the
+/// test proves the boot does not await the wireless recovery.
+final class _RecordingMonitorModeManager implements IMonitorModeManager {
+  _RecordingMonitorModeManager({
+    this.recovery = const Success<MonitorRestoreResult?>(null),
+    this.gate,
+  });
+
+  Result<MonitorRestoreResult?> recovery;
+  final Completer<void>? gate;
+  int recoveries = 0;
+
+  @override
+  Future<Result<MonitorRestoreResult?>> recoverStaleLease() async {
+    recoveries++;
+    await gate?.future;
+    return recovery;
+  }
+
+  @override
+  Future<Result<void>> clearLease() async => const Success<void>(null);
+
+  @override
+  Future<Result<MonitorModeLease?>> loadLease() async =>
+      const Success<MonitorModeLease?>(null);
+
+  @override
+  Future<Result<MonitorModeLease>> enable(EnableMonitorModeQuery query) =>
+      throw UnimplementedError();
+
+  @override
+  Future<Result<MonitorRestoreResult>> restore(RestoreMonitorModeQuery query) =>
+      throw UnimplementedError();
 }
 
 void main() {
@@ -251,6 +291,7 @@ void main() {
         launch: () {},
         startControlServer: () async {},
         startRemoteApi: () async {},
+        recoverMonitorLease: () async {},
       );
 
       await bootstrap.run();
@@ -278,6 +319,7 @@ void main() {
       launch: () {},
       startControlServer: () async {},
       startRemoteApi: () async {},
+      recoverMonitorLease: () async {},
     );
 
     await bootstrap.run();
@@ -304,6 +346,7 @@ void main() {
         startDebugHttp: () async {},
         startControlServer: () async {},
         startRemoteApi: () async {},
+        recoverMonitorLease: () async {},
       );
 
       await bootstrap.run();
@@ -449,6 +492,7 @@ void main() {
       launch: () {},
       startDebugHttp: () async {},
       startRemoteApi: () async {},
+      recoverMonitorLease: () async {},
     );
 
     await bootstrap.run();
@@ -477,6 +521,7 @@ void main() {
       launch: () {},
       startDebugHttp: () async {},
       startRemoteApi: () async {},
+      recoverMonitorLease: () async {},
     );
 
     await bootstrap.run();
@@ -550,6 +595,7 @@ void main() {
       launch: () {},
       startDebugHttp: () async {},
       startControlServer: () async {},
+      recoverMonitorLease: () async {},
     );
 
     await bootstrap.run();
@@ -578,6 +624,7 @@ void main() {
       launch: () {},
       startDebugHttp: () async {},
       startControlServer: () async {},
+      recoverMonitorLease: () async {},
     );
 
     await bootstrap.run();
@@ -601,6 +648,7 @@ void main() {
       launch: () {},
       startDebugHttp: () async {},
       startControlServer: () async {},
+      recoverMonitorLease: () async {},
     );
 
     await bootstrap.run();
@@ -628,6 +676,7 @@ void main() {
       launch: () {},
       startDebugHttp: () async {},
       startControlServer: () async {},
+      recoverMonitorLease: () async {},
     );
 
     await bootstrap.run();
@@ -660,6 +709,7 @@ void main() {
       launch: () {},
       startDebugHttp: () async {},
       startControlServer: () async {},
+      recoverMonitorLease: () async {},
     );
 
     await bootstrap.run();
@@ -668,5 +718,66 @@ void main() {
     final failure = logger.events('control_api.remote_start_failed').single;
     expect(failure.data['error'], 'control_http_start_failed');
     expect(runtime.applied.single, config);
+  });
+
+  test(
+    'recovers a stale monitor lease after DI without blocking the boot',
+    () async {
+      final logger = RecordingLogger();
+      final injector = Injector();
+      final gate = Completer<void>();
+      final manager = _RecordingMonitorModeManager(gate: gate);
+      IoCManager.registerDependencies(injector: injector, logger: logger);
+      injector.registerSingleton<IMonitorModeManager>(manager);
+      final bootstrap = AppBootstrap(
+        logger: logger,
+        initializeStorage: () async {},
+        registerDependencies: (_) {},
+        launch: () {},
+        startDebugHttp: () async {},
+        startControlServer: () async {},
+        startRemoteApi: () async {},
+      );
+
+      // The recovery is still awaiting its gate: the boot already finished.
+      await bootstrap.run();
+
+      expect(manager.recoveries, 1);
+      expect(logger.events('app.ready'), hasLength(1));
+      expect(logger.events('dos.monitor_recover_failed'), isEmpty);
+
+      gate.complete();
+      await pumpEventQueue();
+    },
+  );
+
+  test('logs a failed monitor lease recovery and keeps booting', () async {
+    final logger = RecordingLogger();
+    final injector = Injector();
+    final manager = _RecordingMonitorModeManager(
+      recovery: const Failure<MonitorRestoreResult?>(
+        CouldNotExecute('monitor_mode_restore_failed'),
+      ),
+    );
+    IoCManager.registerDependencies(injector: injector, logger: logger);
+    injector.registerSingleton<IMonitorModeManager>(manager);
+    final bootstrap = AppBootstrap(
+      logger: logger,
+      initializeStorage: () async {},
+      registerDependencies: (_) {},
+      launch: () {},
+      startDebugHttp: () async {},
+      startControlServer: () async {},
+      startRemoteApi: () async {},
+    );
+
+    await bootstrap.run();
+    await pumpEventQueue();
+
+    final failure = logger.events('dos.monitor_recover_failed').single;
+    expect(failure.level.name, 'warning');
+    expect(failure.data['errorCode'], 'monitor_mode_restore_failed');
+    expect(logger.events('app.ready'), hasLength(1));
+    expect(logger.events('app.start_failed'), isEmpty);
   });
 }

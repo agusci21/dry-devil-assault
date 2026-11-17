@@ -419,6 +419,10 @@ final class DosCubit extends Cubit<DosState> {
 
   String _defaultInterface(DosTechniqueSpec spec) {
     final capabilities = state.capabilities;
+    if (spec.family == DosFamily.wireless) {
+      final options = capabilities?.wirelessInterfaceOptions ?? const [];
+      return options.isEmpty ? '' : options.first;
+    }
     final candidates = spec.requires(DosRequirement.monitorMode)
         ? capabilities?.monitorInterfaces ?? const <String>[]
         : capabilities?.interfaces ?? const <String>[];

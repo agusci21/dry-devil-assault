@@ -4,6 +4,8 @@ import 'package:dry_devil/modules/handshake/entities/handshake_backend.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_band.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_config.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_event.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_injection_status.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_injection_status_notifier.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_record.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_session.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_stats.dart';
@@ -104,6 +106,52 @@ void main() {
       expect(hidden5g.isFiveGhz, isTrue);
       expect(hidden5g.bandLabel, '5 GHz');
       expect(hidden5g.compactBssid, 'aabbccddeeff');
+    });
+
+    test('copyWith updates channel/frequency and keeps the rest', () {
+      final updated = accessPoint.copyWith(channel: 11, frequencyMhz: 2462);
+      expect(updated.channel, 11);
+      expect(updated.frequencyMhz, 2462);
+      expect(updated.bssid, accessPoint.bssid);
+      expect(updated.ssid, accessPoint.ssid);
+      expect(updated.signalDbm, accessPoint.signalDbm);
+      expect(updated.security, accessPoint.security);
+      expect(updated, isNot(accessPoint));
+      expect(accessPoint.copyWith(), accessPoint);
+    });
+  });
+
+  group('HandshakeInjectionStatus', () {
+    test('unknown starts empty and neither active nor warning', () {
+      const status = HandshakeInjectionStatus.unknown();
+      expect(status.phase, HandshakeInjectionPhase.unknown);
+      expect(status.message, isEmpty);
+      expect(status.attempt, 0);
+      expect(status.maxAttempts, 0);
+      expect(status.nextRetry, isNull);
+      expect(status.isActive, isFalse);
+      expect(status.isWarning, isFalse);
+    });
+
+    test('flags retrying, passive and unavailable as warnings', () {
+      for (final phase in [
+        HandshakeInjectionPhase.retrying,
+        HandshakeInjectionPhase.passive,
+        HandshakeInjectionPhase.unavailable,
+      ]) {
+        final status = HandshakeInjectionStatus(phase: phase, message: 'x');
+        expect(status.isWarning, isTrue, reason: phase.name);
+        expect(status.isActive, isFalse, reason: phase.name);
+      }
+      for (final phase in [
+        HandshakeInjectionPhase.active,
+        HandshakeInjectionPhase.testing,
+        HandshakeInjectionPhase.unknown,
+      ]) {
+        final status = HandshakeInjectionStatus(phase: phase, message: 'x');
+        expect(status.isWarning, isFalse, reason: phase.name);
+        expect(status.isActive, phase == HandshakeInjectionPhase.active);
+      }
     });
   });
 
@@ -483,5 +531,21 @@ void main() {
       stop: () {},
     );
     expect(capture.monitorInterface, isNull);
+    expect(capture.injectionStatus, isNull);
+
+    final injection = HandshakeInjectionStatusNotifier(
+      const HandshakeInjectionStatus.unknown(),
+    );
+    addTearDown(injection.dispose);
+    final withInjection = HandshakeSession(
+      pcapngPath: '/tmp/a.pcap',
+      hashPath: '/tmp/a.hc22000',
+      stdoutLines: Stream<String>.empty(),
+      stderrLines: Stream<String>.empty(),
+      exitCode: Future<int>.value(0),
+      stop: () {},
+      injectionStatus: injection,
+    );
+    expect(withInjection.injectionStatus, same(injection));
   });
 }

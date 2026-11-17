@@ -41,7 +41,8 @@ final class HandshakeExecutionView extends StatelessWidget {
           previous.capturePath != current.capturePath ||
           previous.finishing != current.finishing ||
           previous.historySaved != current.historySaved ||
-          previous.historyError != current.historyError,
+          previous.historyError != current.historyError ||
+          previous.injectionStatus != current.injectionStatus,
       builder: (context, state) {
         if (state.phase == HandshakePhase.finished &&
             state.view == HandshakeResultView.summary) {
@@ -94,6 +95,10 @@ class _LivePane extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (state.injectionStatus?.isWarning ?? false) ...[
+          DdAlert(message: state.injectionStatus!.message),
+          const SizedBox(height: DdSpacing.sm),
+        ],
         if (state.capturePath != null) ...[
           DdText(
             'Guardando en ${state.capturePath}',

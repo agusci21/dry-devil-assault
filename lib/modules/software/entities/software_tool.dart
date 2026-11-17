@@ -18,6 +18,8 @@ enum SoftwareToolId {
   yersinia,
   arping,
   macof,
+  mdk4,
+  aireplayNg,
 }
 
 extension SoftwareToolInfo on SoftwareToolId {
@@ -35,6 +37,8 @@ extension SoftwareToolInfo on SoftwareToolId {
     SoftwareToolId.yersinia => 'yersinia',
     SoftwareToolId.arping => 'arping',
     SoftwareToolId.macof => 'macof',
+    SoftwareToolId.mdk4 => 'mdk4',
+    SoftwareToolId.aireplayNg => 'aireplay-ng (aircrack-ng)',
   };
 
   String get executable => switch (this) {
@@ -51,6 +55,27 @@ extension SoftwareToolInfo on SoftwareToolId {
     SoftwareToolId.yersinia => 'yersinia',
     SoftwareToolId.arping => 'arping',
     SoftwareToolId.macof => 'macof',
+    SoftwareToolId.mdk4 => 'mdk4',
+    SoftwareToolId.aireplayNg => 'aireplay-ng',
+  };
+
+  /// One-line summary of what the tool is used for.
+  String get description => switch (this) {
+    SoftwareToolId.nmap => 'Descubrimiento de puertos y servicios.',
+    SoftwareToolId.hashcat => 'Recuperación de hashes con GPU/CPU.',
+    SoftwareToolId.hcxdumptool => 'Captura de handshakes WiFi.',
+    SoftwareToolId.hcxpcapngtool => 'Conversión de capturas a hashcat.',
+    SoftwareToolId.iw => 'Configuración de interfaces inalámbricas.',
+    SoftwareToolId.bettercap => 'Intercepción y análisis de tráfico de red.',
+    SoftwareToolId.hping3 => 'Generación de tráfico TCP/UDP/ICMP.',
+    SoftwareToolId.nping => 'Generación y análisis de paquetes de red.',
+    SoftwareToolId.siege => 'Pruebas de carga HTTP.',
+    SoftwareToolId.slowhttptest => 'Ataques HTTP de agotamiento lento.',
+    SoftwareToolId.yersinia => 'Ataques de capa 2 y protocolos de red.',
+    SoftwareToolId.arping => 'Descubrimiento y prueba ARP.',
+    SoftwareToolId.macof => 'Inundación de tabla MAC.',
+    SoftwareToolId.mdk4 => 'Pruebas DoS inalámbricas (auth/beacon flood).',
+    SoftwareToolId.aireplayNg => 'Inyección y desautenticación WiFi.',
   };
 
   List<String> get versionArguments => switch (this) {
@@ -59,6 +84,8 @@ extension SoftwareToolInfo on SoftwareToolId {
     SoftwareToolId.slowhttptest => const ['-h'],
     SoftwareToolId.yersinia || SoftwareToolId.arping => const ['-V'],
     SoftwareToolId.macof => const ['-h'],
+    SoftwareToolId.mdk4 => const [],
+    SoftwareToolId.aireplayNg => const ['--help'],
     _ => const ['--version'],
   };
 
@@ -69,7 +96,9 @@ extension SoftwareToolInfo on SoftwareToolId {
       this == SoftwareToolId.hcxpcapngtool ||
       this == SoftwareToolId.yersinia ||
       this == SoftwareToolId.arping ||
-      this == SoftwareToolId.macof;
+      this == SoftwareToolId.macof ||
+      this == SoftwareToolId.mdk4 ||
+      this == SoftwareToolId.aireplayNg;
 
   /// Debian/Raspberry Pi OS package that provides the tool.
   String get packageName => switch (this) {
@@ -77,6 +106,7 @@ extension SoftwareToolInfo on SoftwareToolId {
     SoftwareToolId.nping => 'nmap',
     SoftwareToolId.arping => 'iputils-arping',
     SoftwareToolId.macof => 'dsniff',
+    SoftwareToolId.aireplayNg => 'aircrack-ng',
     _ => executable,
   };
 }

@@ -3,8 +3,8 @@ import 'package:dry_devil/modules/dos/entities/dos_run_config.dart';
 import 'package:dry_devil/modules/dos/services/command_builder/dos_argv_support.dart';
 import 'package:dry_devil/modules/dos/services/command_builder/i_dos_argv_builder.dart';
 
-/// Builds wireless invocations. Monitor mode must already be active; this
-/// builder never changes the interface mode.
+/// Builds wireless invocations. Monitor mode is enabled by the service; this
+/// builder only receives the interface that must be used (already monitor).
 final class WirelessArgvBuilder implements IDosArgvBuilder {
   const WirelessArgvBuilder();
 
@@ -23,12 +23,12 @@ final class WirelessArgvBuilder implements IDosArgvBuilder {
     if (iface == null) return DosArgvSupport.invalid('interface');
 
     final bssid = DosArgvSupport.stringParam(config, 'bssid');
-    if (bssid == null || !DosArgvSupport.isMac(bssid)) {
+    if (bssid == null || !DosArgvSupport.isUsableMac(bssid)) {
       return DosArgvSupport.invalid('bssid');
     }
 
     final client = DosArgvSupport.stringParam(config, 'client');
-    if (client != null && !DosArgvSupport.isMac(client)) {
+    if (client != null && !DosArgvSupport.isUsableMac(client)) {
       return DosArgvSupport.invalid('client');
     }
 
@@ -43,11 +43,11 @@ final class WirelessArgvBuilder implements IDosArgvBuilder {
     if (iface == null) return DosArgvSupport.invalid('interface');
 
     final bssid = DosArgvSupport.stringParam(config, 'bssid');
-    if (bssid != null && !DosArgvSupport.isMac(bssid)) {
+    if (bssid != null && !DosArgvSupport.isUsableMac(bssid)) {
       return DosArgvSupport.invalid('bssid');
     }
 
-    final argv = <String>[iface, 'a'];
+    final argv = <String>['mdk4', iface, 'a'];
     if (bssid != null) argv.addAll(['-a', bssid]);
     return Success<List<String>>(argv);
   }
@@ -55,7 +55,7 @@ final class WirelessArgvBuilder implements IDosArgvBuilder {
   Result<List<String>> _beacon(DosRunConfig config) {
     final iface = _interface(config);
     if (iface == null) return DosArgvSupport.invalid('interface');
-    return Success<List<String>>([iface, 'b']);
+    return Success<List<String>>(['mdk4', iface, 'b']);
   }
 
   String? _interface(DosRunConfig config) {

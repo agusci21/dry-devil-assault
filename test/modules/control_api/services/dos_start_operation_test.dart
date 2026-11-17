@@ -95,11 +95,16 @@ void main() {
 
       expect(operation.module, 'dos');
       expect(operation.action, 'start');
-      expect(arguments.keys, containsAll(['interface', 'count']));
+      expect(
+        arguments.keys,
+        containsAll(['interface', 'count', 'bssid', 'client']),
+      );
       expect(arguments['target']!.required, isFalse);
       expect(arguments['target']!.defaultValue, '');
       expect(arguments['interface']!.type, ControlArgumentType.string);
       expect(arguments['count']!.type, ControlArgumentType.integer);
+      expect(arguments['bssid']!.type, ControlArgumentType.mac);
+      expect(arguments['client']!.type, ControlArgumentType.mac);
       expect(arguments['count']!.min, 1);
       expect(arguments['count']!.max, 1000000);
     });
@@ -182,6 +187,102 @@ void main() {
       expect(config.param('port'), 80);
       expect(config.param('rate'), 100);
       expect(config.param('count'), 100);
+    });
+
+    test('starts deauth_flood with bssid and client MACs', () async {
+      final service = _FakeDosService();
+
+      final result = await _operation(service).execute(
+        _context(
+          arguments: const {
+            'technique': 'deauth_flood',
+            'interface': 'wlan0',
+            'bssid': 'AA:BB:CC:DD:EE:FF',
+            'client': '11:22:33:44:55:66',
+            'confirmed': true,
+          },
+        ),
+      );
+
+      expect(result, isA<Success<Map<String, dynamic>>>());
+      final config = service.lastInput!.config;
+      expect(config.target, isEmpty);
+      expect(config.param('bssid'), 'AA:BB:CC:DD:EE:FF');
+      expect(config.param('client'), '11:22:33:44:55:66');
+    });
+
+    test('rejects invalid or unsupported wireless MACs', () async {
+      final zeroBssid = _FakeDosService();
+      final zero = await _operation(zeroBssid).execute(
+        _context(
+          arguments: const {
+            'technique': 'deauth_flood',
+            'interface': 'wlan0',
+            'bssid': '00:00:00:00:00:00',
+            'confirmed': true,
+          },
+        ),
+      );
+      expect(zero.errorOrNull?.code, 'dos_invalid_bssid');
+      expect(zeroBssid.startCalls, 0);
+
+      final zeroClient = _FakeDosService();
+      final zeroClientResult = await _operation(zeroClient).execute(
+        _context(
+          arguments: const {
+            'technique': 'deauth_flood',
+            'interface': 'wlan0',
+            'bssid': 'AA:BB:CC:DD:EE:FF',
+            'client': '00:00:00:00:00:00',
+            'confirmed': true,
+          },
+        ),
+      );
+      expect(zeroClientResult.errorOrNull?.code, 'dos_invalid_client');
+      expect(zeroClient.startCalls, 0);
+
+      final invalidBssid = _FakeDosService();
+      final invalid = await _operation(invalidBssid).execute(
+        _context(
+          arguments: const {
+            'technique': 'deauth_flood',
+            'interface': 'wlan0',
+            'bssid': 'not-a-mac',
+            'confirmed': true,
+          },
+        ),
+      );
+      expect(invalid.errorOrNull?.code, 'dos_invalid_bssid');
+      expect(invalidBssid.startCalls, 0);
+
+      final invalidClient = _FakeDosService();
+      final client = await _operation(invalidClient).execute(
+        _context(
+          arguments: const {
+            'technique': 'deauth_flood',
+            'interface': 'wlan0',
+            'bssid': 'AA:BB:CC:DD:EE:FF',
+            'client': 'nope',
+            'confirmed': true,
+          },
+        ),
+      );
+      expect(client.errorOrNull?.code, 'dos_invalid_client');
+      expect(invalidClient.startCalls, 0);
+
+      final beacon = _FakeDosService();
+      final unsupported = await _operation(beacon).execute(
+        _context(
+          arguments: const {
+            'technique': 'beacon_flood',
+            'interface': 'wlan0',
+            'bssid': 'AA:BB:CC:DD:EE:FF',
+            'confirmed': true,
+          },
+        ),
+      );
+      expect(unsupported.errorOrNull?.code, 'invalid_argument:bssid');
+      expect(beacon.startCalls, 0);
     });
 
     test('rejects interface on a technique that does not declare it', () async {

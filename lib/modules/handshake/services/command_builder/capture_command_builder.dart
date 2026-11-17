@@ -109,13 +109,13 @@ final class AirMonCommandBuilder implements ICaptureCommandBuilder {
       executable: 'aireplay-ng',
       arguments: [
         '--deauth',
-        '5',
+        '10',
         '-a',
         target.bssid,
         _monitorInterface(monitorInterface),
       ],
       summary:
-          'Activo: envía desautenticaciones a «${target.displayName}» para '
+          'Activo: envía 10 desautenticaciones a «${target.displayName}» para '
           'forzar el handshake mientras airodump-ng captura.',
     );
   }

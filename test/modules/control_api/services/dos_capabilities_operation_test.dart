@@ -77,6 +77,21 @@ DosCapabilities _capabilities() {
       ),
     },
     interfaces: const ['eth0'],
+    monitorInterfaces: const ['wlan0mon'],
+    wirelessInterfaces: const [
+      DosWirelessInterface(
+        name: 'wlan0',
+        type: DosWirelessInterfaceType.managed,
+        phy: 'phy0',
+        channel: 6,
+        frequencyMhz: 2437,
+      ),
+      DosWirelessInterface(
+        name: 'wlan0mon',
+        type: DosWirelessInterfaceType.monitor,
+        phy: 'phy0',
+      ),
+    ],
   );
 }
 
@@ -115,7 +130,43 @@ void main() {
       expect(tools, contains('macof'));
       expect(tools, contains('nping'));
       expect(json['interfaces'], const ['eth0']);
+      expect(json['monitorInterfaces'], const ['wlan0mon']);
+      expect(json['wirelessInterfaces'], const [
+        {
+          'name': 'wlan0',
+          'type': 'managed',
+          'phy': 'phy0',
+          'channel': 6,
+          'frequencyMhz': 2437,
+        },
+        {'name': 'wlan0mon', 'type': 'monitor', 'phy': 'phy0'},
+      ]);
+      expect(json['monitorableInterfaces'], const ['wlan0']);
+      expect(json['wirelessInterfaceOptions'], const ['wlan0', 'wlan0mon']);
+      expect(json['iwAvailable'], isTrue);
+      expect(json['wirelessUnavailableReason'], isNull);
       expect(json['techniques'], isA<List<dynamic>>());
+    });
+
+    test('sin interfaz WiFi expone iwAvailable y el motivo', () async {
+      final operation = DosCapabilitiesOperation(
+        _FakeDosService(
+          const DosCapabilities(isRoot: true, interfaces: ['eth0']),
+        ),
+        const DosTechniqueCatalog(),
+      );
+
+      final result = await operation.execute(_context());
+      final json = (result as Success<Map<String, dynamic>>).value;
+
+      expect(json['wirelessInterfaces'], isEmpty);
+      expect(json['monitorableInterfaces'], isEmpty);
+      expect(json['wirelessInterfaceOptions'], isEmpty);
+      expect(json['iwAvailable'], isTrue);
+      expect(
+        json['wirelessUnavailableReason'],
+        contains('No hay interfaz WiFi'),
+      );
     });
 
     test(

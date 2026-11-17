@@ -246,7 +246,7 @@ void main() {
       expect(deauth.executable, 'aireplay-ng');
       expect(deauth.arguments, [
         '--deauth',
-        '5',
+        '10',
         '-a',
         'aa:bb:cc:dd:ee:ff',
         'wlan1mon',

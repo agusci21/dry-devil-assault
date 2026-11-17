@@ -20,15 +20,20 @@ import 'package:dry_devil/modules/remote_ui/screens/dos_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/services/ui_screen_definition.dart';
 
 final class _FakeDosService implements IDosService {
-  _FakeDosService(this.capabilities);
+  _FakeDosService(this.capabilities, {this.capabilityFailures = 0});
 
   final DosCapabilities capabilities;
+  int capabilityFailures;
   int startCalls = 0;
 
   @override
   Future<CheckDosCapabilitiesOutput> checkCapabilities(
     CheckDosCapabilitiesInput input,
   ) async {
+    if (capabilityFailures > 0) {
+      capabilityFailures--;
+      return const CheckDosCapabilitiesFailed(GenericError());
+    }
     return CheckDosCapabilitiesSuccess(capabilities);
   }
 
@@ -64,6 +69,16 @@ DosCapabilities _capabilities() {
     },
     interfaces: const ['eth0', 'wlan0'],
     monitorInterfaces: const ['wlan0mon'],
+    wirelessInterfaces: const [
+      DosWirelessInterface(
+        name: 'wlan0',
+        type: DosWirelessInterfaceType.managed,
+      ),
+      DosWirelessInterface(
+        name: 'wlan0mon',
+        type: DosWirelessInterfaceType.monitor,
+      ),
+    ],
   );
 }
 
@@ -238,6 +253,60 @@ void main() {
       expect(_find(root, 'dos.start')!.props['enabled'], isTrue);
     });
 
+    test(
+      'deauth_flood elige interfaz WiFi, MACs editables y avisa monitor',
+      () async {
+        final screen = DosUiScreen(
+          service: _FakeDosService(_capabilities()),
+          catalog: const DosTechniqueCatalog(),
+        );
+        final state = screen.createState() as DosUiState;
+        await screen.initialize(state);
+
+        final result = await _change(
+          screen,
+          state,
+          'technique',
+          'deauth_flood',
+        );
+        expect(result.error, isNull);
+        final root = result.screen!.root;
+
+        expect(_find(root, 'target'), isNull);
+        final interfaceField = _find(root, 'param:interface')!;
+        expect(interfaceField.props['kind'], 'enum');
+        final choices = interfaceField.props['choices'] as List;
+        final labels = <String, String>{
+          for (final choice in choices)
+            (choice as Map)['value'] as String: choice['label'] as String,
+        };
+        expect(labels.keys, containsAll(['wlan0', 'wlan0mon']));
+        expect(labels['wlan0'], contains('se cambiará a modo monitor'));
+        expect(labels['wlan0mon'], contains('ya en modo monitor'));
+
+        final bssid = _find(root, 'param:bssid')!;
+        expect(bssid.props['kind'], 'text');
+        expect(bssid.props['format'], 'mac');
+        expect(bssid.props['bytes'], 6);
+        expect(bssid.props['separator'], ':');
+        final client = _find(root, 'param:client')!;
+        expect(client.props['kind'], 'text');
+        expect(client.props['format'], 'mac');
+        expect(_find(root, 'dos-monitor-notice'), isNotNull);
+
+        final beacon = await _change(
+          screen,
+          state,
+          'technique',
+          'beacon_flood',
+        );
+        final beaconRoot = beacon.screen!.root;
+        expect(_find(beaconRoot, 'target'), isNull);
+        expect(_find(beaconRoot, 'param:bssid'), isNull);
+        expect(_find(beaconRoot, 'param:client'), isNull);
+      },
+    );
+
     test('dhcp_starvation sin interfaz mantiene Iniciar deshabilitado y '
         'devuelve un error claro', () async {
       final service = _FakeDosService(_capabilities());
@@ -310,6 +379,108 @@ void main() {
       final accepted = await _change(screen, state, 'param:interface', 'wlan0');
       expect(accepted.error, isNull);
       expect(state.params['interface'], 'wlan0');
+    });
+
+    test('las técnicas muestran aviso de riesgo y motivo visible', () async {
+      final screen = DosUiScreen(
+        service: _FakeDosService(_capabilities()),
+        catalog: const DosTechniqueCatalog(),
+      );
+      final state = screen.createState() as DosUiState;
+      await screen.initialize(state);
+
+      final result = await _change(screen, state, 'technique', 'arp_flood');
+      final root = result.screen!.root;
+
+      final risk = _find(root, 'dos-risk');
+      expect(risk, isNotNull);
+      expect(risk!.props['message'], startsWith('Riesgo Alto:'));
+      final readiness = _find(root, 'dos-readiness');
+      expect(readiness, isNotNull);
+      expect(
+        readiness!.props['message'],
+        'Selecciona un objetivo antes de iniciar.',
+      );
+
+      final medium = await _change(screen, state, 'technique', 'http_flood');
+      final mediumRisk = _find(medium.screen!.root, 'dos-risk');
+      expect(mediumRisk, isNotNull);
+      expect(mediumRisk!.props['message'], startsWith('Riesgo Medio:'));
+    });
+
+    test('rechaza el BSSID todo ceros como el panel local', () async {
+      final service = _FakeDosService(_capabilities());
+      final screen = DosUiScreen(
+        service: service,
+        catalog: const DosTechniqueCatalog(),
+      );
+      final state = screen.createState() as DosUiState;
+      await screen.initialize(state);
+      await _change(screen, state, 'technique', 'deauth_flood');
+
+      await _change(screen, state, 'param:bssid', '00:00:00:00:00:00');
+      final root = screen.build(state).root;
+      expect(_find(root, 'dos.start')!.props['enabled'], isFalse);
+
+      final pressed = await _press(screen, state);
+      expect(
+        _find(pressed.screen!.root, 'dos-error')!.props['message'],
+        'Completa el BSSID del punto de acceso.',
+      );
+      expect(service.startCalls, 0);
+
+      final valid = await _change(
+        screen,
+        state,
+        'param:bssid',
+        '02:00:00:00:00:01',
+      );
+      expect(_find(valid.screen!.root, 'dos.start')!.props['enabled'], isTrue);
+    });
+
+    test('tras finalizar exige Nueva prueba antes de reiniciar', () async {
+      final screen = DosUiScreen(
+        service: _FakeDosService(_capabilities()),
+        catalog: const DosTechniqueCatalog(),
+      );
+      final state = screen.createState() as DosUiState;
+      await screen.initialize(state);
+      await _change(screen, state, 'technique', 'arp_flood');
+      await _change(screen, state, 'target', '192.168.1.2');
+
+      state.phase = DosUiPhase.finished;
+      final root = screen.build(state).root;
+      expect(_find(root, 'dos.start')!.props['enabled'], isFalse);
+      expect(_find(root, 'dos.reset'), isNotNull);
+      expect(_find(root, 'dos-ack-required'), isNotNull);
+
+      final pressed = await _press(screen, state);
+      expect(
+        _find(pressed.screen!.root, 'dos-error')!.props['message'],
+        contains('Nueva prueba'),
+      );
+    });
+
+    test('un probe fallido permite reintentar y reinicializa', () async {
+      final service = _FakeDosService(_capabilities(), capabilityFailures: 1);
+      final screen = DosUiScreen(
+        service: service,
+        catalog: const DosTechniqueCatalog(),
+      );
+      final state = screen.createState() as DosUiState;
+      await screen.initialize(state);
+
+      expect(state.phase, DosUiPhase.failed);
+      expect(state.capabilities, isNull);
+      final root = screen.build(state).root;
+      expect(_find(root, 'dos.start')!.props['enabled'], isTrue);
+      expect(_find(root, 'dos-ack-required'), isNull);
+      expect(_find(root, 'dos.reset'), isNull);
+
+      final retried = await _press(screen, state);
+      expect(state.phase, DosUiPhase.configuring);
+      expect(state.capabilities, isNotNull);
+      expect(_find(retried.screen!.root, 'dos-error'), isNull);
     });
   });
 }

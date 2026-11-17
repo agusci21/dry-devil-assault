@@ -1,22 +1,31 @@
 #!/usr/bin/env bash
 #
-# Copia el .deb arm64 a la Raspberry Pi y lo instala.
+# Copia el .deb de la arquitectura remota (amd64 o arm64) a la Raspberry Pi /
+# equipo Linux y lo instala.
 #
 # Uso:
 #   ./scripts/copy_and_install_in_raspi.sh [usuario@host]
 #
 # Variables de entorno:
-#   RASPI_HOST  usuario@host destino   (por defecto faci@faci-pi-zero.local)
+#   RASPI_HOST  usuario@host destino   (por defecto faci@faci-pi-zero.local);
+#               acepta un alias de ~/.ssh/config
 #   DEB_DIR  directorio de los .deb (por defecto dist)
 #   FORCE    si vale 1, reinstala aunque el hash coincida (por defecto 0)
 #
+# Arquitectura:
+#   Se consulta `dpkg --print-architecture` en el host remoto y se instala el
+#   .deb correspondiente (amd64, arm64). Si el host responde con otra
+#   arquitectura, o no hay .deb para ella en DEB_DIR, el script aborta sin
+#   instalar y sugiere cómo compilarlo.
+#
 # Versionado y criterio de hash:
-#   ./scripts/buildx.sh autogenera la versión `<base>+<UTC stamp>.g<hash12>`,
+#   ./scripts/build-deb-package.sh autogenera la versión
+#   `<base>+<UTC stamp>.g<hash12>`,
 #   p. ej. 0.1.2+20261028T111148Z.gad6bf0b9af9d, y el paquete se llama
 #   dry_devil_<version>_<arch>.deb. <hash12> es el hash determinista de
 #   `lib/` + `pubspec.yaml` + `pubspec.lock` y se repite literalmente en la
 #   versión instalada, así que un .deb es "el mismo build" si su hash coincide
-#   con el de la versión instalada en la Pi.
+#   con el de la versión instalada en el host remoto.
 #   Los .deb antiguos sin `.g<hash>` no tienen hash que comparar: se instalan
 #   siempre (nunca producen un skip falso). `FORCE=1` fuerza reinstalar aunque
 #   el hash coincida.
@@ -39,43 +48,9 @@ FORCE="${FORCE:-0}"
 
 if [[ ! -d "$DEB_DIR" ]]; then
   echo "No existe el directorio ${DEB_DIR}." >&2
-  echo "Genera el paquete con: PLATFORMS=linux/arm64 ./scripts/buildx.sh" >&2
+  echo "Genera el paquete con: ./scripts/build-deb-package.sh" >&2
   exit 1
 fi
-
-# Coge el .deb arm64 más reciente, incluso si Buildx lo dejó en dist/ o en
-# dist/linux_arm64/. Antes se miraba solo dist/linux_arm64 y podía instalar un
-# paquete viejo. `|| true`: sin .deb, dd_latest_deb devuelve 1 y el mensaje de
-# abajo explica qué hacer.
-DEB="$(dd_latest_deb "$DEB_DIR" arm64 || true)"
-
-if [[ -z "$DEB" || ! -f "$DEB" ]]; then
-  echo "No se encontró ningún dry_devil_*_arm64.deb en ${DEB_DIR}." >&2
-  echo "Genera el paquete con: PLATFORMS=linux/arm64 ./scripts/buildx.sh" >&2
-  exit 1
-fi
-
-# Versión del paquete elegido: metadata real del .deb si hay dpkg-deb; si no
-# está o falla, se deduce del nombre dry_devil_<version>_arm64.deb.
-DEB_NAME="$(basename -- "$DEB")"
-DEB_VERSION=""
-if command -v dpkg-deb >/dev/null 2>&1; then
-  DEB_VERSION="$(dpkg-deb -f "$DEB" Version 2>/dev/null || true)"
-  DEB_VERSION="${DEB_VERSION%%$'\n'*}"
-  DEB_VERSION="${DEB_VERSION//$'\r'/}"
-  DEB_VERSION="${DEB_VERSION//$'\0'/}"
-  DEB_VERSION="${DEB_VERSION#"${DEB_VERSION%%[![:space:]]*}"}"
-  DEB_VERSION="${DEB_VERSION%"${DEB_VERSION##*[![:space:]]}"}"
-fi
-if [[ -z "$DEB_VERSION" && "$DEB_NAME" =~ ^dry_devil_(.+)_[^_]+\.deb$ ]]; then
-  DEB_VERSION="${BASH_REMATCH[1]}"
-fi
-
-# Hash del build local. Vacío si la versión no lleva `.g<hash>` (paquete viejo
-# o VERSION fijada a mano): en ese caso no hay skip posible.
-LOCAL_HASH="$(dd_hash_from_version "$DEB_VERSION")"
-
-REMOTE_DEB="/tmp/$(basename -- "$DEB")"
 
 # Reutiliza una sola conexión SSH (ControlMaster) para no pedir la contraseña
 # tres veces: comprobación + scp + instalación.
@@ -101,11 +76,11 @@ trap cleanup EXIT
 
 echo "→ Comprobando arquitectura de ${RASPI_HOST} ..."
 # -T (sin pseudo-terminal): con -t la salida remota acaba en CRLF y la
-# comparación con "arm64" fallaría.
+# comparación con la arquitectura esperada fallaría.
 if ! SSH_OUT="$(ssh -T "${SSH_COMMON[@]}" "$RASPI_HOST" 'dpkg --print-architecture')"; then
   echo "No se pudo conectar por SSH a ${RASPI_HOST}." >&2
   echo "¿Está encendida y resuelve el nombre? Prueba:" >&2
-  echo "  RASPI_HOST=faci@faci-pi-zero.local $0" >&2
+  echo "  RASPI_HOST=${RASPI_HOST} $0" >&2
   echo "Si usas clave SSH: ssh-copy-id ${RASPI_HOST}" >&2
   exit 1
 fi
@@ -121,11 +96,52 @@ if [[ -z "$REMOTE_ARCH" ]]; then
   echo "No pude determinar la arquitectura de ${RASPI_HOST}." >&2
   exit 1
 fi
-if [[ "$REMOTE_ARCH" != "arm64" ]]; then
-  echo "La Pi responde como '${REMOTE_ARCH}', pero el .deb es arm64." >&2
-  echo "Hace falta Raspberry Pi OS de 64 bits (arm64)." >&2
+
+# Solo se publican .deb para amd64 y arm64. Cualquier otra arquitectura remota
+# (armhf, i386, …) no tiene paquete y no debe intentarse instalar.
+case "$REMOTE_ARCH" in
+  amd64 | arm64) ;;
+  *)
+    echo "✗ arquitectura remota no soportada: ${REMOTE_ARCH}" >&2
+    echo "Dry Devil se empaqueta para amd64 y arm64." >&2
+    echo "Compila el paquete con: ./scripts/build-deb-package.sh" >&2
+    exit 1
+    ;;
+esac
+
+# Coge el .deb de la arquitectura remota más reciente, incluso si Buildx lo
+# dejó en dist/ o en dist/linux_<arch>/. Antes se miraba solo un subdirectorio y
+# podía instalar un paquete viejo. `|| true`: sin .deb, dd_latest_deb devuelve 1
+# y el mensaje de abajo explica qué hacer.
+DEB="$(dd_latest_deb "$DEB_DIR" "$REMOTE_ARCH" || true)"
+
+if [[ -z "$DEB" || ! -f "$DEB" ]]; then
+  echo "No se encontró ningún dry_devil_*_${REMOTE_ARCH}.deb en ${DEB_DIR}." >&2
+  echo "Genera el paquete con: PLATFORMS=linux/${REMOTE_ARCH} ./scripts/build-deb-package.sh" >&2
   exit 1
 fi
+
+# Versión del paquete elegido: metadata real del .deb si hay dpkg-deb; si no
+# está o falla, se deduce del nombre dry_devil_<version>_<arch>.deb.
+DEB_NAME="$(basename -- "$DEB")"
+DEB_VERSION=""
+if command -v dpkg-deb >/dev/null 2>&1; then
+  DEB_VERSION="$(dpkg-deb -f "$DEB" Version 2>/dev/null || true)"
+  DEB_VERSION="${DEB_VERSION%%$'\n'*}"
+  DEB_VERSION="${DEB_VERSION//$'\r'/}"
+  DEB_VERSION="${DEB_VERSION//$'\0'/}"
+  DEB_VERSION="${DEB_VERSION#"${DEB_VERSION%%[![:space:]]*}"}"
+  DEB_VERSION="${DEB_VERSION%"${DEB_VERSION##*[![:space:]]}"}"
+fi
+if [[ -z "$DEB_VERSION" && "$DEB_NAME" =~ ^dry_devil_(.+)_[^_]+\.deb$ ]]; then
+  DEB_VERSION="${BASH_REMATCH[1]}"
+fi
+
+# Hash del build local. Vacío si la versión no lleva `.g<hash>` (paquete viejo
+# o VERSION fijada a mano): en ese caso no hay skip posible.
+LOCAL_HASH="$(dd_hash_from_version "$DEB_VERSION")"
+
+REMOTE_DEB="/tmp/${DEB_NAME}"
 
 # Versión instalada (misma sesión ControlMaster). El `|| true` remoto evita
 # fallar si el paquete no está instalado; el `if` local evita que set -e

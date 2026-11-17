@@ -16,6 +16,7 @@ import 'package:dry_devil/modules/dos/components/dos_panel/steps/dos_technique_s
 import 'package:dry_devil/modules/dos/components/dos_panel/widgets/dos_error_message.dart';
 import 'package:dry_devil/modules/dos/components/dos_panel/widgets/dos_execution_view.dart';
 import 'package:dry_devil/modules/dos/entities/dos_capabilities.dart';
+import 'package:dry_devil/modules/dos/entities/dos_family.dart';
 import 'package:dry_devil/modules/dos/entities/dos_requirement.dart';
 import 'package:dry_devil/modules/dos/entities/dos_technique_spec.dart';
 import 'package:dry_devil/modules/dos/services/catalog/dos_technique_catalog.dart';
@@ -184,6 +185,9 @@ List<String> _interfaceOptions(
   DosTechniqueSpec spec,
 ) {
   if (capabilities == null) return const [];
+  if (spec.family == DosFamily.wireless) {
+    return capabilities.wirelessInterfaceOptions;
+  }
   return spec.requires(DosRequirement.monitorMode)
       ? capabilities.monitorInterfaces
       : capabilities.interfaces;

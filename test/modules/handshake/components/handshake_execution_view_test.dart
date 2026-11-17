@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:dry_devil/core/errors/app_error.dart';
+import 'package:dry_devil/core/widgets/dd_alert.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_cubit.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_state.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/widgets/handshake_event_view.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/widgets/handshake_execution_view.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_event.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_injection_status.dart';
+import 'package:dry_devil/modules/handshake/entities/handshake_injection_status_notifier.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_session.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_step.dart';
 import 'package:dry_devil/modules/handshake/entities/wifi_access_point.dart';
@@ -290,5 +293,82 @@ void main() {
       ),
     );
     expect(find.text('Sin eventos'), findsOneWidget);
+  });
+
+  testWidgets('shows the injection warning only while it is a warning', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(480, 320));
+    final handle = FakeProcessHandle();
+    final notifier = HandshakeInjectionStatusNotifier(
+      const HandshakeInjectionStatus(
+        phase: HandshakeInjectionPhase.testing,
+        message: 'Probando deauth',
+      ),
+    );
+    addTearDown(notifier.dispose);
+    final session = HandshakeSession(
+      pcapngPath: '/tmp/capture.pcapng',
+      hashPath: '/tmp/capture.hc22000',
+      stdoutLines: handle.stdoutLines,
+      stderrLines: handle.stderrLines,
+      exitCode: handle.exitCode,
+      stop: handle.kill,
+      injectionStatus: notifier,
+    );
+    final service = FakeHandshakeService()
+      ..captureOutput = StartHandshakeCaptureSuccess(session);
+    final cubit = HandshakeCubit(
+      service: service,
+      historyService: FakeHandshakeHistoryService(),
+      parser: const HandshakeParser(),
+    );
+    await cubit.initialize();
+    cubit.selectAccessPoint(target);
+    cubit.goToStep(HandshakeStep.confirm);
+    await cubit.start();
+    await tester.pumpWidget(wrap(HandshakeExecutionView(cubit: cubit)));
+    await tester.pump();
+    expect(find.byType(DdAlert), findsNothing);
+
+    notifier.value = const HandshakeInjectionStatus(
+      phase: HandshakeInjectionPhase.retrying,
+      message: 'Reintentando deauth',
+    );
+    await tester.pump();
+    expect(
+      find.descendant(
+        of: find.byType(DdAlert),
+        matching: find.text('Reintentando deauth'),
+      ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+
+    notifier.value = const HandshakeInjectionStatus(
+      phase: HandshakeInjectionPhase.active,
+      message: 'Deauth activo',
+    );
+    await tester.pump();
+    expect(find.byType(DdAlert), findsNothing);
+
+    notifier.value = const HandshakeInjectionStatus(
+      phase: HandshakeInjectionPhase.passive,
+      message: 'Sin deauth, captura pasiva',
+    );
+    await tester.pump();
+    expect(
+      find.descendant(
+        of: find.byType(DdAlert),
+        matching: find.text('Sin deauth, captura pasiva'),
+      ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+
+    cubit.stop();
+    await handle.finish(0);
+    await tester.pump();
+    await cubit.close();
   });
 }

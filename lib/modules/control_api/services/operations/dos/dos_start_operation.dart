@@ -6,10 +6,12 @@ import 'package:dry_devil/modules/control_api/entities/control_argument_schema.d
 import 'package:dry_devil/modules/control_api/entities/operation_descriptor.dart';
 import 'package:dry_devil/modules/control_api/services/operations/control_arguments.dart';
 import 'package:dry_devil/modules/control_api/services/operations/i_control_operation.dart';
+import 'package:dry_devil/modules/dos/entities/dos_family.dart';
 import 'package:dry_devil/modules/dos/entities/dos_param_spec.dart';
 import 'package:dry_devil/modules/dos/entities/dos_run_config.dart';
 import 'package:dry_devil/modules/dos/entities/dos_technique_spec.dart';
 import 'package:dry_devil/modules/dos/services/catalog/dos_technique_catalog.dart';
+import 'package:dry_devil/modules/dos/services/command_builder/dos_argv_support.dart';
 import 'package:dry_devil/modules/dos/services/i_dos_service.dart';
 import 'package:dry_devil/modules/dos/services/input_output/start_dos_attack/start_dos_attack_input.dart';
 import 'package:dry_devil/modules/dos/services/input_output/start_dos_attack/start_dos_attack_output.dart';
@@ -50,6 +52,8 @@ final class DosStartOperation implements IControlOperation {
     'sourceIp',
     'interface',
     'count',
+    'bssid',
+    'client',
   };
 
   static const _descriptor = ControlActionDescriptor(
@@ -64,7 +68,7 @@ final class DosStartOperation implements IControlOperation {
       ),
       ControlArgumentSchema(
         name: 'target',
-        label: 'Objetivo (IP o host; DHCP starvation y MAC flood no lo usan)',
+        label: 'Objetivo (IP o host; DHCP/MAC flood e inalámbrico no lo usan)',
         type: ControlArgumentType.string,
         defaultValue: '',
       ),
@@ -72,6 +76,16 @@ final class DosStartOperation implements IControlOperation {
         name: 'interface',
         label: 'Interfaz de red',
         type: ControlArgumentType.string,
+      ),
+      ControlArgumentSchema(
+        name: 'bssid',
+        label: 'BSSID del AP (MAC aa:bb:cc:dd:ee:ff)',
+        type: ControlArgumentType.mac,
+      ),
+      ControlArgumentSchema(
+        name: 'client',
+        label: 'MAC del cliente a expulsar (vacío = todos)',
+        type: ControlArgumentType.mac,
       ),
       ControlArgumentSchema(
         name: 'port',
@@ -266,7 +280,11 @@ final class DosStartOperation implements IControlOperation {
     final targetResult = context.arguments.string('target', fallback: '');
     if (targetResult is Failure<String>) return Failure(targetResult.error);
     final target = (targetResult as Success<String>).value.trim();
-    if (spec.requiresTarget && target.isEmpty) {
+    // Wireless techniques take the AP/client MACs as parameters instead of a
+    // host target, matching the local panel.
+    final requiresTarget =
+        spec.requiresTarget && spec.family != DosFamily.wireless;
+    if (requiresTarget && target.isEmpty) {
       return const Failure(InvalidOperation('invalid_argument:target'));
     }
 
@@ -341,10 +359,25 @@ final class DosStartOperation implements IControlOperation {
           );
           if (result is Failure<bool>) return Failure(result.error);
           params[param.name] = (result as Success<bool>).value;
+        case DosParamType.mac:
+          final result = arguments.string(
+            param.name,
+            fallback: param.defaultValue?.toString() ?? '',
+          );
+          if (result is Failure<String>) return Failure(result.error);
+          final value = (result as Success<String>).value.trim();
+          // An empty optional MAC means "unset"; a required one is invalid.
+          if (value.isEmpty
+              ? param.required
+              : !DosArgvSupport.isUsableMac(value)) {
+            return Failure<Map<String, Object?>>(
+              InvalidOperation('dos_invalid_${param.name}'),
+            );
+          }
+          params[param.name] = value;
         case DosParamType.choice:
         case DosParamType.ip:
         case DosParamType.interface:
-        case DosParamType.mac:
         case DosParamType.payload:
           final result = arguments.string(
             param.name,

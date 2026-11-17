@@ -6,20 +6,21 @@
 
 ## Estado actual
 
-**Backend real L4, L7 y recursos con opciones avanzadas, SDUI/control API y
-entrada híbrida, 2026-11-13.** Están implementados el modelo de dominio, el
+**Backend real L4, L7, recursos e inalámbrico v1, con SDUI/control API y
+entrada híbrida, 2026-11-16.** Están implementados el modelo de dominio, el
 catálogo de las 18 técnicas, los builders de argv, `DosService` real,
 `DosToolProbe`, `DosRepository`, `DosProcessSupervisor`,
-`DosHistoryRepository` con Hive, el `DosCubit`, la pantalla local `DosPanel` y
-el registro en DI/shell.
+`MonitorModeManager` con lease runtime, `DosHistoryRepository` con Hive, el
+`DosCubit`, la pantalla local `DosPanel` y el registro en DI/shell.
 
-- **Ejecución real para `DosFamily.transport`, `DosFamily.application` y
-  `DosFamily.resource`:**
+- **Ejecución real para `DosFamily.transport`, `DosFamily.application`,
+  `DosFamily.resource` y `DosFamily.wireless`:**
   `syn_flood`, `udp_flood` e `icmp_flood` con `hping3`; `tcp_connect_flood`
   con `nping` (paquete `nmap`); `http_flood` con `siege`; `slowloris`,
   `slow_read` y `slow_post` con `slowhttptest`; `dhcp_starvation` con
   `yersinia`, `arp_flood` con `arping`, `mac_flood` con `macof` y
-  `tcp_exhaustion` con `nping`.
+  `tcp_exhaustion` con `nping`; `deauth_flood` con `aireplay-ng`,
+  `auth_flood` y `beacon_flood` con `mdk4`.
 - **Opciones avanzadas L4:** `flood`, `randSource`, `portSweep`, `tcpFlag`
   (`syn`/`ack`/`fin`/`rst`/`push`/`urg`/`xmas`/`ymas`), `dataSize`, `ttl`,
   `sourcePort`, `window`, `fragment` y `tos` en `hping3`; `sourceIp`,
@@ -46,19 +47,32 @@ el registro en DI/shell.
   `highRiskAcknowledged` en DoS ni checkbox de autorización en Router Audit. La
   autorización se declara en el `README` raíz y la acción `Iniciar` en el app
   bar es la confirmación.
-- Las familias inalámbrico y amplificación siguen declaradas en el
-  catálogo, pero quedan **deshabilitadas** con
-  `DosTechniqueCatalog.pendingBackendReason` (`Backend pendiente para esta
+- **Inalámbrico v1:** `deauth_flood` ejecuta
+  `aireplay-ng --deauth 0 -a <bssid> [-c <cliente>] <iface_monitor>`;
+  `auth_flood`, `mdk4 <iface_monitor> a [-a <bssid>]`; `beacon_flood`,
+  `mdk4 <iface_monitor> b`. La interfaz se elige entre las WiFi gestionadas o
+  las que ya están en monitor (`wirelessInterfaceOptions`). El gestor activa y
+  restaura el modo monitor bajo un **lease runtime**; si la interfaz ya estaba
+  en monitor, no la toca. Requiere root, `iw`, una interfaz WiFi y el binario.
+  `deauth_flood` exige BSSID; `auth_flood` lo acepta opcional (sin BSSID, `mdk4`
+  elige AP visibles); `beacon_flood` no usa BSSID. La MAC
+  `00:00:00:00:00:00` se rechaza. DoS no captura ni escanea: no abre captura,
+  no elige canal y no hace channel hopping.
+- **Amplificación** sigue declarada en el catálogo, pero queda **deshabilitada**
+  con `DosTechniqueCatalog.pendingBackendReason` (`Backend pendiente para esta
   familia.`).
 - El probe real usa `id -u` y `which` para `hping3`, `nping`, `siege`,
-  `slowhttptest`, `yersinia`, `arping` y `macof`, con versión tolerante
-  (`--version`/`-v`/`-V` y `-h` para `slowhttptest`/`macof`, que puede no
-  soportar un flag de versión). Un binario ausente es un estado normal, no un
-  fallo.
+  `slowhttptest`, `yersinia`, `arping`, `macof`, `mdk4` y `aireplay-ng`, con
+  versión tolerante (`--version`/`-v`/`-V` y `-h` para `slowhttptest`/`macof`,
+  que puede no soportar un flag de versión). Además ejecuta `ip link` (con
+  fallback a `/sys/class/net`) e `iw dev` para listar interfaces WiFi, tipo,
+  phy y canal. Un binario ausente es un estado normal, no un fallo.
 - Root es requisito de las cuatro técnicas L4, de las cuatro de recursos y de
-  las de inalámbrico; las L7 solo requieren objetivo/URL. `hping3`, `nping`,
-  `siege`, `slowhttptest`, `yersinia`, `arping` o `macof` pueden no estar
-  instalados; en ese caso sus técnicas aparecen deshabilitadas con el motivo.
+  las tres de inalámbrico; las L7 solo requieren objetivo/URL. `hping3`,
+  `nping`, `siege`, `slowhttptest`, `yersinia`, `arping`, `macof`, `mdk4` o
+  `aireplay-ng` pueden no estar instalados; en ese caso sus técnicas aparecen
+  deshabilitadas con el motivo. Para inalámbrico también faltan `iw` o una
+  interfaz WiFi: el motivo de `wirelessUnavailableReason` lo explica.
 - El supervisor mantiene **una sola sesión**, limita la consola a 20 líneas/s,
   corta por duración y detiene con `interrupt()` (SIGINT). `DosRepository`
   arranca con `IDetachedProcessRunner.startDetached` cuando está disponible
@@ -66,7 +80,8 @@ el registro en DI/shell.
   `Process.killPid(-pid, signal)`; si no, usa `IProcessRunner.start` y señales
   directas. Así no quedan workers huérfanos de `siege`/`slowhttptest`. Si el
   proceso no sale en 3 s, fuerza SIGKILL con `forceKill()` y espera 1 s más. El
-  total (4 s) queda dentro del timeout de 5 s de `AppShutdownCoordinator`.
+  total (4 s) queda dentro del timeout de 15 s de `AppShutdownCoordinator`, que
+  también cubre la restauración del monitor.
 - El historial persiste en la caja Hive `dos_history`, con retención de 50
   registros y lectura tolerante (`DosRunRecord.fromJson`).
 - No se exponen payloads en logs ni en el historial.
@@ -74,28 +89,33 @@ el registro en DI/shell.
   hostname ni vhost); SDUI y control API sí aceptan un host. Activar `tls` no
   autoconmuta el puerto: el operador elige 443 a mano.
 - **Provisioning:** `SoftwareToolId` incluye `hping3`, `nping` (paquete `nmap`),
-  `siege`, `slowhttptest`, y las opcionales de recursos `yersinia`, `arping`
-  (paquete `iputils-arping`) y `macof` (paquete `dsniff`). `setup_dry_devil.sh`
-  las instala y `packaging/DEBIAN/control` las suma a `Recommends` o `Suggests`
-  (no a `Depends`). Faltar una herramienta opcional no impide arrancar: solo
-  deshabilita sus técnicas. Las herramientas de inalámbrico y amplificación
-  siguen pendientes.
+  `siege`, `slowhttptest`, las opcionales de recursos `yersinia`, `arping`
+  (paquete `iputils-arping`) y `macof` (paquete `dsniff`), y las de inalámbrico
+  `mdk4` y `aireplay-ng` (paquete `aircrack-ng`). `packaging/DEBIAN/control` pone
+  `mdk4` y `aircrack-ng` en `Depends`; `iw` sigue en `Recommends` junto a
+  `hping3`, `siege` y `slowhttptest`. `setup_dry_devil.sh` instala `mdk4` y
+  `aircrack-ng` (ver [`plan.md`](plan.md) §10). Faltar una herramienta opcional
+  no impide arrancar: solo deshabilita sus técnicas.
 
 `MockDosService` sigue en el árbol como referencia/smoke, pero **ya no se
 registra en producción**: `IoC` inyecta `DosService`. Ver [`plan.md`](plan.md)
-para el alcance de inalámbrico y amplificación.
+para el alcance de inalámbrico v1 y amplificación.
 
 ## Flujo de usuario
 
 1. El operador elige la familia (L4, L7, recursos, inalámbrico o amplificación).
-2. El catálogo filtra las técnicas. Inalámbrico y amplificación aparecen
-   deshabilitadas con el motivo; dentro de transporte, aplicación y recursos,
-   una técnica se deshabilita si falta root o el binario.
+2. El catálogo filtra las técnicas. Solo amplificación aparece deshabilitada con
+   `Backend pendiente para esta familia.`. Dentro de transporte, aplicación,
+   recursos e inalámbrico, una técnica se deshabilita si falta root, el binario,
+   `iw` o una interfaz WiFi.
 3. Se configura el objetivo. Para L4 es una IP y, cuando aplica, un puerto;
    para L7, la misma IP con puerto HTTP(S), ruta y `tls`. En recursos se elige
    la interfaz y, para `arp_flood`/`tcp_exhaustion`, la IP objetivo (DHCP y MAC
-   flood no usan IP). La IP arranca en la IP local detectada (RFC1918 si hay);
-   si el operador la edita, la detección no la vuelve a pisar.
+   flood no usan IP). En inalámbrico se elige la interfaz de
+   `wirelessInterfaceOptions` («Ya en modo monitor» o «Se cambiará a modo
+   monitor») y el BSSID/cliente con el selector de MAC; no hay IP objetivo. La
+   IP arranca en la IP local detectada (RFC1918 si hay); si el operador la
+   edita, la detección no la vuelve a pisar.
 4. Se ajustan los parámetros declarativos (`DosParamSpec`): para L4, duración,
    tasa y, en **Opciones avanzadas**, los flags de la sección
    [Builders y seguridad](#builders-y-seguridad); para L7, puerto, ruta, TLS,
@@ -108,8 +128,8 @@ para el alcance de inalámbrico y amplificación.
 6. La ejecución real muestra la consola en vivo y el estado; la acción
    `Detener` vive en el app bar, no en el cuerpo ni en el footer. El supervisor
    corta con SIGINT y, si hace falta, fuerza SIGKILL dentro de los 4 s de gracia
-   (por debajo del timeout de 5 s del apagado); el corte por duración también
-   termina la sesión.
+   (por debajo del timeout de 15 s del apagado, que también cubre la
+   restauración del monitor); el corte por duración también termina la sesión.
 7. Al terminar queda un registro en el historial Hive **sin payloads**, con los
    flags y parámetros operativos en `options`.
 
@@ -213,7 +233,7 @@ estado `running` con la acción `Detener`.
 | Transporte | `syn_flood`, `udp_flood`, `icmp_flood`, `tcp_connect_flood` | **Backend real** |
 | Aplicación | `http_flood`, `slowloris`, `slow_read`, `slow_post` | **Backend real** |
 | Recursos | `dhcp_starvation`, `arp_flood`, `mac_flood`, `tcp_exhaustion` | **Backend real** |
-| Inalámbrico | `deauth_flood`, `auth_flood`, `beacon_flood` | Declaradas; backend pendiente |
+| Inalámbrico | `deauth_flood`, `auth_flood`, `beacon_flood` | **Backend real (v1)** |
 | Amplificación | `dns_amplification`, `ntp_amplification`, `memcached_amplification` | Declaradas; backend pendiente |
 
 Defaults conservadores: **duración 30 s**, **tasa 100 pps** (conn/s en L7),
@@ -253,6 +273,14 @@ allá de esos límites.
   `nping --tcp-connect -p <port> --rate <rate> -c <count> <host>` (agotamiento
   TCP). `duration` no se emite al binario: la corta el supervisor. DHCP/ARP/MAC
   exigen interfaz y root; `tcp_exhaustion` solo root.
+- Inalámbrico recibe **la interfaz ya en modo monitor**; el builder no conmuta
+  el adaptador. `deauth_flood` emite
+  `aireplay-ng --deauth 0 -a <bssid> [-c <cliente>] <iface_monitor>`;
+  `auth_flood`, `mdk4 <iface_monitor> a [-a <bssid>]`; `beacon_flood`,
+  `mdk4 <iface_monitor> b`. `bssid` y `client` se validan como MAC
+  (`aa:bb:cc:dd:ee:ff`) y la MAC todo ceros se rechaza. `duration` no se emite:
+  la corta el supervisor. La interfaz se valida contra
+  `wirelessInterfaceOptions`, no contra la lista genérica de interfaces.
 - Amplificación no acepta hex libre: un `payload` de tipo payload elige
   `dns_any`, `ntp_monlist` o `memcached_stats` y el builder emite `-E` con una
   ruta simulada (`dry-devil-payloads/<payload>.bin`). La familia sigue
@@ -334,18 +362,17 @@ saturado.
 
 El apagado global ya está cubierto: `DosProcessSupervisor.dispose()` se registra
 en `IAppShutdownCoordinator`; si hay una sesión activa la detiene con SIGINT y
-fuerza SIGKILL dentro del timeout de 5 s.
+fuerza SIGKILL dentro del timeout de 15 s, que también cubre la restauración del
+monitor.
 
-1. Backend real de las familias inalámbrico y amplificación; hoy están
-   declaradas y deshabilitadas con `Backend pendiente para esta familia.`. Sus
-   herramientas (`mdk4`, `aireplay-ng`) también siguen pendientes de
-   provisioning.
-2. Cobertura de las opciones de los binarios de esas familias cuando exista
-   backend. La cobertura de L4/L7, la de recursos y la entrada híbrida ya están
-   implementadas; ver [`technical-debt.md`](technical-debt.md) §2 y §3.
+1. Backend real de amplificación; hoy está declarada y deshabilitada con
+   `Backend pendiente para esta familia.`. Inalámbrico v1 ya ejecuta
+   `deauth_flood`, `auth_flood` y `beacon_flood` con `mdk4` y `aireplay-ng`.
+2. Cobertura de las opciones avanzadas de inalámbrico: no hay canal, hopping ni
+   pps configurables y `mdk4 d` no está expuesto; ver
+   [`technical-debt.md`](technical-debt.md) §2 y §6.
 3. Objetivo con hostname/vhost en la UI local (hoy solo IPv4) y autoconmutación
-   de puerto al activar TLS; ver [`technical-debt.md`](technical-debt.md) §5 y
-   §6.
+   de puerto al activar TLS; ver [`technical-debt.md`](technical-debt.md) §5.
 
 ## Control API
 
@@ -354,17 +381,19 @@ bajo el label `dos`:
 
 | Acción | Argumentos principales | Salida |
 |---|---|---|
-| `dos.capabilities` | — | root, herramientas/versiones, interfaces, monitor y sesión activa |
-| `dos.start` | `technique` obligatorio y `target` obligatorio según la técnica; `port`, `rate` (pps o conn/s), `duration`, `dataSize`, `ttl`, `sourcePort`, `window`, `tos`, `dataLength`, `path`, `concurrency`, `interval`, `interface`, `count`; `flood`, `randSource`, `portSweep`, `fragment`, `tls` (bool); `tcpFlag`, `sourceIp`; `confirmed` obligatorio `true` | `sessionId`, `pid`, `startedAt`, `techniqueId`, `target` |
+| `dos.capabilities` | — | root, herramientas/versiones, interfaces generales y monitor, `wirelessInterfaces` (`managed`/`monitor`), `monitorableInterfaces`, `wirelessInterfaceOptions`, `iwAvailable`, `wirelessUnavailableReason` y sesión activa |
+| `dos.start` | `technique` obligatorio y `target` obligatorio según la técnica (inalámbrico no lo usa); `port`, `rate` (pps o conn/s), `duration`, `dataSize`, `ttl`, `sourcePort`, `window`, `tos`, `dataLength`, `path`, `concurrency`, `interval`, `interface`, `count`; `bssid`, `client` (MAC `aa:bb:cc:dd:ee:ff`, `client` vacío = todos); `flood`, `randSource`, `portSweep`, `fragment`, `tls` (bool); `tcpFlag`, `sourceIp`; `confirmed` obligatorio `true` | `sessionId`, `pid`, `startedAt`, `techniqueId`, `target` |
 | `dos.stop` | — (detiene la sesión activa) | `outcome`, `exitCode` |
 | `dos.history` | `limit` (int, default 20) | registros sin payload, con `options` |
 
 `dos.capabilities` responde también en el daemon headless. `dos.start` sin
 `confirmed=true` devuelve `dos_confirmation_required`; no hay un flag de
-aceptación de riesgo aparte. La pantalla remota `dos` replica el flujo de la UI
-local (técnica L4/L7/recursos, objetivo, interfaz, parámetros, confirmación,
-consola, `Detener` en el app bar e historial). A diferencia de la UI local,
-`target` acepta hostname.
+aceptación de riesgo aparte. Inalámbrico está habilitado: `interface` acepta las
+opciones de `wirelessInterfaceOptions` y el gestor de monitor cambia la interfaz
+gestionada o reutiliza una que ya esté en monitor. La pantalla remota `dos`
+replica el flujo de la UI local (técnica L4/L7/recursos/inalámbrico, objetivo o
+BSSID/cliente, interfaz, parámetros, confirmación, consola, `Detener` en el app
+bar e historial). A diferencia de la UI local, `target` acepta hostname.
 
 ## Entrada híbrida
 
@@ -382,16 +411,17 @@ consola, `Detener` en el app bar e historial). A diferencia de la UI local,
 
 Requisitos: ejecutar como **root** y tener instalados `hping3` (SYN/UDP/ICMP),
 `nmap`/`nping` (TCP connect y agotamiento TCP), `siege` (HTTP flood),
-`slowhttptest` (slowloris/slow read/slow post) y, para recursos, `yersinia`,
-`arping` (paquete `iputils-arping`) y `macof` (paquete `dsniff`). El target de
-campo corre la app como root; en el portátil, sin root, las técnicas que lo
-requieren aparecen deshabilitadas (las L7 no requieren root).
+`slowhttptest` (slowloris/slow read/slow post), `yersinia`, `arping` (paquete
+`iputils-arping`), `macof` (paquete `dsniff`), `mdk4` y `aireplay-ng` (paquete
+`aircrack-ng`); para inalámbrico hace falta además `iw` y una interfaz WiFi. El
+target de campo corre la app como root; en el portátil, sin root o sin WiFi, las
+técnicas que lo requieren aparecen deshabilitadas (las L7 no requieren root).
 
 1. Abrir el shell y elegir **DoS** en el menú (ventana 480x320 o
    `DRY_DEVIL_WINDOW_WIDTH/HEIGHT` para emular el LCD).
-2. Elegir **Transporte**, **Aplicación** o **Recursos** y una técnica. Solo
-   inalámbrico y amplificación aparecen deshabilitadas con `Backend pendiente
-   para esta familia.`.
+2. Elegir **Transporte**, **Aplicación**, **Recursos** o **Inalámbrico** y una
+   técnica. Solo amplificación aparece deshabilitada con `Backend pendiente para
+   esta familia.`.
 3. Comprobar que el objetivo arranca en la IP local detectada (no loopback) y
    que editar la IP a mano sobrevive a un cambio de paso.
 4. Configurar una prueba corta a `127.0.0.1` con duración y tasa bajas y, en
@@ -411,16 +441,24 @@ requieren aparecen deshabilitadas (las L7 no requieren root).
    `yersinia dhcp -attack 1 -interface …`) y `tcp_exhaustion` contra un servidor
    local con `nping --tcp-connect`. DHCP/ARP/MAC pueden afectar al segmento:
    usalos solo en el laboratorio autorizado.
-8. `Iniciar` (app bar) debe mostrar la consola real con líneas acotadas a 20/s.
+8. En **Inalámbrico**, con una interfaz WiFi gestionada, probar `auth_flood` o
+   `beacon_flood` en un AP de laboratorio con duración corta. Verificar que la
+   interfaz pasa a monitor (`iw dev` → `type monitor`) y que el argv usa ese
+   nombre (`mdk4 <iface> a` / `mdk4 <iface> b`). Detener y comprobar que la
+   interfaz vuelve a `managed`, que NetworkManager está activo y que el lease
+   `/run/dry-devil/monitor-mode-lease.json` desapareció. Con `deauth_flood`,
+   usar el BSSID del AP de laboratorio; `client` vacío afecta a todos.
+9. `Iniciar` (app bar) debe mostrar la consola real con líneas acotadas a 20/s.
    Probar la acción `Detener` también en el app bar y verificar que no queden
    procesos ni workers:
-   `pgrep -af 'hping3|nping|siege|slowhttptest|yersinia|arping|macof'`.
-9. Dejar terminar otra prueba por duración y comprobar que el historial aparece
-   tras reiniciar la app (caja Hive `dos_history`, máximo 50 registros, sin
-   payloads, con `options`).
-10. Desde SDUI/control API: `dos.capabilities`, `dos.start` con
+   `pgrep -af 'hping3|nping|siege|slowhttptest|yersinia|arping|macof|mdk4|aireplay-ng'`.
+10. Dejar terminar otra prueba por duración y comprobar que el historial aparece
+    tras reiniciar la app (caja Hive `dos_history`, máximo 50 registros, sin
+    payloads, con `options`).
+11. Desde SDUI/control API: `dos.capabilities`, `dos.start` con
     `confirmed=true`, `dos.stop` y `dos.history`; la pantalla remota `dos` debe
-    replicar el flujo y `Detener` debe cortar el mismo proceso.
+    replicar el flujo y `Detener` debe cortar el mismo proceso. En inalámbrico,
+    `dos.start` acepta `bssid`/`client` con tipo `mac` y no exige `target`.
 
 > Los switches de aceptación de riesgo/autorización se eliminaron de DoS
 > (`highRiskAcknowledged`) y de Router Audit (`acknowledged`). La autorización

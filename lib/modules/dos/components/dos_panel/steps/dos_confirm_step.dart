@@ -9,6 +9,7 @@ import 'package:dry_devil/core/widgets/dd_scroll_area.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
 import 'package:dry_devil/modules/dos/components/dos_panel/cubit/dos_state.dart';
 import 'package:dry_devil/modules/dos/components/dos_panel/widgets/dos_error_message.dart';
+import 'package:dry_devil/modules/dos/entities/dos_family.dart';
 import 'package:dry_devil/modules/dos/entities/dos_risk.dart';
 
 /// Step 5: explicit start confirmation before launching the attack.
@@ -71,6 +72,7 @@ final class DosConfirmStep extends StatelessWidget {
     final concurrency = _intParam('concurrency');
     final interfaceName = _textParam('interface').trim();
     final bssid = _textParam('bssid').trim();
+    final client = _textParam('client').trim();
     final spoofSource = _textParam('spoofSource').trim();
     final flood = _boolParam('flood');
     final randSource = _boolParam('randSource');
@@ -94,7 +96,7 @@ final class DosConfirmStep extends StatelessWidget {
             children: [
               DdInfoRow(label: 'Técnica', value: spec.label),
               DdInfoRow(label: 'Familia', value: spec.family.label),
-              if (spec.requiresTarget)
+              if (spec.requiresTarget && spec.family != DosFamily.wireless)
                 DdInfoRow(
                   label: 'Objetivo',
                   value: state.target.trim().isEmpty
@@ -116,9 +118,16 @@ final class DosConfirmStep extends StatelessWidget {
               if (spec.param('interval') != null && interval != null)
                 DdInfoRow(label: 'Intervalo', value: '${interval}s'),
               if (interfaceName.isNotEmpty)
-                DdInfoRow(label: 'Interfaz', value: interfaceName),
+                DdInfoRow(
+                  label: spec.family == DosFamily.wireless
+                      ? 'Interfaz WiFi'
+                      : 'Interfaz',
+                  value: interfaceName,
+                ),
               if (bssid.isNotEmpty)
                 DdInfoRow(label: 'BSSID', value: bssid, mono: true),
+              if (client.isNotEmpty)
+                DdInfoRow(label: 'Cliente', value: client, mono: true),
               if (spoofSource.isNotEmpty)
                 DdInfoRow(
                   label: 'Fuente spoofeada',
@@ -170,6 +179,14 @@ final class DosConfirmStep extends StatelessWidget {
           ),
         ),
         const SizedBox(height: DdSpacing.sm),
+        if (spec.family == DosFamily.wireless) ...[
+          const DdAlert(
+            message:
+                'Se activará modo monitor y se cortará la conexión WiFi durante '
+                'la prueba',
+          ),
+          const SizedBox(height: DdSpacing.sm),
+        ],
         DdPanel(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
