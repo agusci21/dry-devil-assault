@@ -5,8 +5,8 @@ import 'package:dry_devil/application/theme/app_theme.dart';
 import 'package:dry_devil/core/widgets/dd_alert.dart';
 import 'package:dry_devil/core/widgets/dd_button.dart';
 import 'package:dry_devil/core/widgets/dd_divider.dart';
+import 'package:dry_devil/core/widgets/dd_expansion_panel.dart';
 import 'package:dry_devil/core/widgets/dd_icon_button.dart';
-import 'package:dry_devil/core/widgets/dd_panel.dart';
 import 'package:dry_devil/core/entities/router_audit_tool.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
@@ -44,8 +44,10 @@ class _SoftwareRequirementsPanelState extends State<SoftwareRequirementsPanel> {
     return BlocBuilder<SoftwareRequirementsCubit, SoftwareRequirementsState>(
       bloc: _cubit,
       builder: (context, state) {
-        return DdPanel(
+        return DdExpansionPanel(
           title: 'Software requerido',
+          icon: Icons.extension_outlined,
+          initiallyExpanded: true,
           child: switch (state) {
             SoftwareRequirementsInitial() ||
             SoftwareRequirementsLoading() => const DdText(
