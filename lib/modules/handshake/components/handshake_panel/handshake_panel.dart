@@ -67,7 +67,8 @@ class _HandshakePanelState extends State<HandshakePanel> {
           previous.accessPoints != current.accessPoints ||
           previous.newAccessPointBssids != current.newAccessPointBssids ||
           previous.scanning != current.scanning ||
-          previous.scanError != current.scanError,
+          previous.scanError != current.scanError ||
+          previous.networkActivity != current.networkActivity,
       builder: (context, state) {
         if (state.phase != HandshakePhase.configuring) {
           return HandshakeExecutionView(cubit: _cubit);

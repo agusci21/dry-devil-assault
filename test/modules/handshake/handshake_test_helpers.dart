@@ -4,6 +4,9 @@ import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/core/result/result.dart';
 import 'package:dry_devil/integrations/hcx_output/i_hcx_capture_files.dart';
 import 'package:dry_devil/integrations/process/i_process_runner.dart';
+import 'package:dry_devil/modules/handshake/domain/usecases/network_activity/i_load_network_activity_use_case.dart';
+import 'package:dry_devil/modules/handshake/domain/usecases/network_activity/input/load_network_activity_input.dart';
+import 'package:dry_devil/modules/handshake/domain/usecases/network_activity/output/load_network_activity_output.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_backend.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_config.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_record.dart';
@@ -219,6 +222,20 @@ final class FakeHandshakeHistoryService implements IHandshakeHistoryService {
   Future<GetHandshakeHistoryOutput> load(GetHandshakeHistoryInput input) async {
     loadCalls++;
     return loadOutput;
+  }
+}
+
+final class FakeLoadNetworkActivityUseCase
+    implements ILoadNetworkActivityUseCase {
+  NetworkActivityIndex index = const NetworkActivityIndex();
+  int calls = 0;
+
+  @override
+  Future<LoadNetworkActivityOutput> execute(
+    LoadNetworkActivityInput input,
+  ) async {
+    calls++;
+    return LoadNetworkActivitySuccess(index);
   }
 }
 

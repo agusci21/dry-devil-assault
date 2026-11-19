@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:dry_devil/application/theme/app_theme.dart';
+import 'package:dry_devil/core/formatters/format.dart';
 import 'package:dry_devil/core/widgets/dd_alert.dart';
 import 'package:dry_devil/core/widgets/dd_button.dart';
 import 'package:dry_devil/core/widgets/dd_expansion_panel.dart';
@@ -160,8 +161,68 @@ final class HandshakeTargetStep extends StatelessWidget {
       title: accessPoint.displayName,
       subtitle: '${accessPoint.bssid} · ${accessPoint.summary}',
       badge: isNew ? 'NUEVA' : null,
+      footer: _activityFooter(accessPoint),
       selected: selected,
       onTap: () => cubit.selectAccessPoint(accessPoint),
+    );
+  }
+
+  /// Compact, unlabeled dates for a network that already has history.
+  ///
+  /// Returns `null` when there is no activity so the tile keeps its original
+  /// height instead of reserving an empty row.
+  Widget? _activityFooter(WifiAccessPoint accessPoint) {
+    final activity = state.networkActivity.find(
+      bssid: accessPoint.bssid,
+      ssid: accessPoint.ssid,
+    );
+    if (activity == null) return null;
+    final dates = <Widget>[
+      if (activity.lastCaptureAt case final date?)
+        _compactActivity(
+          key: ValueKey('handshake-activity-capture-${accessPoint.bssid}'),
+          date: date,
+          label: 'Última captura exitosa',
+          color: AppColors.success,
+        ),
+      if (activity.lastCrackedAt case final date?)
+        _compactActivity(
+          key: ValueKey('handshake-activity-cracked-${accessPoint.bssid}'),
+          date: date,
+          label: 'Última captura crackeada',
+          color: AppColors.info,
+        ),
+      if (activity.lastFailedAt case final date?)
+        _compactActivity(
+          key: ValueKey('handshake-activity-failed-${accessPoint.bssid}'),
+          date: date,
+          label: 'Último escaneo sin éxito',
+          color: AppColors.warning,
+        ),
+    ];
+    if (dates.isEmpty) return null;
+    return Wrap(spacing: 8, runSpacing: 2, children: dates);
+  }
+
+  Widget _compactActivity({
+    required Key key,
+    required DateTime date,
+    required String label,
+    required Color color,
+  }) {
+    final text = Format.compactDateTime(date);
+    return Semantics(
+      label: '$label: $text',
+      child: Tooltip(
+        message: '$label: $text',
+        child: DdText(
+          text,
+          key: key,
+          variant: DdTextVariant.caption,
+          color: color,
+          maxLines: 1,
+        ),
+      ),
     );
   }
 

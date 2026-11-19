@@ -9,11 +9,13 @@ import 'package:dry_devil/modules/handshake/components/handshake_panel/steps/han
 import 'package:dry_devil/modules/handshake/components/handshake_panel/steps/handshake_options_step.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/steps/handshake_target_step.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/widgets/handshake_option_tile.dart';
+import 'package:dry_devil/modules/handshake/domain/usecases/network_activity/output/load_network_activity_output.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_backend.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_band.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_config.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_step.dart';
 import 'package:dry_devil/modules/handshake/entities/hcx_command.dart';
+import 'package:dry_devil/modules/handshake/entities/network_activity.dart';
 import 'package:dry_devil/modules/handshake/entities/wifi_access_point.dart';
 import 'package:dry_devil/modules/handshake/entities/wireless_interface.dart';
 import 'package:dry_devil/modules/handshake/services/parser/handshake_parser.dart';
@@ -42,6 +44,7 @@ Future<HandshakeCubit> _cubit(FakeHandshakeService service) async {
     service: service,
     historyService: FakeHandshakeHistoryService(),
     parser: const HandshakeParser(),
+    networkActivityUseCase: FakeLoadNetworkActivityUseCase(),
   );
   addTearDown(cubit.close);
   await cubit.initialize();
@@ -193,7 +196,8 @@ void main() {
       ),
     );
     expect(find.textContaining('necesita root'), findsOneWidget);
-    expect(find.text('Iniciar captura'), findsOneWidget);
+    expect(find.text('Iniciar captura'), findsNothing);
+    expect(find.text('Detener al primer handshake: no'), findsOneWidget);
   });
 
   testWidgets('target step shows new networks on wide and compact layouts', (
@@ -410,4 +414,186 @@ void main() {
       );
     },
   );
+
+  testWidgets('target step shows compact activity dates for a network', (
+    tester,
+  ) async {
+    final cubit = await _cubit(FakeHandshakeService());
+    final state = HandshakeState.initial().copyWith(
+      step: HandshakeStep.target,
+      config: const HandshakeConfig(interfaceName: 'wlan1'),
+      accessPoints: const [_target],
+      networkActivity: NetworkActivityIndex(
+        byBssid: {
+          'aa:bb:cc:dd:ee:ff': NetworkActivity(
+            bssid: 'aa:bb:cc:dd:ee:ff',
+            ssid: 'MiRed',
+            lastCaptureAt: DateTime(2026, 11, 19, 10),
+            lastCrackedAt: DateTime(2026, 11, 19, 11, 30),
+            lastFailedAt: DateTime(2026, 11, 18, 9, 5),
+          ),
+        },
+      ),
+    );
+    await tester.pumpWidget(
+      _wrap(HandshakeTargetStep(state: state, cubit: cubit)),
+    );
+    expect(
+      find.byKey(
+        const ValueKey('handshake-activity-capture-aa:bb:cc:dd:ee:ff'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(
+        const ValueKey('handshake-activity-cracked-aa:bb:cc:dd:ee:ff'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('handshake-activity-failed-aa:bb:cc:dd:ee:ff')),
+      findsOneWidget,
+    );
+    expect(find.text('19/11 10:00'), findsOneWidget);
+    expect(find.text('19/11 11:30'), findsOneWidget);
+    expect(find.text('18/11 09:05'), findsOneWidget);
+  });
+
+  testWidgets('target step omits activity dates that do not exist', (
+    tester,
+  ) async {
+    final cubit = await _cubit(FakeHandshakeService());
+    final state = HandshakeState.initial().copyWith(
+      step: HandshakeStep.target,
+      config: const HandshakeConfig(interfaceName: 'wlan1'),
+      accessPoints: const [_target],
+      networkActivity: NetworkActivityIndex(
+        byBssid: {
+          'aa:bb:cc:dd:ee:ff': NetworkActivity(
+            bssid: 'aa:bb:cc:dd:ee:ff',
+            ssid: 'MiRed',
+            lastCaptureAt: DateTime(2026, 11, 19, 10),
+          ),
+        },
+      ),
+    );
+    await tester.pumpWidget(
+      _wrap(HandshakeTargetStep(state: state, cubit: cubit)),
+    );
+    expect(
+      find.byKey(
+        const ValueKey('handshake-activity-capture-aa:bb:cc:dd:ee:ff'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(
+        const ValueKey('handshake-activity-cracked-aa:bb:cc:dd:ee:ff'),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('handshake-activity-failed-aa:bb:cc:dd:ee:ff')),
+      findsNothing,
+    );
+    expect(find.text('19/11 10:00'), findsOneWidget);
+  });
+
+  testWidgets('confirm step repeats activity dates with a legend', (
+    tester,
+  ) async {
+    final cubit = await _cubit(FakeHandshakeService());
+    const command = HcxCommand(
+      executable: 'hcxdumptool',
+      arguments: [],
+      summary: 'resumen',
+    );
+    final state = HandshakeState.initial().copyWith(
+      step: HandshakeStep.confirm,
+      environmentKnown: true,
+      isRoot: true,
+      config: const HandshakeConfig(interfaceName: 'wlan1', targets: [_target]),
+      command: command,
+      networkActivity: NetworkActivityIndex(
+        byBssid: {
+          'aa:bb:cc:dd:ee:ff': NetworkActivity(
+            bssid: 'aa:bb:cc:dd:ee:ff',
+            ssid: 'MiRed',
+            lastCaptureAt: DateTime(2026, 11, 19, 10),
+            lastCrackedAt: DateTime(2026, 11, 19, 11, 30),
+            lastFailedAt: DateTime(2026, 11, 18, 9, 5),
+          ),
+        },
+      ),
+    );
+    await tester.pumpWidget(
+      _wrap(HandshakeConfirmStep(state: state, cubit: cubit)),
+    );
+    expect(
+      find.byKey(const ValueKey('handshake-last-capture-aa:bb:cc:dd:ee:ff')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('handshake-last-cracked-aa:bb:cc:dd:ee:ff')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('handshake-last-failed-aa:bb:cc:dd:ee:ff')),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('Última captura exitosa: 2026-11-19 10:00:00'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('Última captura crackeada: 2026-11-19 11:30:00'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('Último escaneo sin éxito: 2026-11-18 09:05:00'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('confirm step hides absent activity legends', (tester) async {
+    final cubit = await _cubit(FakeHandshakeService());
+    const command = HcxCommand(
+      executable: 'hcxdumptool',
+      arguments: [],
+      summary: 'resumen',
+    );
+    final state = HandshakeState.initial().copyWith(
+      step: HandshakeStep.confirm,
+      environmentKnown: true,
+      isRoot: true,
+      config: const HandshakeConfig(interfaceName: 'wlan1', targets: [_target]),
+      command: command,
+      networkActivity: NetworkActivityIndex(
+        byBssid: {
+          'aa:bb:cc:dd:ee:ff': NetworkActivity(
+            bssid: 'aa:bb:cc:dd:ee:ff',
+            ssid: 'MiRed',
+            lastCrackedAt: DateTime(2026, 11, 19, 11, 30),
+          ),
+        },
+      ),
+    );
+    await tester.pumpWidget(
+      _wrap(HandshakeConfirmStep(state: state, cubit: cubit)),
+    );
+    expect(
+      find.byKey(const ValueKey('handshake-last-cracked-aa:bb:cc:dd:ee:ff')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('handshake-last-capture-aa:bb:cc:dd:ee:ff')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('handshake-last-failed-aa:bb:cc:dd:ee:ff')),
+      findsNothing,
+    );
+    expect(find.textContaining('Última captura exitosa'), findsNothing);
+    expect(find.textContaining('Último escaneo sin éxito'), findsNothing);
+  });
 }

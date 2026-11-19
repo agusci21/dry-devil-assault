@@ -82,9 +82,6 @@ class _AppShellState extends State<AppShell> {
   late final AppShellCubit _cubit =
       widget.cubit ?? IoCManager.get<AppShellCubit>();
   final ValueNotifier<bool> _speedDialOpen = ValueNotifier<bool>(false);
-  final ValueNotifier<bool> _handshakeStatsDialOpen = ValueNotifier<bool>(
-    false,
-  );
   NmapCubit? _nmapCubit;
   HandshakeCubit? _handshakeCubit;
   HashcatCubit? _hashcatCubit;
@@ -100,7 +97,6 @@ class _AppShellState extends State<AppShell> {
   @override
   void dispose() {
     _speedDialOpen.dispose();
-    _handshakeStatsDialOpen.dispose();
     _disposeNmapCubit();
     _disposeHandshakeCubit();
     _disposeHashcatCubit();
@@ -406,6 +402,12 @@ class _AppShellState extends State<AppShell> {
           selected: monitor,
           onPressed: cubit.reconnectInterface,
         ),
+      if (state.phase != HandshakePhase.configuring)
+        DdSpeedDialAction(
+          icon: Icons.bar_chart,
+          label: 'Estadísticas de captura',
+          onPressed: () => _openHandshakeStatsDialog(cubit),
+        ),
       DdSpeedDialAction(
         icon: Icons.history,
         label: 'Historial de handshakes',
@@ -490,7 +492,6 @@ class _AppShellState extends State<AppShell> {
             _disposeSharingCubit();
           }
           _speedDialOpen.value = false;
-          _handshakeStatsDialOpen.value = false;
           _historyDetailOpen = false;
         },
         builder: (context, state) {
@@ -684,6 +685,7 @@ class _AppShellState extends State<AppShell> {
                 previous.step != current.step ||
                 previous.config != current.config ||
                 previous.canGoNext != current.canGoNext ||
+                previous.canExecute != current.canExecute ||
                 previous.hasPrevious != current.hasPrevious ||
                 previous.scanning != current.scanning ||
                 previous.stats != current.stats ||
@@ -831,15 +833,31 @@ class _AppShellState extends State<AppShell> {
           ),
           if (configuring) ...[
             const SizedBox(width: DdSpacing.xs),
-            Semantics(
-              button: true,
-              label: 'Paso siguiente',
-              child: DdIconButton(
-                icon: Icons.chevron_right,
-                size: controlSize,
-                onPressed: handshakeState.canGoNext ? cubit.nextStep : null,
+            if (handshakeState.step == HandshakeStep.confirm)
+              Semantics(
+                button: true,
+                label: 'Iniciar captura',
+                child: Tooltip(
+                  message: 'Iniciar captura',
+                  child: DdIconButton(
+                    key: const ValueKey<String>('handshake-start'),
+                    icon: Icons.play_arrow,
+                    size: controlSize,
+                    selected: handshakeState.canExecute,
+                    onPressed: handshakeState.canExecute ? cubit.start : null,
+                  ),
+                ),
+              )
+            else
+              Semantics(
+                button: true,
+                label: 'Paso siguiente',
+                child: DdIconButton(
+                  icon: Icons.chevron_right,
+                  size: controlSize,
+                  onPressed: handshakeState.canGoNext ? cubit.nextStep : null,
+                ),
               ),
-            ),
           ],
           if (handshakeState.phase == HandshakePhase.capturing) ...[
             Semantics(
@@ -852,23 +870,6 @@ class _AppShellState extends State<AppShell> {
                 danger: true,
                 onPressed: cubit.stop,
               ),
-            ),
-            const SizedBox(width: DdSpacing.xs),
-          ],
-          if (handshakeState.phase != HandshakePhase.configuring) ...[
-            DdSpeedDial(
-              key: const ValueKey<String>('handshake-stats-dial'),
-              actions: [
-                DdSpeedDialAction(
-                  icon: Icons.insights_outlined,
-                  label: 'Estadísticas de captura',
-                  onPressed: () => _openHandshakeStatsDialog(cubit),
-                ),
-              ],
-              icon: Icons.bar_chart,
-              size: controlSize,
-              semanticsLabel: 'Abrir estadísticas de captura',
-              openCloseDial: _handshakeStatsDialOpen,
             ),
             const SizedBox(width: DdSpacing.xs),
           ],
@@ -886,7 +887,7 @@ class _AppShellState extends State<AppShell> {
   }
 
   void _openHandshakeStatsDialog(HandshakeCubit cubit) {
-    _handshakeStatsDialOpen.value = false;
+    _speedDialOpen.value = false;
     showDialog<void>(
       context: context,
       builder: (dialogContext) {
@@ -899,6 +900,7 @@ class _AppShellState extends State<AppShell> {
               bloc: cubit,
               buildWhen: (previous, current) =>
                   previous.stats != current.stats ||
+                  previous.config != current.config ||
                   previous.conversion != current.conversion ||
                   previous.outcome != current.outcome ||
                   previous.autoStopped != current.autoStopped ||
@@ -909,23 +911,38 @@ class _AppShellState extends State<AppShell> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    HandshakeMetrics(stats: state.stats),
-                    const SizedBox(height: DdSpacing.sm),
-                    DdInfoRow(
-                      label: 'Completos',
-                      value: '${state.stats.complete}',
-                    ),
-                    DdInfoRow(label: 'Errores', value: '${state.stats.errors}'),
-                    DdInfoRow(
-                      label: 'Estado',
-                      value: state.autoStopped
-                          ? 'Handshake detectado'
-                          : handshakeOutcomeLabel(state.outcome),
-                    ),
-                    DdInfoRow(
-                      label: 'Captura',
-                      value: state.rawCapturePath ?? '—',
-                      mono: true,
+                    SizedBox(
+                      height: DdLayout.isCompact(context) ? 160 : 240,
+                      child: DdScrollArea(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            HandshakeMetrics(stats: state.stats),
+                            const SizedBox(height: DdSpacing.sm),
+                            DdInfoRow(label: 'Red', value: _auditTarget(state)),
+                            DdInfoRow(
+                              label: 'Completos',
+                              value: '${state.stats.complete}',
+                            ),
+                            DdInfoRow(
+                              label: 'Errores',
+                              value: '${state.stats.errors}',
+                            ),
+                            DdInfoRow(
+                              label: 'Estado',
+                              value: state.autoStopped
+                                  ? 'Handshake detectado'
+                                  : handshakeOutcomeLabel(state.outcome),
+                            ),
+                            DdInfoRow(
+                              label: 'Captura',
+                              value: state.rawCapturePath ?? '—',
+                              mono: true,
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                     const SizedBox(height: DdSpacing.md),
                     DdButton(
@@ -963,6 +980,15 @@ class _AppShellState extends State<AppShell> {
     return switch (targets.length) {
       0 => 'Todas las redes',
       1 => targets.first.displayName,
+      _ => '${targets.length} redes',
+    };
+  }
+
+  String _auditTarget(HandshakeState state) {
+    final targets = state.config.targets;
+    return switch (targets.length) {
+      0 => 'Todas las redes',
+      1 => '${targets.first.displayName} (${targets.first.bssid})',
       _ => '${targets.length} redes',
     };
   }

@@ -33,6 +33,7 @@ import '../handshake/handshake_test_helpers.dart'
     show
         FakeHandshakeHistoryService,
         FakeHandshakeService,
+        FakeLoadNetworkActivityUseCase,
         FakeProcessHandle,
         captureSessionFrom,
         targetAccessPoint;
@@ -99,6 +100,7 @@ HandshakeCubit makeHandshakeCubit(FakeHandshakeService service) {
     service: service,
     historyService: FakeHandshakeHistoryService(),
     parser: const HandshakeParser(),
+    networkActivityUseCase: FakeLoadNetworkActivityUseCase(),
   );
 }
 

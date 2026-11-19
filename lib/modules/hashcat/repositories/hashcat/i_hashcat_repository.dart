@@ -29,6 +29,13 @@ abstract interface class IHashcatRepository {
 
   Future<Result<List<HashcatJob>>> loadJobs(LoadHashcatJobsQuery query);
 
+  /// Lee todos los trabajos persistidos **sin** el tope de [loadJobs] ni la
+  /// retención de 30 días.
+  ///
+  /// Es una lectura histórica de solo lectura (insights de actividad por red):
+  /// no normaliza jobs huérfanos ni borra los expirados.
+  Future<Result<List<HashcatJob>>> loadJobsForInsights();
+
   Future<Result<void>> deleteJob(DeleteHashcatJobCommand command);
 
   /// Persiste un trabajo sin tocar el run activo.

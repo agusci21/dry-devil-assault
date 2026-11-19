@@ -165,6 +165,8 @@ import 'package:dry_devil/modules/field_control/services/field_control/field_con
 import 'package:dry_devil/modules/field_control/services/field_control/i_field_control_service.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_history_panel/cubit/handshake_history_cubit.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_cubit.dart';
+import 'package:dry_devil/modules/handshake/domain/usecases/network_activity/i_load_network_activity_use_case.dart';
+import 'package:dry_devil/modules/handshake/domain/usecases/network_activity/load_network_activity_use_case.dart';
 import 'package:dry_devil/modules/handshake/repositories/handshake/handshake_repository.dart';
 import 'package:dry_devil/modules/handshake/repositories/handshake/i_handshake_repository.dart';
 import 'package:dry_devil/modules/handshake/repositories/handshake_history/handshake_history_repository.dart';
@@ -784,6 +786,7 @@ abstract final class IoCManager {
           service: i.resolve<IHandshakeService>(),
           historyService: i.resolve<IHandshakeHistoryService>(),
           parser: i.resolve<IHandshakeParser>(),
+          networkActivityUseCase: i.resolve<ILoadNetworkActivityUseCase>(),
           logger: i.resolve<IAppLogger>(),
         ),
       )
@@ -812,6 +815,12 @@ abstract final class IoCManager {
         () => HashcatService(
           repository: i.resolve<IHashcatRepository>(),
           systemInfo: i.resolve<ISystemInfoService>(),
+        ),
+      )
+      ..registerLazySingleton<ILoadNetworkActivityUseCase>(
+        () => LoadNetworkActivityUseCase(
+          history: i.resolve<IHandshakeHistoryRepository>(),
+          hashcatRepository: i.resolve<IHashcatRepository>(),
         ),
       )
       ..registerFactory<HashcatCubit>(

@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 
+import 'package:dry_devil/modules/handshake/domain/usecases/network_activity/output/load_network_activity_output.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_backend.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_band.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_config.dart';
@@ -62,6 +63,7 @@ final class HandshakeState extends Equatable {
     required this.historySaved,
     required this.historyError,
     this.injectionStatus,
+    this.networkActivity = const NetworkActivityIndex(),
   });
 
   const HandshakeState.initial()
@@ -101,7 +103,8 @@ final class HandshakeState extends Equatable {
       view = HandshakeResultView.events,
       historySaved = false,
       historyError = null,
-      injectionStatus = null;
+      injectionStatus = null,
+      networkActivity = const NetworkActivityIndex();
 
   final HandshakeConfig config;
   final HandshakeStep step;
@@ -160,6 +163,11 @@ final class HandshakeState extends Equatable {
   ///
   /// `null` antes de capturar, al terminar y en capturas que no inyectan.
   final HandshakeInjectionStatus? injectionStatus;
+
+  /// Última captura/crackeo/fallo por red, calculado por el caso de uso.
+  ///
+  /// El cubit solo lo transporta; la presentación decide cómo mostrarlo.
+  final NetworkActivityIndex networkActivity;
 
   bool get hasPrevious => step.index > 0;
 
@@ -245,6 +253,7 @@ final class HandshakeState extends Equatable {
     bool? historySaved,
     Object? historyError = _unset,
     Object? injectionStatus = _unset,
+    NetworkActivityIndex? networkActivity,
   }) {
     return HandshakeState(
       config: config ?? this.config,
@@ -316,6 +325,7 @@ final class HandshakeState extends Equatable {
       injectionStatus: identical(injectionStatus, _unset)
           ? this.injectionStatus
           : injectionStatus as HandshakeInjectionStatus?,
+      networkActivity: networkActivity ?? this.networkActivity,
     );
   }
 
@@ -358,5 +368,6 @@ final class HandshakeState extends Equatable {
     historySaved,
     historyError,
     injectionStatus,
+    networkActivity,
   ];
 }

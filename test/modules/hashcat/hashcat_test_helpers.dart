@@ -504,6 +504,7 @@ final class FakeHashcatRepository implements IHashcatRepository {
   int controlCalls = 0;
   int statusCalls = 0;
   int loadCalls = 0;
+  int loadInsightsCalls = 0;
   int deleteCalls = 0;
 
   ListHashcatWordlistsQuery? lastListQuery;
@@ -571,6 +572,12 @@ final class FakeHashcatRepository implements IHashcatRepository {
   @override
   Future<Result<List<HashcatJob>>> loadJobs(LoadHashcatJobsQuery query) async {
     loadCalls++;
+    return jobsResult;
+  }
+
+  @override
+  Future<Result<List<HashcatJob>>> loadJobsForInsights() async {
+    loadInsightsCalls++;
     return jobsResult;
   }
 

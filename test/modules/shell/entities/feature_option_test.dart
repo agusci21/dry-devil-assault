@@ -4,7 +4,7 @@ import 'package:dry_devil/modules/shell/entities/feature_option.dart';
 
 void main() {
   test('FeatureOption lists every potential option', () {
-    expect(FeatureOption.values.length, 10);
+    expect(FeatureOption.values.length, 11);
   });
 
   test('FeatureOption exposes the expected labels', () {

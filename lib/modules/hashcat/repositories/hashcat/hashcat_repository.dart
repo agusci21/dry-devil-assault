@@ -442,6 +442,21 @@ final class HashcatRepository implements IHashcatRepository {
     }
   }
 
+  @override
+  Future<Result<List<HashcatJob>>> loadJobsForInsights() async {
+    try {
+      final jobs = await _readJobs();
+      jobs.sort((a, b) {
+        final byUpdated = b.updatedAt.compareTo(a.updatedAt);
+        if (byUpdated != 0) return byUpdated;
+        return b.id.compareTo(a.id);
+      });
+      return Success(List<HashcatJob>.unmodifiable(jobs));
+    } catch (_) {
+      return const Failure(GenericError());
+    }
+  }
+
   /// Un job `running` sin proceso vivo es huérfano (la app se cerró o la
   /// sesión anterior murió): se devuelve `paused` para permitir reanudarlo y
   /// se reescribe para que no quede `running` para siempre.

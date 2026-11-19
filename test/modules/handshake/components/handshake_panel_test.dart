@@ -32,6 +32,7 @@ HandshakeCubit cubitWith(FakeHandshakeService service) {
     service: service,
     historyService: FakeHandshakeHistoryService(),
     parser: const HandshakeParser(),
+    networkActivityUseCase: FakeLoadNetworkActivityUseCase(),
   );
   addTearDown(cubit.close);
   return cubit;
@@ -113,15 +114,16 @@ void main() {
     expect(cubit.state.config.passive, isFalse);
     expect(find.text('Modo activo'), findsWidgets);
 
-    expect(cubit.state.config.stopAfterFirstHandshake, isFalse);
-    await tester.ensureVisible(find.text('Seguir capturando'));
-    await tester.pump();
-    await tester.tap(find.text('Seguir capturando'));
-    await tester.pump();
     expect(cubit.state.config.stopAfterFirstHandshake, isTrue);
+    await tester.ensureVisible(find.text('Detener al primer handshake'));
+    await tester.pump();
     await tester.tap(find.text('Detener al primer handshake'));
     await tester.pump();
     expect(cubit.state.config.stopAfterFirstHandshake, isFalse);
+    expect(find.text('Seguir capturando'), findsWidgets);
+    await tester.tap(find.text('Seguir capturando'));
+    await tester.pump();
+    expect(cubit.state.config.stopAfterFirstHandshake, isTrue);
 
     await tester.ensureVisible(
       find.byKey(const ValueKey('handshake-duration-inc')),
@@ -136,11 +138,8 @@ void main() {
     await tester.pump();
     expect(find.text('Comando a ejecutar'), findsOneWidget);
     expect(find.textContaining('hcxdumptool -i wlan1'), findsOneWidget);
-    await tester.ensureVisible(find.text('Iniciar captura'));
-    await tester.pump();
-    await tester.tap(find.text('Iniciar captura'));
-    await tester.pump();
-    expect(service.startCalls, 1);
+    expect(find.text('Iniciar captura'), findsNothing);
+    expect(find.textContaining('Detener al primer handshake'), findsOneWidget);
   });
 
   testWidgets('global capture hides the auto-stop toggle', (tester) async {

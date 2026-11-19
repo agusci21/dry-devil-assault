@@ -6,10 +6,19 @@ final class StartHandshakeScanQuery {
   const StartHandshakeScanQuery({
     required this.backend,
     required this.interfaceName,
+    this.scanWindow = const Duration(seconds: 30),
   });
 
   final HandshakeBackend backend;
   final String interfaceName;
+
+  /// How long the discovery may run before the scan is closed.
+  ///
+  /// Scan duration is a policy of the operation, not of presentation: the
+  /// cubit, SDUI and the control API must all use the same window. The HCX
+  /// backend hops 12 primary channels at 2 s each (24 s), so the default
+  /// leaves headroom for the adapter setup before the window closes.
+  final Duration scanWindow;
 }
 
 /// Starts a capture with one freshly generated id.

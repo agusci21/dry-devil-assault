@@ -6,6 +6,9 @@ import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/core/logging/i_app_logger.dart';
 import 'package:dry_devil/core/logging/noop_app_logger.dart';
 import 'package:dry_devil/modules/handshake/components/handshake_panel/cubit/handshake_state.dart';
+import 'package:dry_devil/modules/handshake/domain/usecases/network_activity/i_load_network_activity_use_case.dart';
+import 'package:dry_devil/modules/handshake/domain/usecases/network_activity/input/load_network_activity_input.dart';
+import 'package:dry_devil/modules/handshake/domain/usecases/network_activity/output/load_network_activity_output.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_backend.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_band.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_config.dart';
@@ -44,10 +47,10 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
     required IHandshakeService service,
     required IHandshakeHistoryService historyService,
     required IHandshakeParser parser,
+    required ILoadNetworkActivityUseCase networkActivityUseCase,
     CaptureCommandBuilderResolver builders =
         const CaptureCommandBuilderResolver(),
     this.elapsedTick = const Duration(seconds: 1),
-    this.scanDuration = const Duration(seconds: 20),
     this.closeTimeout = const Duration(seconds: 10),
     String Function()? captureIdGenerator,
     DateTime Function()? clock,
@@ -55,6 +58,7 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
   }) : _service = service,
        _historyService = historyService,
        _parser = parser,
+       _networkActivityUseCase = networkActivityUseCase,
        _builders = builders,
        _captureIdGenerator = captureIdGenerator ?? _defaultCaptureId,
        _clock = clock ?? DateTime.now,
@@ -67,11 +71,15 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
   /// Keeps the discovered AP list bounded on the 512 MB target.
   static const int maxAccessPoints = 100;
 
+  /// Bounded wait for the scan pipes to deliver their tail after exit.
+  static const Duration _scanDrainTimeout = Duration(milliseconds: 300);
+
   static const String _previewPath = '/tmp/dry_devil_captura.pcapng';
 
   final IHandshakeService _service;
   final IHandshakeHistoryService _historyService;
   final IHandshakeParser _parser;
+  final ILoadNetworkActivityUseCase _networkActivityUseCase;
   final CaptureCommandBuilderResolver _builders;
   final String Function() _captureIdGenerator;
   final DateTime Function() _clock;
@@ -79,9 +87,6 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
 
   /// How often the elapsed counter is refreshed while capturing.
   final Duration elapsedTick;
-
-  /// How long the discovery runs before stopping automatically.
-  final Duration scanDuration;
 
   /// Maximum wait for the capture process to finish before disposing.
   final Duration closeTimeout;
@@ -97,7 +102,6 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
   HandshakeInjectionPhase? _lastInjectionPhase;
   String? _lastInjectionMessage;
   Timer? _elapsedTimer;
-  Timer? _scanTimer;
   final Set<String> _seenAccessPoints = <String>{};
   final Set<String> _seenClients = <String>{};
   final Set<String> _knownAccessPoints = <String>{};
@@ -157,6 +161,7 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
         );
     }
     await _loadInterfaces();
+    await _loadNetworkActivity();
   }
 
   /// Re-runs the tool/privilege check (used by the retry action).
@@ -197,6 +202,28 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
             interfacesLoading: false,
             interfacesError: _message(error),
           ),
+        );
+    }
+  }
+
+  /// Refreshes the per-network activity index without blocking the caller.
+  ///
+  /// The calculation belongs to [ILoadNetworkActivityUseCase]; the cubit only
+  /// stores the result. A failure keeps the previous index so the UI never
+  /// breaks because the history could not be read.
+  Future<void> _loadNetworkActivity() async {
+    final output = await _networkActivityUseCase.execute(
+      const LoadNetworkActivityInput(),
+    );
+    if (isClosed) return;
+    switch (output) {
+      case LoadNetworkActivitySuccess(:final index):
+        emit(state.copyWith(networkActivity: index));
+      case LoadNetworkActivityFailed(:final error):
+        _logger.info(
+          'handshake.network_activity_failed',
+          'No se pudo cargar la actividad de red.',
+          data: <String, Object?>{'error': error.code},
         );
     }
   }
@@ -265,6 +292,7 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
   /// multi-target capture. The BSSID is the identity used to avoid duplicates.
   void selectAccessPoint(WifiAccessPoint accessPoint) {
     final targets = [...state.config.targets];
+    final wasEmpty = targets.isEmpty;
     final index = targets.indexWhere(
       (target) => target.bssid == accessPoint.bssid,
     );
@@ -273,7 +301,17 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
     } else {
       targets.add(accessPoint);
     }
-    updateConfig(state.config.copyWith(targets: targets));
+    updateConfig(
+      state.config.copyWith(
+        targets: targets,
+        // Elegir la primera red activa el auto-stop: el operador ya declaró
+        // cuál es el objetivo. Con la selección vacía o al agregar más redes
+        // se respeta lo que el operador haya elegido.
+        stopAfterFirstHandshake: targets.isEmpty
+            ? false
+            : (wasEmpty ? true : state.config.stopAfterFirstHandshake),
+      ),
+    );
   }
 
   /// Selects every network (global capture) by clearing the target list.
@@ -306,6 +344,9 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
     if (state.scanning) _stopScanSession();
     if (step != HandshakeStep.target) _stopScanSession();
     emit(state.copyWith(step: step, scanning: false));
+    if (step == HandshakeStep.target || step == HandshakeStep.confirm) {
+      unawaited(_loadNetworkActivity());
+    }
   }
 
   void nextStep() {
@@ -313,6 +354,9 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
     if (state.scanning) _stopScanSession();
     final next = HandshakeStep.values[state.step.index + 1];
     emit(state.copyWith(step: next, scanning: false));
+    if (next == HandshakeStep.target || next == HandshakeStep.confirm) {
+      unawaited(_loadNetworkActivity());
+    }
     if (next == HandshakeStep.target &&
         state.accessPoints.isEmpty &&
         state.config.hasInterface) {
@@ -323,12 +367,11 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
   void previousStep() {
     if (!state.hasPrevious || state.phase != HandshakePhase.configuring) return;
     _stopScanSession();
-    emit(
-      state.copyWith(
-        step: HandshakeStep.values[state.step.index - 1],
-        scanning: false,
-      ),
-    );
+    final previous = HandshakeStep.values[state.step.index - 1];
+    emit(state.copyWith(step: previous, scanning: false));
+    if (previous == HandshakeStep.target || previous == HandshakeStep.confirm) {
+      unawaited(_loadNetworkActivity());
+    }
   }
 
   /// Starts the discovery on the selected interface with the chosen backend.
@@ -343,8 +386,6 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
     _scanStopped = false;
     _scanLastError = null;
     _stopScanSubscriptions();
-    _scanTimer?.cancel();
-    _scanTimer = null;
     emit(
       state.copyWith(
         scanning: true,
@@ -387,37 +428,37 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
           ),
         );
         _scanSession = session;
-        _scanStdoutSubscription = session.stdoutLines.listen(_onScanLine);
-        _scanStderrSubscription = session.stderrLines.listen(_onScanStderr);
-        _scanTimer = Timer(scanDuration, () {
-          if (state.scanning) _scanSession?.stop();
-        });
-        // The airmon discovery process is a continuous loop: its stdout does
-        // not close until the session is stopped. Waiting for the streams with
-        // a timeout would mark the scan as finished after two seconds and
-        // leave the loop orphaned. Wait for the process exit instead.
-        if (backend == HandshakeBackend.airmon) {
-          unawaited(
-            session.exitCode.then((exitCode) {
-              if (!isClosed && state.scanning) {
-                _finishScan(exitCode, session);
-              }
-            }),
-          );
-        } else {
-          unawaited(
-            Future.wait<void>([
-                  _scanStdoutSubscription!.asFuture<void>(),
-                  _scanStderrSubscription!.asFuture<void>(),
-                ])
-                .timeout(const Duration(seconds: 2))
-                .then((_) => session.exitCode)
-                .then((exitCode) => _finishScan(exitCode, session))
-                .catchError((Object _) {
-                  _finishScan(-1, session);
-                }),
-          );
-        }
+        // La sesión de descubrimiento termina por exitCode o stop; la ventana
+        // la aplica el repositorio. Stream errors are ignored because the
+        // process exit code is the single source of truth for the end of the
+        // scan.
+        final stdoutDone = Completer<void>();
+        final stdoutSub = session.stdoutLines.listen(
+          _onScanLine,
+          onError: (Object _) {},
+          onDone: stdoutDone.complete,
+        );
+        _scanStdoutSubscription = stdoutSub;
+        final stderrDone = Completer<void>();
+        final stderrSub = session.stderrLines.listen(
+          _onScanStderr,
+          onError: (Object _) {},
+          onDone: stderrDone.complete,
+        );
+        _scanStderrSubscription = stderrSub;
+        unawaited(() async {
+          int exitCode;
+          try {
+            exitCode = await session.exitCode;
+          } on Object {
+            exitCode = -1;
+          }
+          // hcxdumptool can exit before the last stderr line is delivered.
+          // Drain this session's pipes (bounded) so `_scanLastError` reaches
+          // `_finishScan` and the operator sees the real cause.
+          await _drainScanOutput(stdoutDone, stderrDone);
+          _finishScan(exitCode, session);
+        }());
       case ScanAccessPointsFailed(:final error):
         emit(state.copyWith(scanning: false, scanError: _message(error)));
     }
@@ -427,8 +468,6 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
   void stopScan() {
     if (!state.scanning) return;
     _scanStopped = true;
-    _scanTimer?.cancel();
-    _scanTimer = null;
     _scanSession?.stop();
   }
 
@@ -714,18 +753,18 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
   void _finishScan(int exitCode, [HandshakeScanSession? session]) {
     if (isClosed || !state.scanning) return;
     if (session != null && !identical(_scanSession, session)) return;
-    _scanTimer?.cancel();
-    _scanTimer = null;
     final current = _scanSession;
     _scanSession = null;
     _stopScanSubscriptions();
     current?.stop();
     String? error;
     if (!_scanStopped && state.accessPoints.isEmpty) {
-      error = exitCode == 0
-          ? 'No se detectaron redes. Prueba otra banda o un adaptador con '
-                'monitor mode.'
-          : 'El escaneo terminó con código $exitCode.';
+      error =
+          _scanLastError ??
+          (exitCode == 0
+              ? 'No se detectaron redes. Prueba otra banda o un adaptador '
+                    'con monitor mode.'
+              : 'El escaneo terminó con código $exitCode.');
     } else if (!_scanStopped && _scanLastError != null) {
       error = _scanLastError;
     }
@@ -1143,6 +1182,7 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
             : null,
       ),
     );
+    unawaited(_loadNetworkActivity());
     _finishing = false;
     _closeCompleter?.complete();
     unawaited(refreshInterfaces());
@@ -1153,8 +1193,6 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
     _captureActive = false;
     _elapsedTimer?.cancel();
     _elapsedTimer = null;
-    _scanTimer?.cancel();
-    _scanTimer = null;
     _session?.stop();
     _session = null;
     _scanSession?.stop();
@@ -1165,8 +1203,6 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
 
   void _stopScanSession() {
     _scanStopped = true;
-    _scanTimer?.cancel();
-    _scanTimer = null;
     _scanSession?.stop();
     _scanSession = null;
     _stopScanSubscriptions();
@@ -1186,6 +1222,24 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
     unawaited(_scanStderrSubscription?.cancel());
     _scanStdoutSubscription = null;
     _scanStderrSubscription = null;
+  }
+
+  /// Waits briefly for the scan pipes to close after the process exited.
+  ///
+  /// Presentation-only draining: it lets the last stderr line reach
+  /// `_scanLastError` before `_finishScan` emits the idle state. The completion
+  /// futures resolve as soon as each pipe closes; the timeout is only the
+  /// safety net for a pipe that never closes.
+  Future<void> _drainScanOutput(
+    Completer<void> stdoutDone,
+    Completer<void> stderrDone,
+  ) async {
+    try {
+      await Future.wait([stdoutDone.future, stderrDone.future])
+          .timeout(_scanDrainTimeout);
+    } on Object {
+      // The pipe may stay open; the scan still has to finish.
+    }
   }
 
   Duration? _elapsedUntil(DateTime now) {
@@ -1258,6 +1312,9 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
           'hcxpcapngtool o airmon-ng + airodump-ng + hcxpcapngtool.',
       'airmon_scan_failed':
           'No se pudo escanear con iw. ¿Está el adaptador disponible?',
+      'airmon_network_unavailable':
+          'NetworkManager no está disponible. Iniciá el servicio '
+          'NetworkManager y reintentá el escaneo.',
       'airmon_capture_start_failed':
           'No se pudo poner el adaptador en modo monitor con airmon-ng. '
           'Reintentá; si persiste, reiniciá la Pi para liberar el monitor '
@@ -1279,7 +1336,6 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
   @override
   Future<void> close() async {
     _elapsedTimer?.cancel();
-    _scanTimer?.cancel();
     if (_captureActive && _session != null) {
       final completer = Completer<void>();
       _closeCompleter = completer;

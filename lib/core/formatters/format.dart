@@ -60,4 +60,15 @@ abstract final class Format {
     return '${local.year}-${two(local.month)}-${two(local.day)} '
         '${two(local.hour)}:${two(local.minute)}:${two(local.second)}';
   }
+
+  /// Formats a local date/time as compact `dd/MM HH:mm`, or `—`.
+  ///
+  /// Used by rows that only need to compare recency, not the full timestamp.
+  static String compactDateTime(DateTime? value) {
+    if (value == null) return '\u2014';
+    final local = value.toLocal();
+    String two(int part) => part.toString().padLeft(2, '0');
+    return '${two(local.day)}/${two(local.month)} '
+        '${two(local.hour)}:${two(local.minute)}';
+  }
 }

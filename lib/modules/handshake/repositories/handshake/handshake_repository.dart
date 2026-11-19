@@ -121,10 +121,13 @@ final class HandshakeRepository implements IHandshakeRepository {
     }
   }
 
-  /// Adds `--exitoneapol=7` when the installed hcxdumptool supports it.
+  /// Adds `--exitoneapol=15` when the installed hcxdumptool supports it.
   ///
-  /// The 7.x builder already adds the flag. 6.3.2+ also supports it, but
-  /// 6.3.0/6.3.1 do not, so the repository checks the help output once.
+  /// Bits: 1 = PMKID, 2 = M1M2M3, 4 = M1M2, 8 = M1M2ROGUE, so 15 = 1+2+4+8
+  /// covers every usable handshake form (active captures usually produce
+  /// M1M2ROGUE). The 7.x builder already adds the flag. 6.3.2+ also supports
+  /// it, but 6.3.0/6.3.1 do not, so the repository checks the help output
+  /// once.
   Future<HcxCommand> _withExitOnEapol(
     HcxCommand command,
     HandshakeConfig config,
@@ -139,7 +142,7 @@ final class HandshakeRepository implements IHandshakeRepository {
     if (!await _supportsExitOnEapol()) return command;
     return HcxCommand(
       executable: command.executable,
-      arguments: [...command.arguments, '--exitoneapol=7'],
+      arguments: [...command.arguments, '--exitoneapol=15'],
       summary: command.summary,
     );
   }
@@ -285,7 +288,7 @@ final class HandshakeRepository implements IHandshakeRepository {
     final command = builder.buildScan(
       HandshakeConfig(interfaceName: query.interfaceName),
     );
-    await _releaseInterface(query.interfaceName);
+    await _detachForScan(query.interfaceName);
     try {
       final handle = await _start(command);
       _logger.info(
@@ -294,24 +297,99 @@ final class HandshakeRepository implements IHandshakeRepository {
         data: <String, Object?>{
           'interface': query.interfaceName,
           'backend': query.backend.name,
+          'windowSeconds': query.scanWindow.inSeconds,
         },
       );
       return Success(
-        HandshakeScanSession(
-          stdoutLines: handle.stdoutLines,
-          stderrLines: handle.stderrLines,
-          exitCode: handle.exitCode,
-          stop: handle.interrupt,
-          mode: WirelessInterfaceMode.monitor,
+        _scanSession(
+          handle,
+          interfaceName: query.interfaceName,
+          scanWindow: query.scanWindow,
         ),
       );
     } catch (error) {
-      await _restoreNetworkManager(query.interfaceName);
+      await _reattachToNetworkManager(query.interfaceName);
       return _failure(
         'handshake.scan_start_failed',
         CouldNotExecute('hcx_scan_start_failed', details: '$error'),
       );
     }
+  }
+
+  /// Wraps a discovery process as the scan session for one scan window.
+  ///
+  /// [mode] is the interface mode the discovery runs in (managed for the
+  /// airmon `nmcli` loop, monitor for the hcx rcascan). Discovery never stops
+  /// NetworkManager, but it does take the interface away from it, so the
+  /// repository restores it as soon as the process exits. The window and an
+  /// operator stop both interrupt the process; a fallback timer reattaches the
+  /// interface when the process ignores SIGINT.
+  HandshakeScanSession _scanSession(
+    IProcessHandle handle, {
+    required String interfaceName,
+    required Duration scanWindow,
+    WirelessInterfaceMode mode = WirelessInterfaceMode.monitor,
+  }) {
+    var restored = false;
+    Future<void> restoreOnce() async {
+      if (restored) return;
+      restored = true;
+      await _reattachToNetworkManager(interfaceName);
+    }
+
+    Timer? windowTimer;
+    Timer? stopFallbackTimer;
+
+    // Created before awaiting the exit code so a process that exits
+    // immediately can cancel it in the `finally` below.
+    windowTimer = Timer(scanWindow, () {
+      _logger.info(
+        'handshake.scan_window_elapsed',
+        'La ventana de búsqueda de redes terminó; se detiene el escaneo.',
+        data: <String, Object?>{
+          'interface': interfaceName,
+          'windowSeconds': scanWindow.inSeconds,
+        },
+      );
+      handle.interrupt();
+    });
+
+    unawaited(() async {
+      try {
+        await handle.exitCode;
+      } catch (error) {
+        _logger.warning(
+          'handshake.scan_exit_failed',
+          'El escaneo terminó con un error al leer el código de salida.',
+          data: <String, Object?>{
+            'interface': interfaceName,
+            'error': '$error',
+          },
+        );
+      } finally {
+        windowTimer?.cancel();
+        stopFallbackTimer?.cancel();
+        await restoreOnce();
+      }
+    }());
+
+    void stop() {
+      windowTimer?.cancel();
+      windowTimer = null;
+      handle.interrupt();
+      stopFallbackTimer?.cancel();
+      stopFallbackTimer = Timer(const Duration(seconds: 3), () {
+        unawaited(restoreOnce());
+      });
+    }
+
+    return HandshakeScanSession(
+      stdoutLines: handle.stdoutLines,
+      stderrLines: handle.stderrLines,
+      exitCode: handle.exitCode,
+      stop: stop,
+      mode: mode,
+    );
   }
 
   @override
@@ -348,11 +426,54 @@ final class HandshakeRepository implements IHandshakeRepository {
         data: <String, Object?>{
           'interface': query.config.interfaceName,
           'target': query.config.target?.bssid,
+          'targets': query.config.targets.length,
+          'targetList': [
+            for (final target in query.config.targets) target.bssid,
+          ],
+          'stopAfterFirstHandshake': query.config.stopAfterFirstHandshake,
           'passive': query.config.passive,
           'backend': query.backend.name,
           'command': command.display,
         },
       );
+      var restored = false;
+      Timer? stopFallback;
+      // The capture takes the adapter away from NetworkManager, so a managed
+      // interface is restored once the process exits. A single call, in
+      // parallel with the conversion, and a fallback timer when the process
+      // ignores SIGINT keep the WiFi from staying down.
+      Future<void> restoreOnce() async {
+        if (restored) return;
+        restored = true;
+        await _restoreNetworkManager(query.config.interfaceName);
+      }
+
+      unawaited(() async {
+        try {
+          await handle.exitCode;
+        } catch (error) {
+          _logger.warning(
+            'handshake.capture_exit_failed',
+            'La captura terminó con un error al leer el código de salida.',
+            data: <String, Object?>{
+              'interface': query.config.interfaceName,
+              'error': '$error',
+            },
+          );
+        } finally {
+          stopFallback?.cancel();
+          await restoreOnce();
+        }
+      }());
+
+      void stop() {
+        handle.interrupt();
+        stopFallback?.cancel();
+        stopFallback = Timer(const Duration(seconds: 3), () {
+          unawaited(restoreOnce());
+        });
+      }
+
       return Success(
         HandshakeSession(
           pcapngPath: paths.pcapngPath,
@@ -360,7 +481,7 @@ final class HandshakeRepository implements IHandshakeRepository {
           stdoutLines: handle.stdoutLines,
           stderrLines: handle.stderrLines,
           exitCode: handle.exitCode,
-          stop: handle.interrupt,
+          stop: stop,
         ),
       );
     } catch (error) {
@@ -458,13 +579,24 @@ final class HandshakeRepository implements IHandshakeRepository {
     StartHandshakeScanQuery query,
   ) async {
     try {
+      if (!await _ensureNetworkManagerForScan(query.interfaceName)) {
+        return _failure(
+          'handshake.scan_start_failed',
+          const CouldNotExecute(
+            'airmon_network_unavailable',
+            details:
+                'NetworkManager no está disponible. Iniciá el servicio '
+                'NetworkManager e intentá de nuevo.',
+          ),
+        );
+      }
       final handle = await _start(
         HcxCommand(
           executable: 'sh',
           arguments: ['-c', airmonScanLoop(query.interfaceName)],
           summary:
-              'Escucha de forma continua en modo gestionado y lista las '
-              'redes cercanas sin detener NetworkManager.',
+              'Escucha en modo gestionado durante la ventana de búsqueda y '
+              'lista las redes cercanas sin detener NetworkManager.',
         ),
       );
       _logger.info(
@@ -473,15 +605,14 @@ final class HandshakeRepository implements IHandshakeRepository {
         data: <String, Object?>{
           'interface': query.interfaceName,
           'backend': query.backend.name,
-          'continuous': true,
+          'windowSeconds': query.scanWindow.inSeconds,
         },
       );
       return Success(
-        HandshakeScanSession(
-          stdoutLines: handle.stdoutLines,
-          stderrLines: handle.stderrLines,
-          exitCode: handle.exitCode,
-          stop: handle.interrupt,
+        _scanSession(
+          handle,
+          interfaceName: query.interfaceName,
+          scanWindow: query.scanWindow,
           mode: WirelessInterfaceMode.managed,
         ),
       );
@@ -1313,6 +1444,113 @@ final class HandshakeRepository implements IHandshakeRepository {
     }
     if (escaped) buffer.writeCharCode(0x5c);
     return buffer.toString();
+  }
+
+  /// Detaches [interfaceName] from NetworkManager for a discovery only.
+  ///
+  /// A scan must never stop NetworkManager: the airmon backend discovers with
+  /// `nmcli`, so stopping the service would leave the next scan without a
+  /// manager (and without networks). Only the device is disconnected and left
+  /// unmanaged; [_reattachToNetworkManager] restores it when the scan ends.
+  Future<void> _detachForScan(String interfaceName) async {
+    await _runQuietly('nmcli', ['device', 'disconnect', interfaceName]);
+    await _runQuietly('nmcli', [
+      'device',
+      'set',
+      interfaceName,
+      'managed',
+      'no',
+    ]);
+    _logger.info(
+      'handshake.scan_interface_detached',
+      'Interfaz liberada de NetworkManager para el escaneo.',
+      data: <String, Object?>{'interface': interfaceName},
+    );
+  }
+
+  /// Gives the interface back to NetworkManager after a discovery.
+  ///
+  /// Idempotent and limited to `managed yes`: the capture restore path keeps
+  /// the service/profile handling in [_restoreNetworkManager].
+  Future<void> _reattachToNetworkManager(String interfaceName) async {
+    final restored = await _runQuietly('nmcli', [
+      'device',
+      'set',
+      interfaceName,
+      'managed',
+      'yes',
+    ]);
+    if (restored) {
+      _logger.info(
+        'handshake.scan_network_restored',
+        'Interfaz devuelta a NetworkManager tras el escaneo.',
+        data: <String, Object?>{'interface': interfaceName},
+      );
+      return;
+    }
+    _logger.warning(
+      'handshake.scan_network_restore_failed',
+      'No se pudo devolver la interfaz a NetworkManager; quedó fuera del '
+      'gestor de red. Revisá `nmcli device set $interfaceName managed yes`.',
+      data: <String, Object?>{'interface': interfaceName},
+    );
+  }
+
+  /// Makes sure NetworkManager runs before the airmon `nmcli` discovery loop.
+  ///
+  /// A previous capture may have stopped the service; starting it again is the
+  /// only way the loop can see networks. The wait is bounded so a broken unit
+  /// fails fast with an actionable error instead of streaming zero networks.
+  Future<bool> _ensureNetworkManagerForScan(String interfaceName) async {
+    if (await _networkManagerActive()) return true;
+    _logger.warning(
+      'handshake.network_unavailable',
+      'NetworkManager no está activo; se intenta iniciar para escanear.',
+      data: <String, Object?>{'interface': interfaceName},
+    );
+    await _runQuietly('systemctl', ['start', 'NetworkManager']);
+    if (!await _waitForNetworkManager()) {
+      _logger.error(
+        'handshake.network_recovery_failed',
+        'NetworkManager no se pudo recuperar; el escaneo no arranca.',
+        data: <String, Object?>{'interface': interfaceName},
+      );
+      return false;
+    }
+    await _runQuietly('nmcli', [
+      'device',
+      'set',
+      interfaceName,
+      'managed',
+      'yes',
+    ]);
+    _logger.info(
+      'handshake.network_recovered',
+      'NetworkManager recuperado para el escaneo.',
+      data: <String, Object?>{'interface': interfaceName},
+    );
+    return true;
+  }
+
+  Future<bool> _networkManagerActive() async {
+    final result = await _tryRun('systemctl', [
+      'is-active',
+      '--quiet',
+      'NetworkManager',
+    ]);
+    return result != null && result.isSuccess;
+  }
+
+  /// Polls `systemctl is-active` for at most two seconds.
+  Future<bool> _waitForNetworkManager() async {
+    const pollInterval = Duration(milliseconds: 250);
+    const deadline = Duration(seconds: 2);
+    final stopwatch = Stopwatch()..start();
+    while (stopwatch.elapsed < deadline) {
+      if (await _networkManagerActive()) return true;
+      await Future<void>.delayed(pollInterval);
+    }
+    return _networkManagerActive();
   }
 
   /// Releases the interface from NetworkManager before hcxdumptool takes it.

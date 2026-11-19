@@ -38,6 +38,7 @@ Future<HandshakeCubit> capturing(
     service: service,
     historyService: FakeHandshakeHistoryService(),
     parser: const HandshakeParser(),
+    networkActivityUseCase: FakeLoadNetworkActivityUseCase(),
   );
   addTearDown(cubit.close);
   await cubit.initialize();
@@ -111,6 +112,7 @@ void main() {
       service: service,
       historyService: FakeHandshakeHistoryService(),
       parser: const HandshakeParser(),
+      networkActivityUseCase: FakeLoadNetworkActivityUseCase(),
     );
     addTearDown(cubit.close);
     await cubit.initialize();
@@ -164,6 +166,7 @@ void main() {
       service: service,
       historyService: history,
       parser: const HandshakeParser(),
+      networkActivityUseCase: FakeLoadNetworkActivityUseCase(),
     );
     addTearDown(cubit.close);
     await cubit.initialize();
@@ -194,6 +197,7 @@ void main() {
       service: service,
       historyService: FakeHandshakeHistoryService(),
       parser: const HandshakeParser(),
+      networkActivityUseCase: FakeLoadNetworkActivityUseCase(),
     );
     addTearDown(cubit.close);
     await cubit.initialize();
@@ -221,6 +225,7 @@ void main() {
       service: service,
       historyService: FakeHandshakeHistoryService(),
       parser: const HandshakeParser(),
+      networkActivityUseCase: FakeLoadNetworkActivityUseCase(),
     );
     addTearDown(cubit.close);
     await cubit.initialize();
@@ -322,6 +327,7 @@ void main() {
       service: service,
       historyService: FakeHandshakeHistoryService(),
       parser: const HandshakeParser(),
+      networkActivityUseCase: FakeLoadNetworkActivityUseCase(),
     );
     await cubit.initialize();
     cubit.selectAccessPoint(target);

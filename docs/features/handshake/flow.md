@@ -37,8 +37,8 @@ La detección se hace al arrancar el módulo:
 | Backend | Descubrimiento | Captura | Conversión |
 |---|---|---|---|
 | HCX 6.x (< 6.3, dialecto legado) | `hcxdumptool -i <iface> --do_rcascan -s 4` | `hcxdumptool -i <iface> -o <tmp>.pcapng --enable_status=65` | `hcxpcapngtool -o <id>.hc22000 <tmp>.pcapng` |
-| HCX 6.3.x | `hcxdumptool -i <iface> --rcascan=active --rds=3 -F` | `hcxdumptool -i <iface> -w <capture>.pcapng --rds=4 --errormax=100 [-t 10] [--exitoneapol=7 en 6.3.2+]` | `hcxpcapngtool -o <id>.hc22000 <capture>.pcapng` |
-| HCX 7.x (prioritaria) | `hcxdumptool -i <iface> --rcascan=active --rds=3 --rdt -F` | `hcxdumptool -i <iface> -w <capture>.pcapng --rds=4 --rdt --errormax=100 [-t 10] [--exitoneapol=7]` | `hcxpcapngtool -o <id>.hc22000 <capture>.pcapng` |
+| HCX 6.3.x | `hcxdumptool -i <iface> --rcascan=active --rds=3 -F` | `hcxdumptool -i <iface> -w <capture>.pcapng --rds=4 --errormax=100 [-t 10] [--exitoneapol=15 en 6.3.2+]` | `hcxpcapngtool -o <id>.hc22000 <capture>.pcapng` |
+| HCX 7.x (prioritaria) | `hcxdumptool -i <iface> --rcascan=active --rds=3 --rdt -F` | `hcxdumptool -i <iface> -w <capture>.pcapng --rds=4 --rdt --errormax=100 [-t 10] [--exitoneapol=15]` | `hcxpcapngtool -o <id>.hc22000 <capture>.pcapng` |
 | airmon | `nmcli -t -f BSSID,SSID,CHAN,SIGNAL,SECURITY device wifi list ifname <iface> --rescan yes` en bucle (modo gestionado) | `airmon-ng check kill` + `airmon-ng start <iface>` + `airodump-ng` | `hcxpcapngtool -o <id>.hc22000 <tmp>-01.cap` si está; si no, se conserva el `.cap` |
 
 Detalles de captura:
@@ -72,9 +72,9 @@ Detalles de captura:
   (brcmfmac de la Pi) los errores de conmutación agotaban el contador y
   `hcxdumptool` terminaba antes de ver un handshake. La captura de una red fija
   el canal con `-f` y por eso no sufría ese problema.
-- **Detener al primer handshake** añade `--exitoneapol=7` sólo con **un**
-  objetivo (PMKID, M1M2M3 y M1M2) en HCX 7.x y, tras detectar la opción en
-  `hcxdumptool -h`, en 6.3.2+.
+- **Detener al primer handshake** añade `--exitoneapol=15` sólo con **un**
+  objetivo (1 = PMKID, 2 = M1M2M3, 4 = M1M2, 8 = M1M2ROGUE) en HCX 7.x y, tras
+  detectar la opción en `hcxdumptool -h`, en 6.3.2+.
   Así el proceso termina por sí mismo aunque el parser no llegue a leer la
   línea en vivo. M1+M2 ya contiene los dos nonces y el MIC, por lo que es un
   handshake utilizable y no hay que esperar M3.
@@ -94,7 +94,7 @@ Detalles de captura:
    se fija para la sesión (detiene la búsqueda y limpia APs y objetivo). El
    operador elige interfaz y backend, y pulsa **Buscar redes**.
 3. **Red objetivo**:
-   - Con **HCX**, `rcascan` busca APs durante 20 s (se puede detener antes).
+   - Con **HCX**, `rcascan` busca APs durante 30 s (se puede detener antes).
      Antes de arrancar, el repositorio desconecta la interfaz de NetworkManager
      y **detiene NetworkManager y wpa_supplicant** (`nmcli …` + `systemctl
      stop`, best-effort) para que no la reclamen durante la búsqueda/captura.
@@ -106,7 +106,11 @@ Detalles de captura:
    búsquedas anteriores se marcan con el badge **NUEVA** dentro de la misma
    lista; ya no hay un panel duplicado «Redes nuevas». El operador puede marcar
    **varias redes** o dejar «Todas las redes» para una captura global. La
-   selección vacía no fija BSSID/canal.
+   selección vacía no fija BSSID/canal. Cada red con historial muestra hasta
+   tres fechas compactas (`dd/MM HH:mm`): última captura con hash (verde),
+   fecha de la captura crackeada (azul) y último intento sin éxito (amarillo).
+   La fecha azul es la de la **captura** cuyo `.22000` fue crackeado, no la del
+   job de hashcat. Si no hay historial no se reserva espacio.
 4. **Opciones**:
    - **Modo pasivo** (por defecto): no asocia, no desautentica y no responde a
      clientes. Se puede desactivar para usar el modo activo: HCX lo hace con
@@ -124,14 +128,19 @@ Detalles de captura:
    - **Duración máxima**: 0 = sin límite; 1–120 min. El cubit la aplica con su
      propio temporizador, independiente del backend.
 5. **Confirmar**: muestra el backend elegido, el comando exacto y el resumen.
-   **Iniciar captura** arranca el proceso.
+   Debajo de cada red objetivo repite las tres fechas del paso 2 con leyenda y
+   tiempo relativo (`Última captura exitosa: 2026-11-19 10:00:00 · hace 2 h`);
+   solo las que existen. **Iniciar captura** vive en el slot del chevron derecho
+   del app bar (icono de reproducir, sólo habilitado cuando el entorno está
+   listo).
 6. **Consola en vivo**: **no hay una segunda appbar**. La única cabecera es la
    del shell, que muestra `Capturando · <red> · <tiempo>`; el tiempo se
    actualiza cada segundo. **Terminar captura** es un botón rojo directo en esa
-   cabecera (sólo mientras captura). Las métricas (APs, clientes, EAPOL, PMKID)
-   viven en un segundo speed-dial de la cabecera que abre un panel; el cuerpo
-   queda para la ruta del volcado y la lista de eventos legibles. También sigue
-   disponible el speed-dial junto a Reconectar WiFi, Historial y Apagar.
+   cabecera (sólo mientras captura). Las **Estadísticas de captura** (APs,
+   clientes, EAPOL, PMKID y la red auditada) son una acción del speed-dial de la
+   captura, sin botón intermedio: abre el panel directo. El cuerpo queda para la
+   ruta del volcado y la lista de eventos legibles. El speed-dial sigue
+   reuniendo Reconectar WiFi, Historial y Apagar.
 7. Al terminar (proceso, stop o límite):
    - **HCX**: `hcxpcapngtool -o <id>.hc22000 <id>.pcapng` convierte el volcado.
      El `.pcapng` se elimina solo si la conversión produjo hashes y la captura
@@ -262,6 +271,7 @@ se usa porque el worker no tiene límite de intentos.
 | Fallo al lanzar captura hcx | `CouldNotExecute('hcx_capture_start_failed')` | evento de error + Editar/Nuevo |
 | Fallo de conversión hcx | `CouldNotExecute('hcx_conversion_failed')` | `DdAlert`; la sesión se guarda con error |
 | Fallo del bucle `nmcli` (airmon) | `CouldNotExecute('airmon_scan_failed')` | `DdAlert` en el paso 2 |
+| NetworkManager no disponible (airmon) | `CouldNotExecute('airmon_network_unavailable')` | `DdAlert` con la acción de iniciar NetworkManager |
 | Fallo de `airmon-ng start` (airmon) | `CouldNotExecute('airmon_capture_start_failed')` | evento de error + Editar/Nuevo |
 | Monitor no queda en modo monitor | `CouldNotExecute('airmon_monitor_not_ready')` | `DdAlert` + restauración de WiFi |
 | Fallo de conversión airmon | `CouldNotExecute('airmon_conversion_failed')` | `DdAlert`; la sesión se guarda con error |

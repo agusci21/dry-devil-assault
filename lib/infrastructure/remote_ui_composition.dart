@@ -63,6 +63,7 @@ import 'package:dry_devil/modules/dos/services/dos_service.dart';
 import 'package:dry_devil/modules/dos/services/supervisor/dos_process_supervisor.dart';
 import 'package:dry_devil/modules/field_control/repositories/field_control/field_control_repository.dart';
 import 'package:dry_devil/modules/field_control/services/field_control/field_control_service.dart';
+import 'package:dry_devil/modules/handshake/domain/usecases/network_activity/load_network_activity_use_case.dart';
 import 'package:dry_devil/modules/handshake/repositories/handshake/handshake_repository.dart';
 import 'package:dry_devil/modules/handshake/repositories/handshake_history/handshake_history_repository.dart';
 import 'package:dry_devil/modules/handshake/services/handshake/handshake_service.dart';
@@ -210,6 +211,13 @@ RemoteUiBundle buildRemoteUiBundle({
     systemInfo: systemInfoService,
   );
 
+  // Actividad de red: mismas entradas que la UI local (historial + hashcat).
+  // La pantalla SDUI todavía no la consume; queda reservada para la deuda P22.
+  final networkActivityUseCase = LoadNetworkActivityUseCase(
+    history: handshakeHistoryRepository,
+    hashcatRepository: hashcatRepository,
+  );
+
   // Sharing
   final sharingGraph = buildSharingGraph(
     files: DirectorySharingFiles(rootPath: '$dataDir/dry_devil/sharing'),
@@ -336,6 +344,7 @@ RemoteUiBundle buildRemoteUiBundle({
         service: handshakeService,
         parser: handshakeParser,
         history: handshakeHistoryService,
+        networkActivity: networkActivityUseCase,
       ),
       bettercap: BettercapUiScreen(
         engine: bettercapEngineService,

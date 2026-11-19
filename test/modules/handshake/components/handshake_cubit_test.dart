@@ -31,17 +31,17 @@ HandshakeCubit buildCubit({
   FakeHandshakeService? service,
   FakeHandshakeHistoryService? history,
   Duration elapsedTick = const Duration(seconds: 1),
-  Duration scanDuration = const Duration(seconds: 20),
   Duration closeTimeout = const Duration(seconds: 10),
   String Function()? idGenerator,
   DateTime Function()? clock,
+  FakeLoadNetworkActivityUseCase? networkActivity,
 }) {
   return HandshakeCubit(
     service: service ?? FakeHandshakeService(),
     historyService: history ?? FakeHandshakeHistoryService(),
     parser: const HandshakeParser(),
+    networkActivityUseCase: networkActivity ?? FakeLoadNetworkActivityUseCase(),
     elapsedTick: elapsedTick,
-    scanDuration: scanDuration,
     closeTimeout: closeTimeout,
     captureIdGenerator: idGenerator,
     clock: clock,
@@ -52,19 +52,19 @@ Future<HandshakeCubit> initializedCubit({
   FakeHandshakeService? service,
   FakeHandshakeHistoryService? history,
   Duration elapsedTick = const Duration(seconds: 1),
-  Duration scanDuration = const Duration(seconds: 20),
   Duration closeTimeout = const Duration(seconds: 10),
   String Function()? idGenerator,
   DateTime Function()? clock,
+  FakeLoadNetworkActivityUseCase? networkActivity,
 }) async {
   final cubit = buildCubit(
     service: service,
     history: history,
     elapsedTick: elapsedTick,
-    scanDuration: scanDuration,
     closeTimeout: closeTimeout,
     idGenerator: idGenerator,
     clock: clock,
+    networkActivity: networkActivity,
   );
   await cubit.initialize();
   addTearDown(cubit.close);
@@ -109,6 +109,13 @@ void main() {
         expect(cubit.state.interfacesLoading, isFalse);
       },
     );
+
+    test('loads the network activity index once on initialize', () async {
+      final activity = FakeLoadNetworkActivityUseCase();
+      final cubit = await initializedCubit(networkActivity: activity);
+      expect(activity.calls, 1);
+      expect(cubit.state.networkActivity.isEmpty, isTrue);
+    });
 
     test('reports an environment without capture backends', () async {
       final service = FakeHandshakeService()
@@ -256,8 +263,13 @@ void main() {
       expect(cubit.state.config.targets, [targetAccessPoint]);
       expect(cubit.state.config.target, targetAccessPoint);
       expect(cubit.isTargetSelected(targetAccessPoint.bssid), isTrue);
+      // Elegir la primera red habilita el auto-stop.
+      expect(cubit.state.config.stopAfterFirstHandshake, isTrue);
 
+      // Un toggle manual a false se respeta al agregar otra red.
+      cubit.setStopAfterFirstHandshake(false);
       cubit.selectAccessPoint(secondTargetAccessPoint);
+      expect(cubit.state.config.stopAfterFirstHandshake, isFalse);
       expect(cubit.state.config.targets, [
         targetAccessPoint,
         secondTargetAccessPoint,
@@ -563,19 +575,19 @@ void main() {
       expect(cubit.state.accessPoints, hasLength(1));
     });
 
-    test('reports empty scans, failures and auto-stops on the timer', () async {
+    test('reports empty scans, failures and missing interface', () async {
       final handle = FakeProcessHandle();
       final service = FakeHandshakeService()
         ..scanOutput = ScanAccessPointsSuccess(scanSessionFrom(handle));
-      final cubit = await initializedCubit(
-        service: service,
-        scanDuration: const Duration(milliseconds: 10),
-      );
+      final cubit = await initializedCubit(service: service);
       unawaited(cubit.startScan());
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(handle.killCalls, 1);
+      await pumpEventQueue();
+      // The discovery ends when the process exits, not on a timer.
+      expect(cubit.state.scanning, isTrue);
+      expect(handle.killCalls, 0);
       await handle.finish(0);
       await pumpEventQueue();
+      expect(cubit.state.scanning, isFalse);
       expect(cubit.state.scanError, contains('No se detectaron redes'));
       await cubit.close();
 

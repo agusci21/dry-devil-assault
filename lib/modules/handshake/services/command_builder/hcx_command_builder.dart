@@ -112,11 +112,18 @@ final class HcxCommandBuilderV7 implements ICaptureCommandBuilder {
         '--rcascan=active',
         '--rds=3',
         '--rdt',
-        '-F',
+        '-c',
+        '1a,6a,11a,36b,40b,44b,48b,149b,153b,157b,161b,165b',
+        // 7.1.x rejects `-t 1` with "hold time must be > 1 second" and exits
+        // before scanning, so 2 s is the smallest accepted dwell.
+        '-t',
+        '2',
       ],
       summary:
-          'Escucha y sondea todos los canales para descubrir redes. '
-          'El sondeo activo envía probe requests, no ataca clientes.',
+          'Escucha y sondea 12 canales primarios 2.4/5 GHz (1, 6, 11 y '
+          '36-165) a 2 s por canal para descubrir redes; no cubre DFS (52-144) '
+          'ni canales atípicos. El sondeo activo envía probe requests, '
+          'no ataca clientes.',
     );
   }
 
@@ -146,14 +153,16 @@ final class HcxCommandBuilderV7 implements ICaptureCommandBuilder {
       arguments.addAll(['-t', '10']);
     }
     if (config.stopAfterFirstHandshake && config.targets.length == 1) {
-      // 1 = PMKID, 2 = M1M2M3, 4 = M1M2. hcxdumptool exits by itself as
-      // soon as a usable handshake/PMKID is seen, even if the live console
-      // cannot parse the line in time. 7.x supports this bitmask.
+      // 1 = PMKID, 2 = M1M2M3, 4 = M1M2, 8 = M1M2ROGUE. hcxdumptool exits by
+      // itself as soon as a usable handshake/PMKID is seen, even if the live
+      // console cannot parse the line in time. 7.x supports this bitmask, and
+      // active HCX captures usually produce M1M2ROGUE, so all four bits are
+      // enabled (15 = 1+2+4+8).
       //
       // Only a single target can use this shortcut: for a global capture or
       // several targets, exiting on the first hash would stop before the
       // selection is complete.
-      arguments.addAll(['--exitoneapol=7']);
+      arguments.addAll(['--exitoneapol=15']);
     }
     if (config.passive) {
       arguments.addAll([

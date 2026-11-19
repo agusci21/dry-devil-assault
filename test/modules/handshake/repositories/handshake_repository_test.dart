@@ -226,7 +226,9 @@ Wiphy phy0
 
         expect(result.isSuccess, isTrue);
         final warnings = logger.events('handshake.optional_command_failed');
-        expect(warnings, hasLength(4));
+        // Only the two detach calls (`disconnect` + `managed no`): a scan never
+        // stops NetworkManager.
+        expect(warnings, hasLength(2));
         expect(warnings.first.level.name, 'warning');
         expect(warnings.first.data['exitCode'], 1);
       },
@@ -339,8 +341,12 @@ Wiphy phy0
       );
       final session = result.valueOrNull!;
       expect(runner.called('iw'), isEmpty);
+      // The scan only checks that NetworkManager is alive; it does not stop it.
       expect(runner.called('nmcli'), isEmpty);
-      expect(runner.called('systemctl'), isEmpty);
+      expect(
+        runner.called('systemctl').map((call) => call.arguments).toList(),
+        [['is-active', '--quiet', 'NetworkManager']],
+      );
       expect(runner.lastExecutable, 'stdbuf');
       expect(runner.lastArguments, ['-oL', '-eL', 'sh', '-c', _scanLoop]);
       expect(session.mode, WirelessInterfaceMode.managed);

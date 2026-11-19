@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:dry_devil/core/errors/app_error.dart';
+import 'package:dry_devil/modules/handshake/domain/usecases/network_activity/i_load_network_activity_use_case.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_backend.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_band.dart';
 import 'package:dry_devil/modules/handshake/entities/handshake_config.dart';
@@ -126,7 +127,6 @@ final class HandshakeUiState {
   void Function()? _injectionListener;
   HandshakeInjectionPhase? _lastInjectionPhase;
   String? _lastInjectionMessage;
-  Timer? _scanTimer;
   Timer? _apsPatchTimer;
   Timer? _elapsedTimer;
   Completer<void>? _captureOutputDone;
@@ -158,6 +158,7 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
     required IHandshakeService service,
     required IHandshakeParser parser,
     required IHandshakeHistoryService history,
+    this.networkActivity,
   }) : _service = service,
        _parser = parser,
        _history = history;
@@ -167,14 +168,24 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
   static const int maxEvents = 200;
   static const int maxDetailNetworks = 10;
   static const int maxSsidLength = 80;
-  static const Duration scanDuration = Duration(seconds: 20);
   static const Duration elapsedTick = Duration(seconds: 1);
   static const Duration _apsPatchWindow = Duration(milliseconds: 250);
   static const Duration _streamCloseTimeout = Duration(seconds: 2);
 
+  /// Bounded wait for the scan pipes to deliver their tail after exit.
+  static const Duration _scanDrainTimeout = Duration(milliseconds: 300);
+
   final IHandshakeService _service;
   final IHandshakeParser _parser;
   final IHandshakeHistoryService _history;
+
+  /// Actividad de red (última captura, crackeo y fallo por red).
+  ///
+  /// Queda reservada para la deuda **P22**: la UI local ya la consume vía
+  /// `HandshakeCubit`, pero esta pantalla SDUI todavía no expone las fechas.
+  /// Se inyecta aquí para que el mismo caso de uso esté disponible cuando la
+  /// pantalla lo use, sin volver a tocar el composition root.
+  final ILoadNetworkActivityUseCase? networkActivity;
 
   @override
   String get id => 'handshake';
@@ -477,6 +488,7 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
     if (accessPoint == null) return _invalid(state);
 
     final targets = [...state.config.targets];
+    final wasEmpty = targets.isEmpty;
     final index = targets.indexWhere((item) => item.bssid == value);
     if (index >= 0) {
       targets.removeAt(index);
@@ -485,9 +497,11 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
     }
     state.config = state.config.copyWith(
       targets: targets,
+      // Elegir la primera red activa el auto-stop; al agregar más redes se
+      // respeta la elección del operador (ver el cubit).
       stopAfterFirstHandshake: targets.isEmpty
           ? false
-          : state.config.stopAfterFirstHandshake,
+          : (wasEmpty ? true : state.config.stopAfterFirstHandshake),
     );
     return UiReduceResult(state: state, screen: build(state));
   }
@@ -580,8 +594,6 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
       ..scanError = null
       ..managementMessage = null;
     _cancelScanSubscriptions(state);
-    state._scanTimer?.cancel();
-    state._scanTimer = null;
 
     ScanAccessPointsOutput output;
     try {
@@ -612,41 +624,36 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
           ..interfaceMode = session.mode
           ..accessPoints = seeded
           .._scanSession = session;
-        state._scanStdoutSubscription = session.stdoutLines.listen(
+        final stdoutDone = Completer<void>();
+        final stdoutSub = session.stdoutLines.listen(
           (line) => _onScanLine(state, context, token, line),
+          onError: (Object _) {},
+          onDone: stdoutDone.complete,
         );
-        state._scanStderrSubscription = session.stderrLines.listen(
+        state._scanStdoutSubscription = stdoutSub;
+        final stderrDone = Completer<void>();
+        final stderrSub = session.stderrLines.listen(
           (line) => _onScanStderr(state, token, line),
+          onError: (Object _) {},
+          onDone: stderrDone.complete,
         );
-        state._scanTimer = Timer(scanDuration, () {
-          if (token == state._scanToken && state.scanning) {
-            state._scanSession?.stop();
+        state._scanStderrSubscription = stderrSub;
+        // La sesión de descubrimiento termina por exitCode o stop; la ventana
+        // la aplica el repositorio. The process exit code is the single source
+        // of truth for the end of the scan.
+        unawaited(() async {
+          int exitCode;
+          try {
+            exitCode = await session.exitCode;
+          } on Object {
+            exitCode = -1;
           }
-        });
-        // airmon keeps its discovery loop open until it is stopped, so the
-        // process exit is the only reliable end signal.
-        if (backend == HandshakeBackend.airmon) {
-          unawaited(
-            session.exitCode.then((exitCode) {
-              _finishScan(state, context, token, session, exitCode);
-            }),
-          );
-        } else {
-          final stdout = state._scanStdoutSubscription;
-          final stderr = state._scanStderrSubscription;
-          unawaited(() async {
-            try {
-              await Future.wait<void>([
-                stdout!.asFuture<void>(),
-                stderr!.asFuture<void>(),
-              ]).timeout(_streamCloseTimeout);
-              final exitCode = await session.exitCode;
-              _finishScan(state, context, token, session, exitCode);
-            } on Object {
-              _finishScan(state, context, token, session, -1);
-            }
-          }());
-        }
+          // hcxdumptool can exit before the last stderr line is delivered.
+          // Drain this session's pipes (bounded) so `_scanLastError` reaches
+          // `_finishScan` and the operator sees the real cause.
+          await _drainScanOutput(stdoutDone, stderrDone);
+          _finishScan(state, context, token, session, exitCode);
+        }());
       case ScanAccessPointsFailed(:final error):
         state
           ..scanning = false
@@ -660,8 +667,6 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
       return UiReduceResult(state: state, screen: build(state));
     }
     state._scanStopped = true;
-    state._scanTimer?.cancel();
-    state._scanTimer = null;
     state._scanSession?.stop();
     return UiReduceResult(state: state, screen: build(state));
   }
@@ -738,8 +743,6 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
     if (token != state._scanToken || !state.scanning) return;
     if (!identical(state._scanSession, session)) return;
 
-    state._scanTimer?.cancel();
-    state._scanTimer = null;
     state._apsPatchTimer?.cancel();
     state._apsPatchTimer = null;
     state._scanSession = null;
@@ -748,10 +751,12 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
 
     String? error;
     if (!state._scanStopped && state.accessPoints.isEmpty) {
-      error = exitCode == 0
-          ? 'No se detectaron redes. Prueba otra banda o un adaptador con '
-                'monitor mode.'
-          : 'El escaneo terminó con código $exitCode.';
+      error =
+          state._scanLastError ??
+          (exitCode == 0
+              ? 'No se detectaron redes. Prueba otra banda o un adaptador '
+                    'con monitor mode.'
+              : 'El escaneo terminó con código $exitCode.');
     } else if (!state._scanStopped && state._scanLastError != null) {
       error = state._scanLastError;
     }
@@ -765,8 +770,6 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
   void _cancelScan(HandshakeUiState state) {
     state._scanToken++;
     state._scanStopped = true;
-    state._scanTimer?.cancel();
-    state._scanTimer = null;
     state._apsPatchTimer?.cancel();
     state._apsPatchTimer = null;
     state._scanSession?.stop();
@@ -780,6 +783,26 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
     unawaited(state._scanStderrSubscription?.cancel());
     state._scanStdoutSubscription = null;
     state._scanStderrSubscription = null;
+  }
+
+  /// Waits briefly for the scan pipes to close after the process exited.
+  ///
+  /// Presentation-only draining: it lets the last stderr line reach
+  /// `_scanLastError` before `_finishScan` closes the state. The completion
+  /// futures resolve as soon as each pipe closes; the timeout is only the
+  /// safety net for a pipe that never closes.
+  Future<void> _drainScanOutput(
+    Completer<void> stdoutDone,
+    Completer<void> stderrDone,
+  ) async {
+    try {
+      await Future.wait([
+        stdoutDone.future,
+        stderrDone.future,
+      ]).timeout(_scanDrainTimeout);
+    } on Object {
+      // The pipe may stay open; the scan still has to finish.
+    }
   }
 
   // ---------------------------------------------------------------------
@@ -2278,7 +2301,9 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
     final parts = <String>[
       config.passive ? 'Pasiva' : 'Activa',
       if (config.targets.isNotEmpty && config.stopAfterFirstHandshake)
-        'Parar al primer handshake',
+        config.targets.length == 1
+            ? 'Parar al primer handshake'
+            : 'Parar al primer handshake (solo con una red objetivo)',
       config.durationMinutes == 0
           ? 'Sin límite'
           : '${config.durationMinutes} min',
@@ -2326,6 +2351,9 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
           'hcxpcapngtool o airmon-ng + airodump-ng + hcxpcapngtool.',
       'airmon_scan_failed':
           'No se pudo escanear con iw. ¿Está el adaptador disponible?',
+      'airmon_network_unavailable':
+          'NetworkManager no está disponible. Iniciá el servicio '
+          'NetworkManager y reintentá el escaneo.',
       'airmon_capture_start_failed':
           'No se pudo poner el adaptador en modo monitor con airmon-ng. '
           'Reintentá; si persiste, reiniciá la Pi para liberar el monitor '

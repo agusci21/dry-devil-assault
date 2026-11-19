@@ -49,7 +49,10 @@ void main() {
         '--rcascan=active',
         '--rds=3',
         '--rdt',
-        '-F',
+        '-c',
+        '1a,6a,11a,36b,40b,44b,48b,149b,153b,157b,161b,165b',
+        '-t',
+        '2',
       ]);
       expect(command.summary, contains('canales'));
     });
@@ -88,7 +91,7 @@ void main() {
         stopAfterFirstHandshake: true,
       );
       final command = v7.buildCapture(config, '/tmp/a.pcapng');
-      expect(command.arguments, contains('--exitoneapol=7'));
+      expect(command.arguments, contains('--exitoneapol=15'));
     });
 
     test('does not add --exitoneapol to a global capture', () {
@@ -97,7 +100,7 @@ void main() {
         stopAfterFirstHandshake: true,
       );
       final command = v7.buildCapture(config, '/tmp/a.pcapng');
-      expect(command.arguments, isNot(contains('--exitoneapol=7')));
+      expect(command.arguments, isNot(contains('--exitoneapol=15')));
     });
 
     test('uses band-specific channel plans when there is no target', () {

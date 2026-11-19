@@ -13,12 +13,16 @@ final class HandshakeOptionTile extends StatelessWidget {
     required this.onTap,
     this.subtitle,
     this.badge,
+    this.footer,
   });
 
   final IconData icon;
   final String title;
   final String? subtitle;
   final String? badge;
+
+  /// Optional extra content rendered under the subtitle, e.g. activity dates.
+  final Widget? footer;
   final bool selected;
   final VoidCallback onTap;
 
@@ -76,6 +80,10 @@ final class HandshakeOptionTile extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
+                      if (footer != null) ...[
+                        const SizedBox(height: 2),
+                        footer!,
+                      ],
                     ],
                   ),
                 ),

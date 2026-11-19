@@ -68,6 +68,7 @@ HandshakeCubit makeCubit(FakeHandshakeService service) {
     service: service,
     historyService: FakeHandshakeHistoryService(),
     parser: const HandshakeParser(),
+    networkActivityUseCase: FakeLoadNetworkActivityUseCase(),
   );
 }
 
@@ -122,6 +123,33 @@ void main() {
     expect(find.text('Paso 1/4 · Adaptador'), findsOneWidget);
   });
 
+  testWidgets('confirm header starts the capture from the app bar', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(1024, 768));
+    final handle = FakeProcessHandle();
+    final service = FakeHandshakeService()
+      ..captureOutput = StartHandshakeCaptureSuccess(
+        captureSessionFrom(handle),
+      );
+    final cubit = makeCubit(service);
+    await cubit.initialize();
+    cubit.selectAccessPoint(target);
+    cubit.goToStep(HandshakeStep.confirm);
+    registerIoc(cubit);
+    final shellCubit = AppShellCubit(appLifecycle: FakeAppLifecycle());
+
+    await selectHandshake(tester, shellCubit);
+    final start = find.byKey(const ValueKey<String>('handshake-start'));
+    expect(start, findsOneWidget);
+    await tester.tap(start);
+    await tester.pump();
+    expect(service.startCalls, 1);
+    await handle.finish(0);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+  });
+
   testWidgets('capturing header shows the live target and stop control', (
     tester,
   ) async {
@@ -151,7 +179,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
   });
 
-  testWidgets('capturing header opens the live capture stats dialog', (
+  testWidgets('capturing header opens the live capture stats from the dial', (
     tester,
   ) async {
     setViewport(tester, const Size(1024, 768));
@@ -169,9 +197,9 @@ void main() {
     final shellCubit = AppShellCubit(appLifecycle: FakeAppLifecycle());
 
     await selectHandshake(tester, shellCubit);
-    await tester.tap(find.byIcon(Icons.bar_chart));
+    await tester.tap(find.byIcon(Icons.portable_wifi_off));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Estadísticas de captura'));
+    await tester.tap(find.byIcon(Icons.bar_chart));
     await tester.pumpAndSettle();
 
     final dialog = find.byType(Dialog);
@@ -183,8 +211,21 @@ void main() {
       ),
       findsOneWidget,
     );
+    for (final label in const ['APs', 'Clientes', 'EAPOL', 'PMKID']) {
+      expect(
+        find.descendant(of: dialog, matching: find.text(label)),
+        findsOneWidget,
+      );
+    }
     expect(
-      find.descendant(of: dialog, matching: find.text('APs')),
+      find.descendant(of: dialog, matching: find.text('Red')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: dialog,
+        matching: find.text('MiRed (aa:bb:cc:dd:ee:ff)'),
+      ),
       findsOneWidget,
     );
     await tester.tap(find.text('Cerrar'));
@@ -216,10 +257,7 @@ void main() {
       find.byKey(const ValueKey<String>('handshake-appbar-stop')),
       findsOneWidget,
     );
-    expect(
-      find.byKey(const ValueKey<String>('handshake-stats-dial')),
-      findsOneWidget,
-    );
+    expect(find.byIcon(Icons.portable_wifi_off), findsOneWidget);
     expect(tester.takeException(), isNull);
     await handle.finish(0);
     await tester.pump();
