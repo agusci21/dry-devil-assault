@@ -25,10 +25,18 @@ import 'package:dry_devil/modules/hashcat/entities/hashcat_job_status.dart';
 /// failed job action. All loading, refreshing and polling goes through
 /// [HashcatCubit], so leaving the view leaves no timers behind.
 final class JobsView extends StatefulWidget {
-  const JobsView({super.key, required this.state, required this.cubit});
+  const JobsView({
+    super.key,
+    required this.state,
+    required this.cubit,
+    this.onShare,
+  });
 
   final HashcatState state;
   final HashcatCubit cubit;
+
+  /// Opens the given saved job in the sharing feature; hidden when null.
+  final ValueChanged<String>? onShare;
 
   @override
   State<JobsView> createState() => _JobsViewState();
@@ -127,6 +135,7 @@ class _JobsViewState extends State<JobsView> {
                 onResume: _resume,
                 onDelete: _onDeletePressed,
                 onSelect: _select,
+                onShare: widget.onShare,
               ),
             ],
         ],
@@ -199,6 +208,7 @@ final class _JobCard extends StatelessWidget {
     required this.onResume,
     required this.onDelete,
     required this.onSelect,
+    this.onShare,
   });
 
   final HashcatJob job;
@@ -206,6 +216,7 @@ final class _JobCard extends StatelessWidget {
   final void Function(String jobId) onResume;
   final void Function(String jobId) onDelete;
   final void Function(String jobId) onSelect;
+  final void Function(String jobId)? onShare;
 
   @override
   Widget build(BuildContext context) {
@@ -247,6 +258,17 @@ final class _JobCard extends StatelessWidget {
             icon: Icons.visibility,
             size: 40,
             onPressed: () => onSelect(job.id),
+          ),
+        ),
+      if (onShare != null)
+        Semantics(
+          button: true,
+          label: 'Compartir',
+          child: DdIconButton(
+            key: ValueKey<String>('job-share-${job.id}'),
+            icon: Icons.ios_share,
+            size: 40,
+            onPressed: () => onShare!(job.id),
           ),
         ),
       if (canDelete)

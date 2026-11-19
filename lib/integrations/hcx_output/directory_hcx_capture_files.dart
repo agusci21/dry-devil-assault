@@ -48,6 +48,17 @@ final class DirectoryHcxCaptureFiles implements IHcxCaptureFiles {
   }
 
   @override
+  Future<void> copyInto(String sourcePath, String destPath) async {
+    final destination = File(destPath);
+    await destination.parent.create(recursive: true);
+    await File(sourcePath).openRead().pipe(destination.openWrite());
+    final chmod = await Process.run('chmod', <String>['600', destPath]);
+    if (chmod.exitCode != 0) {
+      throw FileSystemException('chmod 600 failed', destPath);
+    }
+  }
+
+  @override
   Future<void> deleteFile(String path) async {
     final file = File(path);
     if (await file.exists()) await file.delete();

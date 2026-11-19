@@ -30,7 +30,9 @@ para Pi exclusivamente ni una build especial para “campo”.
    principal; el remoto y la CLI son caminos adicionales, no sustitutos.
 3. **La UI es opcional.** Si no hay pantalla o el operador quiere ahorrar
    recursos, se puede deshabilitar el escritorio y dejar la misma app/daemon
-   accesible por SDUI, Bluetooth o API web. Eso no es otro “modo”.
+   accesible por SDUI, Bluetooth o API web. Eso no es otro “modo”: apagar la UI
+   **no es un modo ni un perfil**, es ejecutar el mismo producto sin
+   presentation.
 4. **Control remoto completo.** SDUI, BT y web deben exponer las mismas
    capacidades que la UI local. Un feature sin camino remoto es deuda.
 5. **Bajos recursos.** Pi Zero 2 W (512 MB) como referencia; evitar rebuilds,
@@ -50,10 +52,32 @@ para Pi exclusivamente ni una build especial para “campo”.
    autorizada, sin ataques indiscriminados ni persistencia fuera del
    laboratorio.
 
+## Engine, presentación y TUI
+
+- **El engine es el daemon + dominio.** `dry_devil_control` con los casos de uso,
+  servicios y repositorios es lo que hace el trabajo. Flutter es la capa de
+  **presentation**, opcional.
+- **Apagar la UI no cambia capacidades.** Si una función solo existe en un
+  widget, es deuda remota, no una excepción. El engine conserva el 100 % del
+  catálogo.
+- **Paridad total por la control API.** Toda capacidad debe ejercerse por el
+  protocolo NDJSON (TCP `127.0.0.1:8765`, HTTP/WS `:8766`/`:8767`, Bluetooth
+  SPP) y, por lo tanto, desde SDUI, BT, web o la TUI.
+- **TUI de consola como cliente de primera clase.** `dry_devil_tui` (propuesta,
+  **no implementada**) habla el mismo protocolo (`hello`/`catalog`/`execute`/
+  `cancel`/`ping` + eventos) y ofrece la misma paridad. No reimplementa lógica,
+  validaciones ni argv: si falta una acción, el problema es el catálogo.
+- Sin modos duales: apagar la UI, la pantalla o el escritorio son toggles
+  independientes; no existe “modo consola”, “modo headless” ni una build
+  distinta.
+- Contratos: [`docs/domain/presentation.md`](../../../docs/domain/presentation.md)
+  y [`docs/technical-debt/compilation.md`](../../../docs/technical-debt/compilation.md).
+
 ## Checklist antes de implementar
 
 - ¿La función se puede hacer desde la UI local? Si no, ¿por qué?
-- ¿También se puede hacer por SDUI/BT/web? Si no, ¿queda documentado como deuda?
+- ¿También se puede hacer por SDUI/BT/web y por la TUI con el mismo caso de uso?
+  Si no, ¿queda documentado como deuda de paridad?
 - ¿Introduce un “modo” o un botón que activa varias opciones juntas? **No.**
 - ¿Asume Pi, LCD, usuario, resolución o interfaz concreta? **No.**
 - ¿Añade un servicio o proceso que queda corriendo sin un toggle claro? **No.**

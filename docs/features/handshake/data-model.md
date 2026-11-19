@@ -12,9 +12,13 @@
 `HandshakeRecord` **no** guarda el backend (`HCX 6.x`, `HCX 7.x` o airmon).
 El backend es estado efímero del `HandshakeCubit`: se elige en el paso
 Adaptador, se usa para construir el comando y se descarta al cerrar la sesión.
-Por eso el esquema Hive sigue en `schemaVersion: 1` y no se añaden campos al
-documento. El backend se deduce del entorno instalado al arrancar y nunca se
-lee de Hive ni de `AppSettings`.
+El backend se deduce del entorno instalado al arrancar y nunca se lee de Hive
+ni de `AppSettings`.
+
+El esquema pasó a `schemaVersion: 2` para añadir la procedencia opcional de una
+captura importada (ver [`../sharing/data-model.md`](../sharing/data-model.md)).
+Un documento v1 se sigue leyendo; los cuatro campos nuevos quedan `null` y una
+captura local no se distingue de antes.
 
 ## Inyección de deauth (no persistida)
 
@@ -29,7 +33,7 @@ captura (`hashPath`/`capturePath`) y los eventos de la sesión.
 
 | Campo | Tipo | Notas |
 |---|---|---|
-| `schemaVersion` | int | Hoy `1`. |
+| `schemaVersion` | int | Hoy `2`; se aceptan `1`, `2` o ausente al leer. |
 | `id` | string | Clave de la caja. |
 | `interfaceName` | string | Interfaz usada (`wlan1`, …). |
 | `outcome` | string | `completed`, `failed`, `cancelled` o `none`. |
@@ -50,6 +54,10 @@ captura (`hashPath`/`capturePath`) y los eventos de la sesión.
 | `clientCount` | int | Clientes únicos vistos. |
 | `networks` | list | Resumen por AP. |
 | `error` | string? | Error de conversión/guardado legible. |
+| `originDeviceId` | string? | Solo en capturas importadas; `null` en propias. |
+| `originDeviceLabel` | string? | Etiqueta legible del equipo de origen. |
+| `originBundleId` | string? | `bundleId` del `.ddshare` que la importó. |
+| `importedAt` | ISO-8601? | Momento de la importación; `null` en propias. |
 
 ### `networks[]`
 
@@ -84,6 +92,10 @@ erDiagram
     int accessPointCount
     int clientCount
     string error
+    string originDeviceId
+    string originDeviceLabel
+    string originBundleId
+    string importedAt
   }
   HANDSHAKE_NETWORK {
     string bssid

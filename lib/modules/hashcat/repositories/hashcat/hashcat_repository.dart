@@ -503,6 +503,20 @@ final class HashcatRepository implements IHashcatRepository {
     }
   }
 
+  @override
+  Future<Result<bool>> save(SaveHashcatJobCommand command) async {
+    final job = command.job;
+    // Un job activo (o el run en memoria) no se pisa: sus artefactos y su
+    // progreso pertenecen al proceso vivo, no al documento importado.
+    if (_activeJobId == job.id || job.status.isActive) {
+      return const Failure(InvalidOperation('hashcat_job_active'));
+    }
+    if (!await _writeJob(job)) {
+      return const Failure(CouldNotExecute('hashcat_job_save_failed'));
+    }
+    return const Success(true);
+  }
+
   /// Errores que el repositorio puede arreglar por sí mismo.
   ///
   /// `workdir_required` y `rules_unresolved` se ignoran porque este método se

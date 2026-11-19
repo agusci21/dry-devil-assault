@@ -34,8 +34,9 @@ siempre, porque no hay sufijo `.g<hash>` que comparar.
 Salida: el `.deb` arm64 más reciente bajo `dist/` (Buildx puede dejarlo en
 `dist/` o en `dist/linux_arm64/`).
 
-> El build arm64 usa emulación QEMU (lento). Alternativa: compilar nativamente en
-> la Pi con `flutter build linux --release` y empaquetar con `dpkg-deb`.
+> El build arm64 usa emulación QEMU (lento). Alternativa: compilar nativo en
+> la Pi con `build-deb-package.sh --platforms=linux/arm64 --native`, que hace
+> `flutter build linux --release` y `dpkg-deb` sin Docker.
 
 ### Qué cubre el hash
 
@@ -106,7 +107,7 @@ variables.
 
 | Script | Hace | Flags |
 |---|---|---|
-| `scripts/build-deb-package.sh` | Elige arquitecturas y compila los `.deb` | `--platforms <csv>`, `--version <v>`, `-h` |
+| `scripts/build-deb-package.sh` | Elige arquitecturas y compila los `.deb` | `--platforms <csv>`, `--version <v>`, `--native`, `--docker`, `-h` |
 | `scripts/deploy-deb-package.sh` | Elige destino y delega copia + instalación | `--host <usuario@host>`, `--force`, `-h` |
 
 ### Build: elegir arquitecturas
@@ -118,12 +119,46 @@ variables.
 Teclas: ↑/↓ (o `k`/`j`) mover, espacio marcar/desmarcar, `a` todas, `n`
 ninguna, Enter confirmar, `q`/ESC cancelar (no compila y sale con 3). Las
 opciones son `linux/amd64` y `linux/arm64`; cualquier otra se rechaza. Con
-`--platforms`/`PLATFORMS` definido no se pregunta:
+`--platforms`/`PLATFORMS` definido no se pregunta la arquitectura (el menú
+Nativo/Docker de abajo sí puede aparecer):
 
 ```bash
 ./scripts/build-deb-package.sh --platforms=linux/arm64
 PLATFORMS=linux/arm64 ./scripts/build-deb-package.sh </dev/null   # sin TTY, CI
 ./scripts/build-deb-package.sh --platforms linux/amd64,linux/arm64 --version 0.1.2
+```
+
+Si la arquitectura del host está entre las elegidas (una o varias)
+(`dpkg --print-architecture`, fallback `uname -m`), hay dos caminos de build y
+el script pregunta cuál usar cuando hay TTY y no se pasó flag:
+
+- **`--native`**: compila en el host, sin Docker (`flutter pub get`, `flutter
+  build linux --release`, `dart compile exe` del control y del provision, y
+  `dpkg-deb --build`). Si además elegiste otra arquitectura, la omite con un
+  aviso: no hay cross-compile x64 ↔ arm64.
+- **`--docker`**: usa `scripts/buildx.sh` (buildx) para todas las plataformas
+  elegidas.
+
+```bash
+./scripts/build-deb-package.sh --platforms=linux/amd64 --native   # sin Docker
+```
+
+En el menú interactivo, si están marcadas amd64 y arm64, la pregunta es
+“Nativo (sólo amd64, sin Docker)” o “Docker/buildx (todas)”; elegir Nativo compila
+sólo la del host. Sin TTY y sin flag se usa Docker, avisando por stderr que se
+puede forzar `--native`. Si la arquitectura del host **no** está entre las
+elegidas (por ejemplo arm64 en un portátil amd64), `--native` es un error:
+sigue haciendo falta Docker/QEMU, o compilar nativo en la arquitectura destino
+(la propia Pi). `--native` y `--docker` juntos es un error de uso.
+
+Prerequisitos del camino nativo (no se instalan solos): `flutter` (3.47.5, la
+misma versión que fija el `Dockerfile`; si difiere sólo se avisa), `dart`,
+`dpkg-deb`, `cmake`, `ninja`, `pkg-config`, `clang`, `libgtk-3-dev` y
+`liblzma-dev`. En Debian/Ubuntu:
+
+```bash
+sudo apt-get install clang cmake ninja-build pkg-config \
+  libgtk-3-dev liblzma-dev dpkg-dev
 ```
 
 Al terminar lista los `.deb` de `dist/` (marcando los nuevos) y emite

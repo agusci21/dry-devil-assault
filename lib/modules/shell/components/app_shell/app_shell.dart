@@ -47,6 +47,8 @@ import 'package:dry_devil/modules/power/components/power_dial/power_dial.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/cubit/settings_cubit.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/cubit/settings_state.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/settings_panel.dart';
+import 'package:dry_devil/modules/sharing/components/sharing_panel/cubit/sharing_cubit.dart';
+import 'package:dry_devil/modules/sharing/components/sharing_panel/sharing_panel.dart';
 import 'package:dry_devil/modules/shell/components/app_shell/cubit/app_shell_cubit.dart';
 import 'package:dry_devil/modules/shell/components/app_shell/cubit/app_shell_state.dart';
 import 'package:dry_devil/modules/shell/components/history_panel/history_panel.dart';
@@ -90,6 +92,7 @@ class _AppShellState extends State<AppShell> {
   SettingsCubit? _settingsCubit;
   VulnerabilitiesCubit? _vulnerabilitiesCubit;
   DosCubit? _dosCubit;
+  SharingCubit? _sharingCubit;
   HashcatLaunchData? _hashcatData;
   HistoryFeature _historyFeature = HistoryFeature.networkScans;
   bool _historyDetailOpen = false;
@@ -107,6 +110,7 @@ class _AppShellState extends State<AppShell> {
     _settingsCubit = null;
     _disposeVulnerabilitiesCubit();
     _disposeDosCubit();
+    _disposeSharingCubit();
     super.dispose();
   }
 
@@ -124,6 +128,15 @@ class _AppShellState extends State<AppShell> {
     _dosCubit?.close();
     _dosCubit = null;
   }
+
+  void _disposeSharingCubit() {
+    _sharingCubit?.close();
+    _sharingCubit = null;
+  }
+
+  /// Cubit cacheado de Compartir. No llama `load`: el panel lo hace al montar.
+  SharingCubit _sharingCubitFor() =>
+      _sharingCubit ??= IoCManager.get<SharingCubit>();
 
   void _disposeHandshakeCubit() {
     _handshakeCubit?.close();
@@ -473,6 +486,9 @@ class _AppShellState extends State<AppShell> {
           if (state.selected != FeatureOption.dos) {
             _disposeDosCubit();
           }
+          if (state.selected != FeatureOption.sharing) {
+            _disposeSharingCubit();
+          }
           _speedDialOpen.value = false;
           _handshakeStatsDialOpen.value = false;
           _historyDetailOpen = false;
@@ -587,10 +603,14 @@ class _AppShellState extends State<AppShell> {
     final dosCubit = state.selected == FeatureOption.dos
         ? _dosCubitFor()
         : null;
+    final sharingCubit = state.selected == FeatureOption.sharing
+        ? _sharingCubitFor()
+        : null;
     final hideHeader =
         (state.selected == FeatureOption.history && _historyDetailOpen) ||
         state.selected == FeatureOption.bettercap ||
-        state.selected == FeatureOption.routerAudit;
+        state.selected == FeatureOption.routerAudit ||
+        state.selected == FeatureOption.sharing;
 
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -720,6 +740,7 @@ class _AppShellState extends State<AppShell> {
               settingsCubit,
               vulnerabilitiesCubit,
               dosCubit,
+              sharingCubit,
             ),
           ),
         ),
@@ -1696,7 +1717,14 @@ class _AppShellState extends State<AppShell> {
     HashcatCubit hashcatCubit,
     HandshakeCubit? handshakeCubit,
   ) {
-    if (handshakeCubit == null) return HashcatPanel(cubit: hashcatCubit);
+    void share(String jobId) {
+      _sharingCubitFor().focusJob(jobId);
+      _cubit.select(FeatureOption.sharing);
+    }
+
+    if (handshakeCubit == null) {
+      return HashcatPanel(cubit: hashcatCubit, onShareJob: share);
+    }
     return BlocBuilder<HandshakeCubit, HandshakeState>(
       bloc: handshakeCubit,
       buildWhen: (previous, current) =>
@@ -1704,6 +1732,7 @@ class _AppShellState extends State<AppShell> {
       builder: (context, handshakeState) => HashcatPanel(
         cubit: hashcatCubit,
         message: handshakeState.managementMessage,
+        onShareJob: share,
       ),
     );
   }
@@ -1717,6 +1746,7 @@ class _AppShellState extends State<AppShell> {
     SettingsCubit? settingsCubit,
     VulnerabilitiesCubit? vulnerabilitiesCubit,
     DosCubit? dosCubit,
+    SharingCubit? sharingCubit,
   ) => switch (option) {
     FeatureOption.home => const HomePanel(),
     FeatureOption.networkScan => NmapPanel(
@@ -1729,6 +1759,11 @@ class _AppShellState extends State<AppShell> {
       ownsCubit: false,
     ),
     FeatureOption.hashcat => _buildHashcat(hashcatCubit!, handshakeCubit),
+    FeatureOption.sharing => SharingPanel(
+      cubit: sharingCubit,
+      ownsCubit: false,
+      onTogglePanel: _cubit.togglePanel,
+    ),
     FeatureOption.bettercap => BettercapPanel(
       cubit: bettercapCubit,
       ownsCubit: false,

@@ -97,6 +97,7 @@ flowchart LR
     H[Hub de canales<br/>TCP / WS / BT]
     U[RemoteUiSessionService<br/>dueño del estado]
     REG[Registro de pantallas<br/>home / nmap]
+    UC[Casos de uso<br/>domain/usecases]
     N[NmapWizardService<br/>puro, sin Flutter]
     RUN[NmapRunService]
     SYS[ISystemInfoService]
@@ -107,13 +108,17 @@ flowchart LR
   T2 <--> H
   H <--> U
   U <--> REG
-  REG --> N
-  REG --> SYS
-  REG --> SW
+  REG --> UC
+  UC --> N
+  UC --> SYS
+  UC --> SW
   N --> RUN
   U --> B
   B --> H
 ```
+
+> Nota: los servicios directos que hoy cuelgan del registro se migran a casos
+> de uso (deuda `P21` en `docs/domain/use-cases.md` §11).
 
 > El bus queda como seam de salida: en esta iteración solo publica a la
 > conexión dueña. No hay consumidor de kiosco ni `impactUi`.
@@ -529,13 +534,25 @@ abstract interface class IRemoteUiScreen {
 }
 ```
 
-`RemoteUiContext` expone los servicios del dominio (`ISystemInfoService`,
-`ISoftwareService`, `NmapWizardService`, `NmapRunService`) y un canal para emitir
-parches en vivo (`ctx.patch(...)`), necesario para la consola de Nmap.
+`RemoteUiContext` expone **casos de uso** (o una `IControlOperation` que invoca el
+mismo caso de uso), nunca servicios, repositorios ni `dart:io`. El contexto
+aporta además un canal para emitir parches en vivo (`ctx.patch(...)`), necesario
+para la consola de Nmap.
 
 `UiStep` devuelve el estado nuevo y la actualización (pantalla completa o lista
-de parches). Los efectos secundarios (arrancar/cancelar Nmap) se ejecutan en el
-reducer a través de los servicios.
+de parches). Los efectos secundarios (arrancar/cancelar Nmap, iniciar/detener una
+captura, guardar ajustes) se ejecutan en el reducer invocando esos casos de uso;
+la pantalla no construye argv, no parsea salidas y no persiste nada. Si un caso
+de uso todavía no existe, la pantalla queda como deuda y no se cablea al
+servicio.
+
+**Deuda actual a migrar**: `settings_ui_screen.dart`, `nmap_ui_screen.dart` y
+`history_ui_screen.dart` hoy importan servicios del dominio directamente
+(`IFieldControlService`, `INmapRunService`/`INmapCommandBuilder`,
+`INmapHistoryService`/`IHandshakeHistoryService`). Ese cableado es deuda: debe
+pasar por casos de uso registrados en `ioc_manager.dart` y
+`remote_ui_composition.dart`, igual que el cubit local, y no se replica en
+pantallas nuevas.
 
 ### 8.2 Integración con `control_api`
 

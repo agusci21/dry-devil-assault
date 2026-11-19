@@ -1,6 +1,7 @@
 import 'package:dry_devil/core/logging/i_app_logger.dart';
 import 'package:dry_devil/core/logging/i_log_feed.dart';
 import 'package:dry_devil/core/logging/noop_app_logger.dart';
+import 'package:dry_devil/infrastructure/sharing_composition.dart';
 import 'package:dry_devil/integrations/app_lifecycle/app_lifecycle.dart';
 import 'package:dry_devil/integrations/app_lifecycle/i_app_lifecycle.dart';
 import 'package:dry_devil/integrations/app_shutdown/app_shutdown_coordinator.dart';
@@ -20,6 +21,8 @@ import 'package:dry_devil/integrations/bettercap/i_bettercap_event_exporter.dart
 import 'package:dry_devil/integrations/bettercap/i_network_interfaces_source.dart';
 import 'package:dry_devil/integrations/bettercap/i_port_allocator.dart';
 import 'package:dry_devil/integrations/bettercap/i_port_probe.dart';
+import 'package:dry_devil/integrations/device/device_identity.dart';
+import 'package:dry_devil/integrations/device/i_device_identity.dart';
 import 'package:dry_devil/integrations/dos_tools/dos_tool_probe.dart';
 import 'package:dry_devil/integrations/dos_tools/i_dos_tool_probe.dart';
 import 'package:dry_devil/integrations/filesystem/directory_browser.dart';
@@ -62,6 +65,8 @@ import 'package:dry_devil/integrations/security/hotspot_credentials_generator.da
 import 'package:dry_devil/integrations/security/i_hotspot_credentials_generator.dart';
 import 'package:dry_devil/integrations/security/i_token_generator.dart';
 import 'package:dry_devil/integrations/security/token_generator.dart';
+import 'package:dry_devil/integrations/sharing/i_sharing_files.dart';
+import 'package:dry_devil/integrations/sharing/sharing_files.dart';
 import 'package:dry_devil/integrations/tls/i_tls_certificate_provider.dart';
 import 'package:dry_devil/integrations/tls/tls_certificate_provider.dart';
 import 'package:dry_devil/integrations/router_admin/chromedriver_browser_audit.dart';
@@ -222,6 +227,7 @@ import 'package:dry_devil/modules/remote_ui/screens/handshake_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/history_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/nmap_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/settings_ui_screen.dart';
+import 'package:dry_devil/modules/remote_ui/screens/sharing_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/services/i_remote_ui_service.dart';
 import 'package:dry_devil/modules/remote_ui/services/remote_ui_service.dart';
 import 'package:dry_devil/modules/remote_ui/services/ui_screen_registry.dart';
@@ -230,6 +236,21 @@ import 'package:dry_devil/modules/settings/repositories/i_settings_repository.da
 import 'package:dry_devil/modules/settings/repositories/settings_repository.dart';
 import 'package:dry_devil/modules/settings/services/settings/i_settings_service.dart';
 import 'package:dry_devil/modules/settings/services/settings/settings_service.dart';
+import 'package:dry_devil/modules/sharing/components/sharing_panel/cubit/sharing_cubit.dart';
+import 'package:dry_devil/modules/sharing/domain/usecases/add_peer/i_add_peer_use_case.dart';
+import 'package:dry_devil/modules/sharing/domain/usecases/export_bundle/i_export_bundle_use_case.dart';
+import 'package:dry_devil/modules/sharing/domain/usecases/fetch_bundle/i_fetch_bundle_use_case.dart';
+import 'package:dry_devil/modules/sharing/domain/usecases/import_bundle/i_import_bundle_use_case.dart';
+import 'package:dry_devil/modules/sharing/domain/usecases/list_bundles/i_list_bundles_use_case.dart';
+import 'package:dry_devil/modules/sharing/domain/usecases/list_cracked_networks/i_list_cracked_networks_use_case.dart';
+import 'package:dry_devil/modules/sharing/domain/usecases/list_incoming_bundles/i_list_incoming_bundles_use_case.dart';
+import 'package:dry_devil/modules/sharing/domain/usecases/list_peers/i_list_peers_use_case.dart';
+import 'package:dry_devil/modules/sharing/domain/usecases/list_remote_bundles/i_list_remote_bundles_use_case.dart';
+import 'package:dry_devil/modules/sharing/domain/usecases/ping_peer/i_ping_peer_use_case.dart';
+import 'package:dry_devil/modules/sharing/domain/usecases/remove_peer/i_remove_peer_use_case.dart';
+import 'package:dry_devil/modules/sharing/domain/usecases/send_bundle/i_send_bundle_use_case.dart';
+import 'package:dry_devil/modules/sharing/services/artifacts/i_artifact_transfer_service.dart';
+import 'package:dry_devil/modules/sharing/services/peer/i_peer_client_service.dart';
 import 'package:dry_devil/modules/shell/components/app_shell/cubit/app_shell_cubit.dart';
 import 'package:dry_devil/modules/software/components/software_requirements_panel/cubit/software_requirements_cubit.dart';
 import 'package:dry_devil/modules/software/repositories/software/i_software_repository.dart';
@@ -389,6 +410,22 @@ abstract final class IoCManager {
           settings: SettingsUiScreen(
             service: i.resolve<IFieldControlService>(),
           ),
+          sharing: SharingUiScreen(
+            exportBundle: i.resolve<IExportBundleUseCase>(),
+            importBundle: i.resolve<IImportBundleUseCase>(),
+            listIncoming: i.resolve<IListIncomingBundlesUseCase>(),
+            listBundles: i.resolve<IListBundlesUseCase>(),
+            listResults: i.resolve<IListCrackedNetworksUseCase>(),
+            addPeer: i.resolve<IAddPeerUseCase>(),
+            listPeers: i.resolve<IListPeersUseCase>(),
+            removePeer: i.resolve<IRemovePeerUseCase>(),
+            pingPeer: i.resolve<IPingPeerUseCase>(),
+            sendBundle: i.resolve<ISendBundleUseCase>(),
+            listRemoteBundles: i.resolve<IListRemoteBundlesUseCase>(),
+            fetchBundle: i.resolve<IFetchBundleUseCase>(),
+            handshakes: i.resolve<IHandshakeHistoryService>(),
+            hashcat: i.resolve<IHashcatService>(),
+          ),
         ),
       )
       ..registerLazySingleton<IRemoteUiService>(
@@ -413,6 +450,7 @@ abstract final class IoCManager {
           ),
           DosStopOperation(i.resolve<IDosService>()),
           DosHistoryOperation(i.resolve<IDosService>()),
+          ...i.resolve<SharingGraph>().operations,
         ]),
       )
       ..registerLazySingleton<IControlServer>(
@@ -422,6 +460,7 @@ abstract final class IoCManager {
           uiBus: i.resolve<IOperationUiBus>(),
           input: StartControlServerInput(),
           remoteUi: i.resolve<IRemoteUiService>(),
+          artifacts: i.resolve<SharingGraph>().artifacts,
         ),
       )
       ..registerLazySingleton<ITlsCertificateProvider>(
@@ -435,6 +474,7 @@ abstract final class IoCManager {
           uiBus: i.resolve<IOperationUiBus>(),
           tlsProvider: i.resolve<ITlsCertificateProvider>(),
           remoteUi: i.resolve<IRemoteUiService>(),
+          artifacts: i.resolve<SharingGraph>().artifacts,
         ),
       )
       ..registerFactory<NmapCubit>(
@@ -720,6 +760,79 @@ abstract final class IoCManager {
               historyService: i.resolve<IHandshakeHistoryService>(),
               seed: seed,
             ),
+      )
+      ..registerLazySingleton<ISharingFiles>(SharingFiles.new)
+      ..registerLazySingleton<IDeviceIdentity>(DeviceIdentity.new)
+      ..registerLazySingleton<SharingGraph>(
+        () => buildSharingGraph(
+          files: i.resolve<ISharingFiles>(),
+          identity: i.resolve<IDeviceIdentity>(),
+          hcx: i.resolve<IHcxCaptureFiles>(),
+          hashcatFiles: i.resolve<IHashcatFiles>(),
+          handshakes: i.resolve<IHandshakeHistoryRepository>(),
+          hashcat: i.resolve<IHashcatRepository>(),
+          logger: i.resolve<IAppLogger>(),
+        ),
+      )
+      ..registerLazySingleton<IArtifactTransferService>(
+        () => i.resolve<SharingGraph>().artifacts,
+      )
+      ..registerLazySingleton<IPeerClientService>(
+        () => i.resolve<SharingGraph>().peers,
+      )
+      ..registerLazySingleton<IExportBundleUseCase>(
+        () => i.resolve<SharingGraph>().exportBundle,
+      )
+      ..registerLazySingleton<IImportBundleUseCase>(
+        () => i.resolve<SharingGraph>().importBundle,
+      )
+      ..registerLazySingleton<IListIncomingBundlesUseCase>(
+        () => i.resolve<SharingGraph>().listIncoming,
+      )
+      ..registerLazySingleton<IListBundlesUseCase>(
+        () => i.resolve<SharingGraph>().listBundles,
+      )
+      ..registerLazySingleton<IListCrackedNetworksUseCase>(
+        () => i.resolve<SharingGraph>().listResults,
+      )
+      ..registerLazySingleton<IAddPeerUseCase>(
+        () => i.resolve<SharingGraph>().addPeer,
+      )
+      ..registerLazySingleton<IListPeersUseCase>(
+        () => i.resolve<SharingGraph>().listPeers,
+      )
+      ..registerLazySingleton<IRemovePeerUseCase>(
+        () => i.resolve<SharingGraph>().removePeer,
+      )
+      ..registerLazySingleton<IPingPeerUseCase>(
+        () => i.resolve<SharingGraph>().pingPeer,
+      )
+      ..registerLazySingleton<ISendBundleUseCase>(
+        () => i.resolve<SharingGraph>().sendBundle,
+      )
+      ..registerLazySingleton<IListRemoteBundlesUseCase>(
+        () => i.resolve<SharingGraph>().listRemoteBundles,
+      )
+      ..registerLazySingleton<IFetchBundleUseCase>(
+        () => i.resolve<SharingGraph>().fetchBundle,
+      )
+      ..registerFactory<SharingCubit>(
+        () => SharingCubit(
+          exportBundle: i.resolve<IExportBundleUseCase>(),
+          importBundle: i.resolve<IImportBundleUseCase>(),
+          listIncoming: i.resolve<IListIncomingBundlesUseCase>(),
+          listBundles: i.resolve<IListBundlesUseCase>(),
+          listResults: i.resolve<IListCrackedNetworksUseCase>(),
+          addPeer: i.resolve<IAddPeerUseCase>(),
+          listPeers: i.resolve<IListPeersUseCase>(),
+          removePeer: i.resolve<IRemovePeerUseCase>(),
+          pingPeer: i.resolve<IPingPeerUseCase>(),
+          sendBundle: i.resolve<ISendBundleUseCase>(),
+          listRemoteBundles: i.resolve<IListRemoteBundlesUseCase>(),
+          fetchBundle: i.resolve<IFetchBundleUseCase>(),
+          history: i.resolve<IHandshakeHistoryService>(),
+          hashcat: i.resolve<IHashcatService>(),
+        ),
       )
       ..registerLazySingleton<IBettercapStore>(() => const HiveBettercapStore())
       ..registerLazySingleton<IBettercapApiClientFactory>(

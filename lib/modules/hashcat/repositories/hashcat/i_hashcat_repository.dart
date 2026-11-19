@@ -30,4 +30,10 @@ abstract interface class IHashcatRepository {
   Future<Result<List<HashcatJob>>> loadJobs(LoadHashcatJobsQuery query);
 
   Future<Result<void>> deleteJob(DeleteHashcatJobCommand command);
+
+  /// Persiste un trabajo sin tocar el run activo.
+  ///
+  /// Devuelve `Failure(InvalidOperation)` si el trabajo está activo; el
+  /// llamador decide si es un conflicto o un no-op.
+  Future<Result<bool>> save(SaveHashcatJobCommand command);
 }

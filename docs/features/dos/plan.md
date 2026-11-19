@@ -91,9 +91,10 @@ touch-first), por SDUI y por la control API/daemon headless.
 ```mermaid
 flowchart TD
     UI[DosPanel<br/>wizard touch] --> C[DosCubit]
-    SDUI[dos_ui_screen] --> S
-    OPS[dos.capabilities / start / stop / history<br/>ControlOperation] --> S
-    C --> S[IDosService]
+    C --> UC[Caso de uso DoS<br/>StartDosAttack / StopDosAttack /<br/>CheckDosCapabilities / LoadDosHistory]
+    SDUI[dos_ui_screen] --> UC
+    OPS[dos.capabilities / start / stop / history<br/>ControlOperation] --> UC
+    UC --> S[IDosService]
     S --> CAT[DosTechniqueCatalog]
     S --> SUP[DosProcessSupervisor]
     S --> R[IDosRepository]
@@ -103,9 +104,11 @@ flowchart TD
     S --> PROBE[IDosToolProbe /<br/>root / interfaces]
 ```
 
-Cadena estándar del proyecto: componente → cubit → servicio →
-repositorio → integración. La SDUI y la control API entran por el servicio, no
-por el cubit.
+Cadena estándar del proyecto: componente → cubit → **caso de uso** → servicio →
+repositorio → integración. La SDUI y la control API entran por el **mismo caso
+de uso** que el cubit, nunca por el cubit ni por el servicio directo.
+`DosService` + `DosProcessSupervisor` son la capa de **servicio** que consumen
+los casos de uso de DoS; no son el punto de entrada de la UI ni del remoto.
 
 ## 4. Catálogo de técnicas v1
 

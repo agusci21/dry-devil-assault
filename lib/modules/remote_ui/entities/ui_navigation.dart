@@ -54,6 +54,7 @@ const remoteUiModules = <UiModule>[
   UiModule(id: 'vulnerabilities', label: 'Vulnerabilidades', icon: 'security'),
   UiModule(id: 'handshake', label: 'Captura de handshakes', icon: 'wifi_lock'),
   UiModule(id: 'hashcat', label: 'Hashcat', icon: 'password'),
+  UiModule(id: 'sharing', label: 'Compartir', icon: 'share'),
   UiModule(id: 'bettercap', label: 'Bettercap', icon: 'bolt'),
   UiModule(id: 'router_audit', label: 'Auditoría de router', icon: 'router'),
   UiModule(id: 'dos', label: 'DoS', icon: 'speed'),

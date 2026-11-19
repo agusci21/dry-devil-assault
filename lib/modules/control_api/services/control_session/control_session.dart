@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dry_devil/core/errors/app_error.dart';
@@ -12,6 +13,8 @@ import 'package:dry_devil/modules/control_api/services/operations/i_operation_re
 import 'package:dry_devil/modules/control_api/services/operations/i_operation_ui_bus.dart';
 import 'package:dry_devil/modules/remote_ui/entities/ui_event.dart';
 import 'package:dry_devil/modules/remote_ui/services/i_remote_ui_service.dart';
+import 'package:dry_devil/modules/sharing/services/artifacts/i_artifact_transfer_service.dart';
+import 'package:dry_devil/modules/sharing/services/artifacts/input_output/artifact_models.dart';
 
 /// Transport-agnostic state machine for the v1 NDJSON control protocol.
 ///
@@ -27,11 +30,13 @@ final class ControlSession {
     required IControlLineChannel channel,
     this.sessionId = 'local',
     IRemoteUiService? remoteUi,
+    IArtifactTransferService? artifacts,
   }) : _codec = codec,
        _registry = registry,
        _uiBus = uiBus,
        _channel = channel,
-       _remoteUi = remoteUi {
+       _remoteUi = remoteUi,
+       _artifacts = artifacts {
     final remoteUi = _remoteUi;
     if (remoteUi != null) {
       _remoteUiSubscription = remoteUi.events
@@ -45,12 +50,17 @@ final class ControlSession {
   final IOperationUiBus _uiBus;
   final IControlLineChannel _channel;
   final IRemoteUiService? _remoteUi;
+  final IArtifactTransferService? _artifacts;
   final String sessionId;
 
   StreamSubscription<UiOutbound>? _remoteUiSubscription;
   Future<void> _writeQueue = Future<void>.value();
   bool _closing = false;
   _ActiveOperation? _active;
+
+  /// Transferencias de artefactos abiertas por esta sesión. `cancel` solo
+  /// aborta los ids que abrió este peer; el resto sigue el flujo de `execute`.
+  final Set<String> _artifactTransfers = <String>{};
 
   /// Processes one raw NDJSON line and writes the corresponding reply.
   Future<void> handleLine(String line) async {
@@ -71,7 +81,19 @@ final class ControlSession {
       case 'execute':
         await _handleExecute(message);
       case 'cancel':
-        _handleCancel(message);
+        await _handleCancel(message);
+      case 'artifact.list':
+        await _handleArtifactList(message);
+      case 'artifact.get':
+        await _handleArtifactGet(message);
+      case 'artifact.put.begin':
+        await _handleArtifactPutBegin(message);
+      case 'artifact.put.chunk':
+        await _handleArtifactPutChunk(message);
+      case 'artifact.put.end':
+        await _handleArtifactPutEnd(message);
+      case 'artifact.abort':
+        await _handleArtifactAbort(message);
       case 'ui.open':
         await _handleUiOpen(message);
       case 'ui.navigate':
@@ -93,6 +115,15 @@ final class ControlSession {
     final active = _active;
     _active = null;
     active?.operation.cancel();
+
+    final artifacts = _artifacts;
+    final transfers = _artifactTransfers.toList();
+    _artifactTransfers.clear();
+    if (artifacts != null) {
+      for (final transferId in transfers) {
+        await _ignore(artifacts.abort(transferId));
+      }
+    }
 
     await _remoteUiSubscription?.cancel();
     _remoteUiSubscription = null;
@@ -196,8 +227,29 @@ final class ControlSession {
     }
   }
 
-  void _handleCancel(ControlEnvelope message) {
+  Future<void> _handleCancel(ControlEnvelope message) async {
     final target = message.payload['target'];
+    final artifacts = _artifacts;
+    if (target is String &&
+        artifacts != null &&
+        _artifactTransfers.contains(target)) {
+      final aborted = await artifacts.abort(target);
+      _artifactTransfers.remove(target);
+      final error = aborted.errorOrNull;
+      if (error != null) {
+        _sendError(message.id, error);
+        return;
+      }
+      _send(
+        ControlEnvelope(
+          id: message.id,
+          type: 'cancelled',
+          payload: {'target': target},
+        ),
+      );
+      return;
+    }
+
     final active = _active;
     if (target is String && active != null && active.id == target) {
       active.operation.cancel();
@@ -211,6 +263,239 @@ final class ControlSession {
       return;
     }
     _sendError(message.id, const NotFound('not_found'));
+  }
+
+  Future<void> _handleArtifactList(ControlEnvelope message) async {
+    final artifacts = _artifacts;
+    if (artifacts == null) {
+      _sendError(message.id, const InvalidOperation('artifact_unavailable'));
+      return;
+    }
+    final result = await artifacts.list();
+    switch (result) {
+      case Success<List<ArtifactDescriptor>>(:final value):
+        _send(
+          ControlEnvelope(
+            id: message.id,
+            type: 'result',
+            payload: {
+              'artifacts': [
+                for (final descriptor in value) descriptor.toJson(),
+              ],
+            },
+          ),
+        );
+      case Failure<List<ArtifactDescriptor>>(:final error):
+        _sendError(message.id, error);
+    }
+  }
+
+  Future<void> _handleArtifactGet(ControlEnvelope message) async {
+    final artifacts = _artifacts;
+    if (artifacts == null) {
+      _sendError(message.id, const InvalidOperation('artifact_unavailable'));
+      return;
+    }
+    // El sobre aplana el payload y `id` está reservado para la correlación. Por
+    // eso `artifact.get` acepta `artifactId`; si no viene, el `id` del sobre es
+    // el id del artefacto (el cliente no puede usar ambos a la vez).
+    final payloadId = message.payload['artifactId'];
+    final id = payloadId is String && payloadId.trim().isNotEmpty
+        ? payloadId.trim()
+        : message.id.trim();
+    if (id.isEmpty) {
+      _sendError(message.id, const InvalidOperation('invalid_message'));
+      return;
+    }
+
+    final opened = await artifacts.openDownload(id);
+    if (opened is Failure<DownloadHandle>) {
+      _sendError(message.id, opened.error);
+      return;
+    }
+    final handle = (opened as Success<DownloadHandle>).value;
+    _artifactTransfers.add(handle.transferId);
+    _send(
+      ControlEnvelope(
+        id: message.id,
+        type: 'accepted',
+        payload: {'transferId': handle.transferId, 'total': handle.totalChunks},
+      ),
+    );
+
+    for (var index = 0; index < handle.totalChunks; index++) {
+      final chunk = await artifacts.readChunk(handle.transferId, index);
+      if (chunk is Failure<List<int>>) {
+        await artifacts.abort(handle.transferId);
+        _artifactTransfers.remove(handle.transferId);
+        _sendError(message.id, chunk.error);
+        return;
+      }
+      _send(
+        ControlEnvelope(
+          id: message.id,
+          type: 'artifact.data',
+          payload: {
+            'transferId': handle.transferId,
+            'index': index,
+            'total': handle.totalChunks,
+            'data': base64Encode((chunk as Success<List<int>>).value),
+          },
+        ),
+      );
+    }
+
+    // `abort` es la única forma del contrato de soltar el lease; en una
+    // descarga completa solo lo libera (no hay archivo parcial que borrar).
+    await artifacts.abort(handle.transferId);
+    _artifactTransfers.remove(handle.transferId);
+    final descriptor = handle.descriptor;
+    _send(
+      ControlEnvelope(
+        id: message.id,
+        type: 'artifact.done',
+        payload: {
+          // `id` no puede ir en el payload: el sobre lo usa para correlacionar.
+          'artifactId': descriptor.id,
+          'sha256': descriptor.sha256,
+          'size': descriptor.size,
+        },
+      ),
+    );
+  }
+
+  Future<void> _handleArtifactPutBegin(ControlEnvelope message) async {
+    final artifacts = _artifacts;
+    if (artifacts == null) {
+      _sendError(message.id, const InvalidOperation('artifact_unavailable'));
+      return;
+    }
+    final name = message.payload['name'];
+    final size = message.payload['size'];
+    final sha256 = message.payload['sha256'];
+    if (name is! String || size is! int || sha256 is! String) {
+      _sendError(message.id, const InvalidOperation('invalid_message'));
+      return;
+    }
+
+    final begun = await artifacts.beginUpload(
+      name: name,
+      size: size,
+      sha256: sha256,
+    );
+    if (begun is Failure<UploadHandle>) {
+      _sendError(message.id, begun.error);
+      return;
+    }
+    final handle = (begun as Success<UploadHandle>).value;
+    _artifactTransfers.add(handle.transferId);
+    _send(
+      ControlEnvelope(
+        id: message.id,
+        type: 'accepted',
+        payload: {
+          'transferId': handle.transferId,
+          'artifactId': handle.artifactId,
+        },
+      ),
+    );
+  }
+
+  Future<void> _handleArtifactPutChunk(ControlEnvelope message) async {
+    final artifacts = _artifacts;
+    if (artifacts == null) {
+      _sendError(message.id, const InvalidOperation('artifact_unavailable'));
+      return;
+    }
+    final transferId = message.payload['transferId'];
+    final index = message.payload['index'];
+    final data = message.payload['data'];
+    if (transferId is! String || index is! int || data is! String) {
+      _sendError(message.id, const InvalidOperation('invalid_message'));
+      return;
+    }
+
+    final List<int> bytes;
+    try {
+      bytes = base64Decode(data);
+    } on FormatException {
+      _sendError(message.id, const InvalidOperation('invalid_message'));
+      return;
+    }
+    if (bytes.length > artifactChunkSize) {
+      _sendError(message.id, const InvalidOperation('artifact_invalid_chunk'));
+      return;
+    }
+
+    final appended = await artifacts.appendChunk(transferId, index, bytes);
+    final error = appended.errorOrNull;
+    if (error != null) {
+      _sendError(message.id, error);
+      return;
+    }
+    _send(
+      ControlEnvelope(
+        id: message.id,
+        type: 'artifact.ack',
+        payload: {'transferId': transferId, 'index': index},
+      ),
+    );
+  }
+
+  Future<void> _handleArtifactPutEnd(ControlEnvelope message) async {
+    final artifacts = _artifacts;
+    if (artifacts == null) {
+      _sendError(message.id, const InvalidOperation('artifact_unavailable'));
+      return;
+    }
+    final transferId = message.payload['transferId'];
+    if (transferId is! String || transferId.trim().isEmpty) {
+      _sendError(message.id, const InvalidOperation('invalid_message'));
+      return;
+    }
+
+    final finished = await artifacts.finishUpload(transferId.trim());
+    _artifactTransfers.remove(transferId.trim());
+    if (finished is Failure<ArtifactDescriptor>) {
+      _sendError(message.id, finished.error);
+      return;
+    }
+    final descriptor = (finished as Success<ArtifactDescriptor>).value;
+    _send(
+      ControlEnvelope(
+        id: message.id,
+        type: 'result',
+        payload: {'artifact': descriptor.toJson()},
+      ),
+    );
+  }
+
+  Future<void> _handleArtifactAbort(ControlEnvelope message) async {
+    final artifacts = _artifacts;
+    if (artifacts == null) {
+      _sendError(message.id, const InvalidOperation('artifact_unavailable'));
+      return;
+    }
+    final transferId = message.payload['transferId'];
+    if (transferId is! String || transferId.trim().isEmpty) {
+      _sendError(message.id, const InvalidOperation('invalid_message'));
+      return;
+    }
+
+    final aborted = await artifacts.abort(transferId.trim());
+    _artifactTransfers.remove(transferId.trim());
+    final error = aborted.errorOrNull;
+    if (error != null) {
+      _sendError(message.id, error);
+      return;
+    }
+    _send(
+      ControlEnvelope(
+        id: message.id,
+        type: 'cancelled',
+        payload: {'target': transferId.trim()},
+      ),
+    );
   }
 
   Future<void> _handleUiOpen(ControlEnvelope message) async {

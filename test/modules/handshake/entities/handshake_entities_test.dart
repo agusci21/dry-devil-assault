@@ -381,7 +381,7 @@ void main() {
         error: 'nada',
       );
       final map = record.toMap();
-      expect(map['schemaVersion'], 1);
+      expect(map['schemaVersion'], 2);
       final restored = HandshakeRecord.fromMap(map);
       expect(restored, record);
       expect(record.targetLabel, 'MiRed');

@@ -22,11 +22,15 @@ falle por un cambio intencional.
 - Si un test existente falla por un cambio intencional, actualizalo con el
   cambio mínimo; no borres ni relajes aserciones para "hacer pasar".
 - Tres niveles (cuando se pidan):
-  - **Unit** (`test/`): cubits (fake del servicio), servicios (fake del
-    repositorio), repositorios (fake de la integración), formatters, errores,
-    query/result, injector. Sin red ni procesos reales.
+  - **Unit** (`test/`): **caso de uso** con fakes de servicios/repositorios (sin
+    Flutter ni procesos reales), **cubit** con fake del caso de uso, servicios
+    con fake del repositorio, repositorios con fake de la integración,
+    formatters, errores, query/result, injector. Sin red ni procesos reales.
   - **Widget** (`test/`): cada widget `Dd*` y cada componente, con fakes.
   - **e2e** (`integration_test/`): arranque real (`main()`) y flujos completos.
+- El caso de uso cubre camino feliz, `XxxFailed` por `AppError` relevante,
+  cancelación y timeout; el cubit solo se prueba con un fake del caso de uso.
+  No testees dos veces la misma regla de negocio.
 - Fakes a mano (clases pequeñas) o `Injector()` limpio. No dependas de red.
 - En widget tests, usa un viewport kiosk con `setViewport(tester, Size(1024, 768))`
   (el helper de `test/test_helpers.dart`) para evitar overflows del font Ahem.

@@ -94,6 +94,14 @@ normal → ventana).
   tiempo configurado, se puede deshabilitar el entorno de escritorio para
   ahorrar recursos. Es una opción de la app, no un modo de la Pi. La pantalla
   apagada por inactividad es otra opción distinta.
+- **El engine es el daemon + dominio; Flutter es presentation opcional**:
+  `dry_devil_control` con los casos de uso y servicios es el engine. Apagar la
+  UI no reduce capacidades: el engine conserva el 100 % de lo que puede hacer la
+  app. Flutter es una superficie de presentation, no la fuente de verdad.
+- **TUI de consola**: Dry Devil debe poder operarse desde una TUI de consola
+  (`dry_devil_tui`, propuesta y **no implementada**) que hable el mismo
+  protocolo de la control API, sin reimplementar lógica. Es un cliente más del
+  engine, con paridad total, no un modo ni un engine paralelo.
 
 ## Objetivos no funcionales (REGLAS DURAS)
 
@@ -248,8 +256,11 @@ en la app Flutter de referencia (`trapalanda_mobile`) para la UI.
 Componente (StatefulWidget, "componente")
     │  usa BlocBuilder/BlocConsumer
     ▼
-Cubit (estado de UI, emite XxxState)
-    │  llama (constructor injection)
+Cubit (estado de presentación, emite XxxState)
+    │  invoca (constructor injection)
+    ▼
+Caso de uso (domain/usecases/<nombre>/) ── input (XxxInput) → output (XxxOutput)
+    │  orquesta
     ▼
 Servicio (IService + impl)  ── input (XxxInput) → output (XxxOutput)
     │  llama
@@ -260,16 +271,39 @@ Repositorio (IRepository + impl) ── query (XxxQuery) → result (Result<T>)
 Integración (IProcessRunner, ISystemInfoSource, Hive, …)  ← límite de I/O
 ```
 
+Segunda rama, sin cubit ni Flutter: el daemon, la TUI y SDUI llaman al **mismo
+caso de uso** desde el composition root headless.
+
+```
+dry_devil_control / SDUI / BT / HTTP-WS / TUI (dry_devil_tui, propuesta)
+    │  adaptador de transporte del mismo protocolo
+    ▼
+IControlOperation (control_api)
+    │  resuelve el caso de uso inyectado
+    ▼
+Caso de uso (domain/usecases/<nombre>/)  ← mismo contrato que usa el cubit
+```
+
 - **Widget sin estado** (Stateless) o con `setState` simple → **widget**.
 - **Widget con estado con un Cubit** → **componente**.
-- **Cubit** llama al **servicio**. Un servicio llama a un **repositorio** o a
-  otro servicio, o realiza una operación.
+- **Cubit** llama al **caso de uso**; no habla con servicios, repositorios ni
+  procesos. Solo guarda estado de presentación, invoca casos de uso y mapea
+  `XxxOutput`/`XxxFailed(AppError)` al estado.
+- **Caso de uso**: representa una intención del operador. Orquesta
+  servicios/repositorios, decide, valida reglas de dominio y maneja secuencia,
+  retry, timeout, cancelación y selección de herramienta. I/O tipado
+  (`XxxInput`/`XxxOutput`). Un caso de uso puede llamar a un **servicio** o a un
+  **repositorio**, nunca a la UI.
+- **Servicio**: operación técnica atómica. No decide el flujo de negocio. Un
+  servicio llama a un **repositorio** o a otro servicio, o realiza una
+  operación.
 - **Servicios**: siempre tienen **input** y **output** (`XxxInput` / `XxxOutput`
   con variantes `XxxSuccess` / `XxxFailed(AppError)`).
 - **Repositorios**: siempre tienen **query** y **result** (`XxxQuery` / `Result<T>`).
 - **Errores normalizados**: `core/errors/app_error.dart` (`NotFound`,
   `InvalidOperation`, `CouldNotExecute`, `GenericError`, `UnexpectedError`).
-  Se mapean en el límite (servicio/repositorio/UI), nunca se filtran detalles crudos.
+  Se mapean en el límite (caso de uso/servicio/repositorio/UI), nunca se filtran
+  detalles crudos.
 
 ### Estructura de directorios
 
@@ -290,16 +324,62 @@ lib/
   integrations/             # límites externos (process, injector, storage, system_info_source)
   modules/<feature>/        # feature-first
     components/<componente>/  # componente + cubit/ (cubit + state)
+    domain/usecases/<nombre>/ # caso de uso (I<Nombre>UseCase + input/output)
     services/                 # i_*.dart + impl + input_output/<operación>/
     repositories/             # i_*.dart + impl + query/
     entities/                 # entidades propias del feature
 ```
 
+## Dominio, casos de uso y presentación (REGLAS DURAS)
+
+- **Capas**: **presentation** (Flutter) → **application/domain** (casos de uso
+  en `lib/modules/<feature>/domain/usecases/<nombre>/`) → **services** →
+  **repositories** → **integrations**.
+- **La lógica SIEMPRE vive en un caso de uso o en un servicio; NUNCA en el
+  cubit, el widget, la pantalla SDUI, la TUI ni el adaptador de la control API.**
+- **Cubit**: solo guarda estado de presentación, invoca casos de uso y mapea
+  `XxxOutput`/`XxxFailed(AppError)` al estado. No construye argv, no parsea
+  salida, no hace retry ni elige herramienta.
+- **Caso de uso**: una intención del operador. Orquesta servicios/repositorios,
+  decide, valida, maneja secuencia, retry, timeout, cancelación y selección de
+  herramienta. I/O tipado `XxxInput`/`XxxOutput`.
+- **Servicio**: operación técnica atómica; no decide el flujo de negocio.
+- **Naming**: `I<Nombre>UseCase` + `<Nombre>UseCase`; `<Nombre>Input` /
+  `<Nombre>Output` con `<Nombre>Success` / `<Nombre>Failed(AppError)`.
+- **UI apagable**: el engine es el daemon `dry_devil_control` + dominio. Flutter
+  es presentation **opcional**; se apaga la UI y el engine conserva el 100 % de
+  las capacidades.
+- **Paridad total**: toda capacidad debe poder ejercerse por la control API
+  NDJSON (TCP `127.0.0.1:8765`, HTTP/WS `:8766`/`:8767`, Bluetooth SPP) y, por
+  lo tanto, desde SDUI, BT, web o la TUI de consola.
+- **TUI como cliente**: `dry_devil_tui` (propuesta, **no implementada**) usa
+  `hello`/`catalog`/`execute`/`cancel`/`ping` + eventos. Nunca reimplementa
+  lógica: si una acción no está en el catálogo, la TUI no la inventa.
+- **Prohibido en domain/use cases/services/repositories**: `package:flutter`,
+  `dart:ui`, `path_provider`, display o estado de widgets.
+- **Pantallas SDUI sin lógica**: la lógica tampoco vive en
+  `lib/modules/remote_ui/screens/`. Una pantalla SDUI solo declara `UiScreen` /
+  `UiAction` e invoca casos de uso o `IControlOperation`; no ejecuta procesos,
+  no importa `services/` ni abre I/O.
+- **Mismo paso UI ↔ catálogo**: una acción nueva de UI o de pantalla SDUI y su
+  operación del catálogo (`catalog`) se implementan juntas, con el mismo caso de
+  uso. Si no se puede, queda como deuda con ID `P<n>` en
+  [`docs/domain/presentation.md`](docs/domain/presentation.md) §6; sin ID no
+  está documentada y el paso no cierra.
+- **Registro**: todo caso de uso se registra en `lib/infrastructure/ioc_manager.dart`
+  y en `lib/infrastructure/remote_ui_composition.dart`.
+- Las entidades siguen en `entities/`; moverlas a `domain/entities/` es deuda,
+  no un hecho.
+- Contratos: [`docs/domain/use-cases.md`](docs/domain/use-cases.md),
+  [`docs/domain/presentation.md`](docs/domain/presentation.md) y
+  [`docs/technical-debt/compilation.md`](docs/technical-debt/compilation.md).
+
 ## Convenciones
 
 - **DI**: `get_it` vía `IInjector`/`Injector` (`integrations/injector/`). El
   registro vive en `infrastructure/ioc_manager.dart`. Prefiere **constructor
-  injection** (los cubits reciben el servicio; los servicios el repositorio).
+  injection** (los cubits reciben el caso de uso; los casos de uso, los
+  servicios y repositorios; los servicios, el repositorio).
 - **Design system**: usa SIEMPRE los widgets genéricos `Dd*`
   (`DdText`, `DdButton`, `DdPanel`, `DdInfoRow`, `DdAlert`, `DdDpad`, …).
   No uses `Text`/`ElevatedButton`/`ListView` crudos. Para contenido que no
@@ -319,20 +399,31 @@ El `orchestrator` ejecuta este workflow con subagentes. El plan del `planner`
 debe cubrir estos puntos; cada `implementer` recibe un solo paso.
 
 1. **Diagrama de flujo** de la feature en `docs/features/<feature>/flow.md`
-   (Mermaid): componente ⇄ cubit ⇄ servicio ⇄ repositorio ⇄ integración, con
-   estados y ramas de error.
+   (Mermaid): componente ⇄ cubit ⇄ caso de uso ⇄ servicio ⇄ repositorio ⇄
+   integración, con estados y ramas de error.
 2. Si la feature **persiste datos**: añade una **caja Hive** y un **diagrama de
    modelo de datos** (equivalente al ER; Hive es NoSQL) en
    `docs/features/<feature>/data-model.md`. Registra/abre la caja en el
    repositorio, nunca en la UI.
-3. Scaffolding del módulo bajo `lib/modules/<feature>/` siguiendo las capas.
-4. Tests de **cada capa** (cubit con fake de servicio, servicio con fake de
-   repositorio, repositorio con fake de integración), widget tests del
-   componente y, si toca flujo de app, un e2e en `integration_test/`.
-5. Registra las dependencias en `ioc_manager.dart`.
-6. Marca la feature en `modules/shell/entities/feature_option.dart` y enruta el
+3. **Define los casos de uso** en `lib/modules/<feature>/domain/usecases/<nombre>/`
+   antes de escribir la UI: contrato `I<Nombre>UseCase`, I/O
+   `<Nombre>Input`/`<Nombre>Output` y orquestación de servicios/repositorios.
+   La lógica no puede quedar en el cubit.
+4. Scaffolding del módulo bajo `lib/modules/<feature>/` siguiendo las capas.
+5. Tests de **cada capa** (cubit con fake del caso de uso, caso de uso con fake
+   de servicio, servicio con fake de repositorio, repositorio con fake de
+   integración), widget tests del componente y, si toca flujo de app, un e2e en
+   `integration_test/`.
+6. Registra las dependencias en `ioc_manager.dart` y el caso de uso en
+   `remote_ui_composition.dart`.
+7. Marca la feature en `modules/shell/entities/feature_option.dart` y enruta el
    contenido en `app_shell.dart`.
-7. **Tests**: se escriben en el paso correspondiente y se ejecutan solo en el
+8. **Expón la feature por la control API** con una `IControlOperation` que llame
+   al mismo caso de uso, y actualiza el catálogo. Si queda para después, se
+   documenta como deuda de paridad con ID en
+   `docs/domain/presentation.md` §6. La paridad se verifica con el procedimiento
+   de [`docs/domain/use-cases.md`](docs/domain/use-cases.md) §10.
+9. **Tests**: se escriben en el paso correspondiente y se ejecutan solo en el
    gate final. Si falla un test, se lee el test y el código y se hace el cambio
    mínimo; no se borran ni se relajan aserciones sin justificar.
 
@@ -383,6 +474,7 @@ usuario** en lugar de decidir en silencio.
 Antes de implementar o revisar, carga el skill aplicable por ruta:
 
 - `architecture` — capas y límites (carga primero).
+- `domain-usecases` — casos de uso, cubit delgado y presentación opcional.
 - `product-vision` — app única UI-first, sin modos duales, opciones
   independientes y control remoto.
 - `design-system` — widgets `Dd*`, UI 480x320, scroll con controles.

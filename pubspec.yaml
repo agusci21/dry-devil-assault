@@ -9,6 +9,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  archive: ^4.0.7
+  cryptography: ^2.7.0
   equatable: ^3.0.0
   flutter_bloc: ^9.1.1
   get_it: ^9.3.0

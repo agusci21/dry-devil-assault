@@ -580,6 +580,10 @@ final class FakeHashcatRepository implements IHashcatRepository {
     lastDeleteCommand = command;
     return deleteResult;
   }
+
+  @override
+  Future<Result<bool>> save(SaveHashcatJobCommand command) async =>
+      const Success(true);
 }
 
 HashcatLiveStatus buildLiveStatus({

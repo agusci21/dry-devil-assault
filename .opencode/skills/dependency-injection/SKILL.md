@@ -16,9 +16,19 @@ constructor.
 - **Constructor injection** con tokens de abstracción (`ISystemInfoService`,
   `ISystemInfoRepository`, `IProcessRunner`, …). Los cubits/servicios reciben
   sus dependencias por constructor; no resuelven el locator en su lógica.
+- **Casos de uso**: se registran en **los dos** composition roots,
+  `infrastructure/ioc_manager.dart` (app con Flutter) y
+  `infrastructure/remote_ui_composition.dart` (daemon sin Flutter). Registrar en
+  uno solo deja la feature inoperable en la UI o en el engine headless.
+- **Cubit**: recibe el caso de uso por constructor. Nunca resuelve un servicio
+  del locator para orquestar: si el cubit necesita un servicio para decidir, la
+  lógica pertenece a un caso de uso.
+- **`IControlOperation`**: recibe por constructor el **mismo** caso de uso que el
+  cubit; no instancia servicios ni repositorios por su cuenta.
 - El locator real es `get_it`, envuelto en `IInjector`/`Injector`
-  (`integrations/injector/`). El composition root único es
-  `infrastructure/ioc_manager.dart`.
+  (`integrations/injector/`). Los composition roots son
+  `infrastructure/ioc_manager.dart` (app con Flutter) y
+  `infrastructure/remote_ui_composition.dart` (daemon sin Flutter).
 - Registro por ciclo de vida:
   - `registerLazySingleton` para servicios/repositorios/integraciones sin estado.
   - `registerFactory` para cubits (estado por componente).

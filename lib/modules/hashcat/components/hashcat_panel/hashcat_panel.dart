@@ -21,10 +21,13 @@ import 'package:dry_devil/modules/hashcat/entities/hashcat_wizard_step.dart';
 /// context, the view switcher and the WiFi shortcut live in the shell appbar,
 /// so this body only owns the scrollable content.
 final class HashcatPanel extends StatefulWidget {
-  const HashcatPanel({super.key, this.cubit, this.message});
+  const HashcatPanel({super.key, this.cubit, this.message, this.onShareJob});
 
   /// Handshake feedback to surface above the content, if any.
   final String? message;
+
+  /// Opens the given saved job in the sharing feature, if wired by the shell.
+  final ValueChanged<String>? onShareJob;
 
   /// Optional injected cubit. When omitted the panel resolves it from the IoC
   /// container and owns (closes) it on dispose.
@@ -75,7 +78,11 @@ class _HashcatPanelState extends State<HashcatPanel> {
                   state: state,
                   cubit: _cubit,
                 ),
-                HashcatPanelView.jobs => JobsView(state: state, cubit: _cubit),
+                HashcatPanelView.jobs => JobsView(
+                  state: state,
+                  cubit: _cubit,
+                  onShare: widget.onShareJob,
+                ),
               },
             ],
           ),

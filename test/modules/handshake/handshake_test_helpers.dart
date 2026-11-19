@@ -333,9 +333,11 @@ final class FakeHcxCaptureFiles implements IHcxCaptureFiles {
     hashPath: '/tmp/capture.hc22000',
   );
   final Map<String, List<String>> files = {};
+  final Map<String, String> copiedFiles = {};
   final Set<String> deleted = {};
   Object? prepareError;
   Object? deleteError;
+  Object? copyError;
 
   @override
   Future<HcxCaptureFilesPaths> prepare(String captureId) async {
@@ -352,6 +354,12 @@ final class FakeHcxCaptureFiles implements IHcxCaptureFiles {
   @override
   Future<void> writeLines(String path, List<String> lines) async {
     files[path] = List<String>.from(lines);
+  }
+
+  @override
+  Future<void> copyInto(String sourcePath, String destPath) async {
+    if (copyError != null) throw copyError!;
+    copiedFiles[destPath] = sourcePath;
   }
 
   @override

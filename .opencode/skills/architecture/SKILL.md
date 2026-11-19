@@ -1,6 +1,6 @@
 ---
 name: architecture
-description: "Capas y límites de Dry Devil: componente ⇄ cubit ⇄ servicio ⇄ repositorio ⇄ integración. Carga antes de crear o revisar cualquier módulo."
+description: "Capas y límites de Dry Devil: componente ⇄ cubit ⇄ caso de uso ⇄ servicio ⇄ repositorio ⇄ integración. Carga antes de crear o revisar cualquier módulo."
 license: AGPL-3.0
 ---
 
@@ -16,10 +16,12 @@ repositorio o integración.
 ```mermaid
 flowchart LR
   W[Componente\nStatefulWidget] -->|BlocBuilder| C[Cubit\nXxxState]
-  C -->|llama, inyectado| S[Servicio\nIXxxService]
+  C -->|invoca, inyectado| U[Caso de uso\ndomain/usecases]
+  U -->|XxxInput -> XxxOutput| S[Servicio\nIXxxService]
   S -->|XxxInput -> XxxOutput| R[Repositorio\nIXxxRepository]
   R -->|XxxQuery -> Result T| I[Integración\nProcess/Hive/Source]
   I -->|dart:io, /proc, Hive| OS[Sistema operativo]
+  CAPI[IControlOperation] -->|mismo UseCase| U
 ```
 
 ## Reglas duras
@@ -37,21 +39,33 @@ flowchart LR
   Un servicio no depende de la UI para funcionar, pero la UI no puede quedar
   incompleta respecto del remoto.
 
-- Un módulo vive en `lib/modules/<feature>/` y agrupa `components/`, `services/`,
-  `repositories/` y `entities/`. No pongas lógica de un feature en `core/` salvo
-  que sea genuinamente compartida.
-- **Dependencias hacia adentro**: la UI depende del cubit, el cubit del
-  servicio, el servicio del repositorio o de otro servicio, el repositorio de la
-  integración. Nunca al revés. Un servicio no conoce la UI; un repositorio no
-  conoce el cubit.
+- Un módulo vive en `lib/modules/<feature>/` y agrupa `components/`, `domain/`
+  (`usecases/`), `services/`, `repositories/` y `entities/`. No pongas lógica de
+  un feature en `core/` salvo que sea genuinamente compartida.
+- **Caso de uso entre cubit y servicio**: la lógica de negocio vive en
+  `lib/modules/<feature>/domain/usecases/<nombre>/` o en un servicio; nunca en
+  el cubit, el widget, la pantalla SDUI, la TUI ni el adaptador de la control
+  API. El caso de uso es una intención del operador (secuencia, retry, timeout,
+  cancelación, selección de herramienta); el servicio es una operación técnica
+  atómica. Detalle y naming en `domain-usecases` y
+  [`docs/domain/use-cases.md`](../../../docs/domain/use-cases.md).
+- **Dependencias hacia adentro**: la UI depende del cubit, el cubit del caso de
+  uso, el caso de uso del servicio o del repositorio, el servicio del
+  repositorio o de otro servicio, el repositorio de la integración. Nunca al
+  revés. Un servicio no conoce la UI; un repositorio no conoce el cubit.
+- **Prohibido en domain/use cases/services/repositories**: `package:flutter`,
+  `dart:ui`, `path_provider`, display o estado de widgets. El daemon compila sin
+  Flutter y la UI es presentation opcional.
 - **DTO/entidad**: la integración devuelve datos crudos (`XxxRaw`); el
   repositorio los mapea a la entidad de dominio. No filtres el tipo crudo a las
   capas superiores.
 - **Límites por abstracción**: cada dependencia externa se inyecta por su
   contrato (`IProcessRunner`, `ISystemInfoSource`, interfaces de repositorio).
   Nunca instancies `Process`/`Hive`/`File` dentro de un servicio o cubit.
-- El composition root es `infrastructure/ioc_manager.dart`. Nada más registra
-  dependencias.
+- Hay **dos composition roots** y son los únicos que registran dependencias:
+  `lib/infrastructure/ioc_manager.dart` (app Flutter) y
+  `lib/infrastructure/remote_ui_composition.dart` (daemon/headless, sin
+  Flutter). Un caso de uso se registra en **ambos**; no hay un tercer root.
 - Consulta `lib/core/` para `errors/`, `result/`, `query/`, `entities/` y
   `widgets/` antes de crear duplicados.
 

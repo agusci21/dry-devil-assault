@@ -1,3 +1,4 @@
+import 'package:dry_devil/modules/hashcat/entities/hashcat_job.dart';
 import 'package:dry_devil/modules/hashcat/entities/hashcat_run_config.dart';
 
 /// Acción de control sobre el run activo.
@@ -62,4 +63,14 @@ final class DeleteHashcatJobCommand {
   const DeleteHashcatJobCommand({required this.jobId});
 
   final String jobId;
+}
+
+/// Guarda o actualiza un trabajo ya construido sin iniciar un proceso.
+///
+/// Lo usa la importación de paquetes y cualquier ajuste de metadatos: el
+/// repositorio rechaza pisar un trabajo activo (`running`/`paused`).
+final class SaveHashcatJobCommand {
+  const SaveHashcatJobCommand({required this.job});
+
+  final HashcatJob job;
 }

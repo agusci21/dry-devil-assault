@@ -28,5 +28,9 @@ abstract interface class IHcxCaptureFiles {
 
   Future<void> writeLines(String path, List<String> lines);
 
+  /// Copia [sourcePath] en [destPath] por stream, creando el directorio padre y
+  /// dejando el destino con permisos `0600`.
+  Future<void> copyInto(String sourcePath, String destPath);
+
   Future<void> deleteFile(String path);
 }

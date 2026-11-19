@@ -3,8 +3,9 @@ import 'package:flutter/material.dart';
 /// Entradas de feature que muestra el panel de navegación lateral.
 ///
 /// `home`, `networkScan` (Nmap), `history` (selector por servicio),
-/// `handshakeCapture` (hcxtools), `hashcat`, `bettercap`, `routerAudit` y `dos`
-/// (L4 y L7: hping3/nping, siege/slowhttptest) están implementados. La red WiFi
+/// `handshakeCapture` (hcxtools), `hashcat`, `sharing`, `bettercap`,
+/// `routerAudit` y `dos` (L4 y L7: hping3/nping, siege/slowhttptest) están
+/// implementados. La red WiFi
 /// propia no es una opción del sidebar: vive en Ajustes → Control remoto.
 /// El resto son "opciones potenciales": al seleccionarlas se renderiza un
 /// marcador `ComingSoon` hasta que un módulo las implemente y las enrute.
@@ -15,6 +16,7 @@ enum FeatureOption {
   vulnerabilityScan(label: 'Vulnerabilidades', icon: Icons.security),
   handshakeCapture(label: 'Captura de handshakes', icon: Icons.wifi_lock),
   hashcat(label: 'Hashcat', icon: Icons.password),
+  sharing(label: 'Compartir', icon: Icons.ios_share),
   bettercap(label: 'Bettercap', icon: Icons.bolt),
   routerAudit(label: 'Auditoría de router', icon: Icons.router_outlined),
   dos(label: 'DoS', icon: Icons.speed),

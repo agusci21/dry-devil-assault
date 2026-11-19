@@ -10,6 +10,7 @@ import 'dart:async';
 import 'package:dry_devil/core/logging/i_app_logger.dart';
 import 'package:dry_devil/core/logging/noop_app_logger.dart';
 import 'package:dry_devil/core/result/result.dart';
+import 'package:dry_devil/infrastructure/sharing_composition.dart';
 import 'package:dry_devil/integrations/app_shutdown/app_shutdown_coordinator.dart';
 import 'package:dry_devil/integrations/app_shutdown/i_app_shutdown_coordinator.dart';
 import 'package:dry_devil/integrations/bettercap/bettercap_api_client_factory.dart';
@@ -18,14 +19,20 @@ import 'package:dry_devil/integrations/bettercap/bettercap_event_channel.dart';
 import 'package:dry_devil/integrations/bettercap/bettercap_event_exporter.dart';
 import 'package:dry_devil/integrations/bettercap/bettercap_network_interfaces_source.dart';
 import 'package:dry_devil/integrations/bettercap/bettercap_port_allocator.dart';
+import 'package:dry_devil/integrations/device/directory_device_identity.dart';
 import 'package:dry_devil/integrations/dos_tools/dos_tool_probe.dart';
+import 'package:dry_devil/integrations/hashcat/directory_hashcat_files.dart';
+import 'package:dry_devil/integrations/hashcat/headless_hashcat_resources.dart';
 import 'package:dry_devil/integrations/hcx_output/directory_hcx_capture_files.dart';
 import 'package:dry_devil/integrations/nmap_output/nmap_xml_output.dart';
 import 'package:dry_devil/integrations/process/i_process_runner.dart';
+import 'package:dry_devil/integrations/sharing/directory_sharing_files.dart';
 import 'package:dry_devil/integrations/storage/hive_bettercap_store.dart';
 import 'package:dry_devil/integrations/storage/hive_dos_history_store.dart';
 import 'package:dry_devil/integrations/storage/hive_handshake_history_store.dart';
+import 'package:dry_devil/integrations/storage/hive_hashcat_job_store.dart';
 import 'package:dry_devil/integrations/storage/hive_nmap_history_store.dart';
+import 'package:dry_devil/integrations/system_info_source/system_info_source.dart';
 import 'package:dry_devil/integrations/wireless/i_monitor_mode_manager.dart';
 import 'package:dry_devil/integrations/wireless/monitor_mode_manager.dart';
 import 'package:dry_devil/modules/bettercap/repositories/bettercap_engine/bettercap_engine_repository.dart';
@@ -56,6 +63,10 @@ import 'package:dry_devil/modules/handshake/repositories/handshake_history/hands
 import 'package:dry_devil/modules/handshake/services/handshake/handshake_service.dart';
 import 'package:dry_devil/modules/handshake/services/handshake_history/handshake_history_service.dart';
 import 'package:dry_devil/modules/handshake/services/parser/handshake_parser.dart';
+import 'package:dry_devil/modules/hashcat/repositories/hashcat/hashcat_repository.dart';
+import 'package:dry_devil/modules/hashcat/services/hashcat/hashcat_service.dart';
+import 'package:dry_devil/modules/home/repositories/system_info/system_info_repository.dart';
+import 'package:dry_devil/modules/home/services/system_info/system_info_service.dart';
 import 'package:dry_devil/modules/nmap/repositories/nmap/nmap_repository.dart';
 import 'package:dry_devil/modules/nmap/repositories/nmap_history/nmap_history_repository.dart';
 import 'package:dry_devil/modules/nmap/services/command_builder/nmap_command_builder.dart';
@@ -69,9 +80,11 @@ import 'package:dry_devil/modules/remote_ui/screens/handshake_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/history_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/nmap_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/settings_ui_screen.dart';
+import 'package:dry_devil/modules/remote_ui/screens/sharing_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/services/i_remote_ui_service.dart';
 import 'package:dry_devil/modules/remote_ui/services/remote_ui_service.dart';
 import 'package:dry_devil/modules/remote_ui/services/ui_screen_registry.dart';
+import 'package:dry_devil/modules/sharing/services/artifacts/i_artifact_transfer_service.dart';
 
 /// Dependencias de UI remota y operaciones que ambos composition roots usan.
 final class RemoteUiBundle {
@@ -79,11 +92,13 @@ final class RemoteUiBundle {
     required this.operations,
     required this.remoteUi,
     required this.shutdown,
+    required this.artifacts,
   });
 
   final IOperationRegistry operations;
   final IRemoteUiService remoteUi;
   final IAppShutdownCoordinator shutdown;
+  final IArtifactTransferService artifacts;
 }
 
 /// Construye el bundle puro (sin Flutter ni cubits).
@@ -116,11 +131,12 @@ RemoteUiBundle buildRemoteUiBundle({
   const nmapCommandBuilder = NmapCommandBuilder();
 
   // Handshake
+  final handshakeHistoryRepository = HandshakeHistoryRepository(
+    store: const HiveHandshakeHistoryStore(),
+    logger: logger,
+  );
   final handshakeHistoryService = HandshakeHistoryService(
-    repository: HandshakeHistoryRepository(
-      store: const HiveHandshakeHistoryStore(),
-      logger: logger,
-    ),
+    repository: handshakeHistoryRepository,
   );
   const handshakeParser = HandshakeParser();
   final hcxCaptureFiles = DirectoryHcxCaptureFiles(
@@ -133,6 +149,39 @@ RemoteUiBundle buildRemoteUiBundle({
       parser: handshakeParser,
       logger: logger,
     ),
+  );
+
+  // Hashcat (headless: sin assets de Flutter)
+  final hashcatFiles = DirectoryHashcatFiles(
+    rootPath: '$dataDir/dry_devil/hashcat',
+  );
+  final hashcatRepository = HashcatRepository(
+    processRunner: processRunner,
+    files: hashcatFiles,
+    resources: HeadlessHashcatResources(files: hashcatFiles),
+    jobStore: const HiveHashcatJobStore(),
+    logger: logger,
+  );
+  final systemInfoService = SystemInfoService(
+    repository: SystemInfoRepository(
+      source: SystemInfoSource(processRunner: processRunner),
+      logger: logger,
+    ),
+  );
+  final hashcatService = HashcatService(
+    repository: hashcatRepository,
+    systemInfo: systemInfoService,
+  );
+
+  // Sharing
+  final sharingGraph = buildSharingGraph(
+    files: DirectorySharingFiles(rootPath: '$dataDir/dry_devil/sharing'),
+    identity: DirectoryDeviceIdentity(rootPath: '$dataDir/dry_devil'),
+    hcx: hcxCaptureFiles,
+    hashcatFiles: hashcatFiles,
+    handshakes: handshakeHistoryRepository,
+    hashcat: hashcatRepository,
+    logger: logger,
   );
 
   // Bettercap
@@ -241,6 +290,22 @@ RemoteUiBundle buildRemoteUiBundle({
       ),
       dos: DosUiScreen(service: dosService, catalog: dosTechniqueCatalog),
       settings: SettingsUiScreen(service: fieldControlService),
+      sharing: SharingUiScreen(
+        exportBundle: sharingGraph.exportBundle,
+        importBundle: sharingGraph.importBundle,
+        listIncoming: sharingGraph.listIncoming,
+        listBundles: sharingGraph.listBundles,
+        listResults: sharingGraph.listResults,
+        addPeer: sharingGraph.addPeer,
+        listPeers: sharingGraph.listPeers,
+        removePeer: sharingGraph.removePeer,
+        pingPeer: sharingGraph.pingPeer,
+        sendBundle: sharingGraph.sendBundle,
+        listRemoteBundles: sharingGraph.listRemoteBundles,
+        fetchBundle: sharingGraph.fetchBundle,
+        handshakes: handshakeHistoryService,
+        hashcat: hashcatService,
+      ),
     ),
   );
 
@@ -255,12 +320,14 @@ RemoteUiBundle buildRemoteUiBundle({
     DosStartOperation(dosService, dosTechniqueCatalog),
     DosStopOperation(dosService),
     DosHistoryOperation(dosService),
+    ...sharingGraph.operations,
   ]);
 
   return RemoteUiBundle(
     operations: operations,
     remoteUi: remoteUi,
     shutdown: shutdown,
+    artifacts: sharingGraph.artifacts,
   );
 }
 

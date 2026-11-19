@@ -2,6 +2,9 @@ import 'package:equatable/equatable.dart';
 
 import 'package:dry_devil/modules/handshake/entities/handshake_session.dart';
 
+/// Centinela para distinguir "no provisto" de `null` en [HandshakeRecord.copyWith].
+const Object _unset = Object();
+
 /// How a capture ended.
 enum HandshakeOutcome { none, completed, failed, cancelled }
 
@@ -39,7 +42,17 @@ final class HandshakeRecord extends Equatable {
     this.clientCount = 0,
     this.networks = const [],
     this.error,
+    this.originDeviceId,
+    this.originDeviceLabel,
+    this.originBundleId,
+    this.importedAt,
   });
+
+  /// Versión del documento Hive.
+  ///
+  /// v1 es el documento local original; v2 añade la procedencia opcional de una
+  /// captura importada. Un documento v1 se sigue leyendo sin migración.
+  static const int schemaVersion = 2;
 
   final String id;
   final String interfaceName;
@@ -65,7 +78,23 @@ final class HandshakeRecord extends Equatable {
   final List<HandshakeNetwork> networks;
   final String? error;
 
+  /// Procedencia opcional. En una captura propia los cuatro campos son `null`;
+  /// una captura importada conserva estos metadatos sin cambiar su tipo ni su
+  /// comportamiento en el historial.
+  final String? originDeviceId;
+  final String? originDeviceLabel;
+  final String? originBundleId;
+  final DateTime? importedAt;
+
   bool get hasHashes => hashCount > 0;
+
+  /// Etiqueta corta de la procedencia, o `null` si la captura es local.
+  String? get originLabel {
+    final label = originDeviceLabel?.trim();
+    if (label != null && label.isNotEmpty) return label;
+    final device = originDeviceId?.trim();
+    return device == null || device.isEmpty ? null : device;
+  }
 
   String get targetLabel {
     if (targetSsid != null && targetSsid!.trim().isNotEmpty) {
@@ -75,11 +104,90 @@ final class HandshakeRecord extends Equatable {
     return 'Todas las redes';
   }
 
+  /// Copia el registro permitiendo limpiar campos opcionales con `null`.
+  ///
+  /// Los campos que admiten `null` usan un centinela: omitirlos conserva el
+  /// valor actual y pasar `null` explícito lo borra. No cambia [toMap] ni
+  /// [fromMap]; lo usa la exportación para reconstruir la captura importada.
+  HandshakeRecord copyWith({
+    String? id,
+    String? interfaceName,
+    HandshakeOutcome? outcome,
+    bool? passive,
+    DateTime? startedAt,
+    DateTime? finishedAt,
+    Duration? duration,
+    Object? targetBssid = _unset,
+    Object? targetSsid = _unset,
+    Object? channel = _unset,
+    Object? exitCode = _unset,
+    Object? hashPath = _unset,
+    Object? capturePath = _unset,
+    int? hashCount,
+    int? eapolCount,
+    int? pmkidCount,
+    int? accessPointCount,
+    int? clientCount,
+    List<HandshakeNetwork>? networks,
+    Object? error = _unset,
+    Object? originDeviceId = _unset,
+    Object? originDeviceLabel = _unset,
+    Object? originBundleId = _unset,
+    Object? importedAt = _unset,
+  }) {
+    return HandshakeRecord(
+      id: id ?? this.id,
+      interfaceName: interfaceName ?? this.interfaceName,
+      outcome: outcome ?? this.outcome,
+      passive: passive ?? this.passive,
+      startedAt: startedAt ?? this.startedAt,
+      finishedAt: finishedAt ?? this.finishedAt,
+      duration: duration ?? this.duration,
+      targetBssid: identical(targetBssid, _unset)
+          ? this.targetBssid
+          : targetBssid as String?,
+      targetSsid: identical(targetSsid, _unset)
+          ? this.targetSsid
+          : targetSsid as String?,
+      channel: identical(channel, _unset)
+          ? this.channel
+          : (channel as num?)?.toInt(),
+      exitCode: identical(exitCode, _unset)
+          ? this.exitCode
+          : (exitCode as num?)?.toInt(),
+      hashPath: identical(hashPath, _unset)
+          ? this.hashPath
+          : hashPath as String?,
+      capturePath: identical(capturePath, _unset)
+          ? this.capturePath
+          : capturePath as String?,
+      hashCount: hashCount ?? this.hashCount,
+      eapolCount: eapolCount ?? this.eapolCount,
+      pmkidCount: pmkidCount ?? this.pmkidCount,
+      accessPointCount: accessPointCount ?? this.accessPointCount,
+      clientCount: clientCount ?? this.clientCount,
+      networks: networks ?? this.networks,
+      error: identical(error, _unset) ? this.error : error as String?,
+      originDeviceId: identical(originDeviceId, _unset)
+          ? this.originDeviceId
+          : originDeviceId as String?,
+      originDeviceLabel: identical(originDeviceLabel, _unset)
+          ? this.originDeviceLabel
+          : originDeviceLabel as String?,
+      originBundleId: identical(originBundleId, _unset)
+          ? this.originBundleId
+          : originBundleId as String?,
+      importedAt: identical(importedAt, _unset)
+          ? this.importedAt
+          : importedAt as DateTime?,
+    );
+  }
+
   /// Hive document. Only small metadata and network summaries are stored; the
   /// `.22000` file stays on disk.
   Map<String, dynamic> toMap() {
     return {
-      'schemaVersion': 1,
+      'schemaVersion': schemaVersion,
       'id': id,
       'interfaceName': interfaceName,
       'outcome': outcome.name,
@@ -108,6 +216,10 @@ final class HandshakeRecord extends Equatable {
           },
       ],
       'error': error,
+      if (originDeviceId != null) 'originDeviceId': originDeviceId,
+      if (originDeviceLabel != null) 'originDeviceLabel': originDeviceLabel,
+      if (originBundleId != null) 'originBundleId': originBundleId,
+      if (importedAt != null) 'importedAt': importedAt!.toIso8601String(),
     };
   }
 
@@ -116,6 +228,10 @@ final class HandshakeRecord extends Equatable {
   static HandshakeRecord? fromMap(Object? raw) {
     final map = _asMap(raw);
     if (map == null) return null;
+    final version = _int(map['schemaVersion']);
+    if (version != null && version != 1 && version != schemaVersion) {
+      return null;
+    }
     final id = _string(map['id']);
     final interfaceName = _string(map['interfaceName']);
     final startedAt = _date(map['startedAt']);
@@ -162,6 +278,10 @@ final class HandshakeRecord extends Equatable {
       clientCount: _int(map['clientCount']) ?? 0,
       networks: networks,
       error: _string(map['error']),
+      originDeviceId: _string(map['originDeviceId']),
+      originDeviceLabel: _string(map['originDeviceLabel']),
+      originBundleId: _string(map['originBundleId']),
+      importedAt: _date(map['importedAt']),
     );
   }
 
@@ -187,6 +307,10 @@ final class HandshakeRecord extends Equatable {
     clientCount,
     networks,
     error,
+    originDeviceId,
+    originDeviceLabel,
+    originBundleId,
+    importedAt,
   ];
 }
 

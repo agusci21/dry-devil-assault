@@ -62,6 +62,7 @@ Future<void> main(List<String> arguments) async {
     uiBus: uiBus,
     input: StartControlServerInput(port: options.port),
     remoteUi: bundle.remoteUi,
+    artifacts: bundle.artifacts,
   );
   final httpServer = ControlHttpServer(
     codec: const NdjsonCodec(),
@@ -69,11 +70,12 @@ Future<void> main(List<String> arguments) async {
     uiBus: uiBus,
     tlsProvider: TlsCertificateProvider(processRunner: processRunner),
     remoteUi: bundle.remoteUi,
+    artifacts: bundle.artifacts,
   );
 
   final started = await server.start();
   if (started is StartControlServerFailed) {
-    // El puerto TCP puede estar ocupado por la app del kiosco. La API por
+    // El puerto TCP puede estar ocupado por la app de escritorio. La API por
     // WiFi debe arrancar igual: el canal 8765 no es imprescindible para HTTP.
     stderr.writeln(
       'dry_devil_control: no se pudo escuchar en '

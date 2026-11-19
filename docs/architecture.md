@@ -15,6 +15,7 @@ flowchart LR
     CU[Cubit<br/>XxxState]
   end
   subgraph DOM["Dominio / aplicación"]
+    UC[Caso de uso<br/>I&lt;Nombre&gt;UseCase]
     S[Servicio<br/>IXxxService]
     R[Repositorio<br/>IXxxRepository]
   end
@@ -23,7 +24,9 @@ flowchart LR
   end
 
   C -->|BlocBuilder / BlocConsumer| CU
-  CU -->|constructor injection| S
+  CU -->|constructor injection| UC
+  UC -->|XxxInput → XxxOutput| S
+  UC -->|XxxQuery → Result&lt;T&gt;| R
   S -->|XxxInput → XxxOutput| R
   R -->|XxxQuery → Result&lt;T&gt;| I
   I --> OS[Sistema operativo / Hive]
@@ -35,6 +38,12 @@ Reglas de la cadena:
 2. La capa superior depende de una **abstracción** de la inferior, no de la
    implementación.
 3. Los datos crudos se mapean a entidades de dominio en el repositorio.
+4. La **lógica de negocio vive en el caso de uso** (o en el servicio), nunca en
+   el cubit: el cubit solo guarda estado de presentación, invoca casos de uso y
+   mapea `XxxOutput`/`XxxFailed` al estado. Ver
+   [`domain/use-cases.md`](domain/use-cases.md).
+5. El mismo caso de uso se consume desde el cubit (UI local) y desde una
+   `IControlOperation` del daemon (remoto). El daemon no reimplementa lógica.
 
 ## 2. Ejemplo concreto (feature `home`)
 
@@ -53,6 +62,10 @@ flowchart LR
 - `SystemInfoRepository` mapea `SystemInfoRaw` (integración) → `SystemInfo` (entidad).
 - `SystemInfoSource` lee `/proc`, `/sys`, `uname`, `hostname` vía `ProcessRunner`.
 
+Camino objetivo: el cubit invoca un caso de uso (`LoadSystemSummary`) y el caso
+de uso llama al servicio. Hoy `home` todavía va del cubit al servicio; el
+catálogo de migración está en [`domain/use-cases.md`](domain/use-cases.md) §5.
+
 ## 3. Capas y directorios
 
 | Directorio | Responsabilidad | Ejemplo |
@@ -64,7 +77,8 @@ flowchart LR
 | `core/entities/` | entidades compartidas | `SystemInfo` |
 | `integrations/` | límites de I/O | `ProcessRunner`, `HiveBootstrap` |
 | `modules/<feature>/components/` | UI + cubit | `SystemInfoPanel` |
-| `modules/<feature>/services/` | casos de uso | `SystemInfoService` |
+| `modules/<feature>/domain/usecases/` | casos de uso (intención del operador) | `RunNmapScanUseCase` |
+| `modules/<feature>/services/` | operaciones técnicas atómicas | `SystemInfoService` |
 | `modules/<feature>/repositories/` | acceso a datos | `SystemInfoRepository` |
 | `infrastructure/` | composition root | `IoCManager` |
 
@@ -109,3 +123,29 @@ flowchart LR
   Repo[Repositorio] -->|openBox| Box[Hive Box]
   Box --> Doc[Documentos JSON]
 ```
+
+## 7. Dominio, casos de uso y presentación opcional
+
+`application/domain` contiene los **casos de uso**
+(`lib/modules/<feature>/domain/usecases/<nombre>/`). Un caso de uso representa
+una intención del operador (`RunNmapScan`, `StopHotspot`) y orquesta servicios y
+repositorios: secuencia, retry, timeout, cancelación y elección de herramienta.
+No conoce widgets ni el transporte.
+
+```mermaid
+flowchart LR
+  CU[Cubit] -->|usa| UC[Caso de uso]
+  OP[IControlOperation<br/>daemon NDJSON v1] -->|usa el mismo| UC
+  UC --> S[Servicio]
+  UC --> R[Repositorio]
+```
+
+- La **presentación Flutter es opcional**: apagarla no reduce capacidades; el
+  engine sigue por `dry-devil-control.service`. Ver
+  [`domain/presentation.md`](domain/presentation.md).
+- Reglas, catálogo por feature y detección de cubits contaminados:
+  [`domain/use-cases.md`](domain/use-cases.md).
+- Decisión registrada en
+  [ADR 0006](adr/0006-domain-usecases-optional-presentation.md).
+- La compilación cruzada del daemon (y la deuda de Flutter sin cross-compile)
+  está en [`technical-debt/compilation.md`](technical-debt/compilation.md).

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/core/result/result.dart';
@@ -14,6 +16,8 @@ import 'package:dry_devil/modules/control_api/services/control_session/i_control
 import 'package:dry_devil/modules/control_api/services/operations/i_operation_registry.dart';
 import 'package:dry_devil/modules/control_api/services/operations/i_operation_ui_bus.dart';
 import 'package:dry_devil/modules/remote_ui/services/i_remote_ui_service.dart';
+import 'package:dry_devil/modules/sharing/services/artifacts/i_artifact_transfer_service.dart';
+import 'package:dry_devil/modules/sharing/services/artifacts/input_output/artifact_models.dart';
 
 /// HTTP + WebSocket adapter for the v1 NDJSON control protocol.
 ///
@@ -27,11 +31,13 @@ final class ControlHttpServer implements IControlHttpServer {
     required IOperationUiBus uiBus,
     required ITlsCertificateProvider tlsProvider,
     IRemoteUiService? remoteUi,
+    IArtifactTransferService? artifacts,
   }) : _codec = codec,
        _registry = registry,
        _uiBus = uiBus,
        _tlsProvider = tlsProvider,
-       _remoteUi = remoteUi;
+       _remoteUi = remoteUi,
+       _artifacts = artifacts;
 
   static const _healthPath = '/v1/health';
   static const _controlPath = '/v1/control';
@@ -48,6 +54,9 @@ final class ControlHttpServer implements IControlHttpServer {
   final IOperationUiBus _uiBus;
   final ITlsCertificateProvider _tlsProvider;
   final IRemoteUiService? _remoteUi;
+  final IArtifactTransferService? _artifacts;
+
+  static final RegExp _sha256Pattern = RegExp(r'^[0-9a-f]{64}$');
 
   HttpServer? _server;
   int? _port;
@@ -152,9 +161,21 @@ final class ControlHttpServer implements IControlHttpServer {
       return;
     }
 
+    final segments = request.uri.pathSegments;
+    if (_isArtifactRoute(segments)) {
+      unawaited(_handleArtifacts(request, segments));
+      return;
+    }
+
     unawaited(
       _sendJsonError(request.response, HttpStatus.notFound, 'not_found'),
     );
+  }
+
+  bool _isArtifactRoute(List<String> segments) {
+    return segments.length >= 2 &&
+        segments[0] == 'v1' &&
+        segments[1] == 'artifacts';
   }
 
   bool _isAuthorized(HttpRequest request) {
@@ -260,6 +281,337 @@ final class ControlHttpServer implements IControlHttpServer {
 
   void _release(_ActiveClient client) {
     if (identical(_active, client)) _active = null;
+  }
+
+  Future<void> _handleArtifacts(
+    HttpRequest request,
+    List<String> segments,
+  ) async {
+    final artifacts = _artifacts;
+    if (artifacts == null) {
+      await _sendArtifactError(
+        request.response,
+        HttpStatus.serviceUnavailable,
+        'artifact_unavailable',
+      );
+      return;
+    }
+
+    if (segments.length == 2) {
+      switch (request.method) {
+        case 'GET':
+          await _listArtifacts(artifacts, request.response);
+          return;
+        case 'POST':
+          await _uploadArtifact(artifacts, request);
+          return;
+      }
+    } else if (segments.length == 3) {
+      final id = segments[2].trim();
+      if (id.isNotEmpty) {
+        switch (request.method) {
+          case 'HEAD':
+            await _headArtifact(artifacts, request.response, id);
+            return;
+          case 'GET':
+            await _getArtifact(artifacts, request, id);
+            return;
+        }
+      }
+    }
+
+    await _sendArtifactError(
+      request.response,
+      HttpStatus.notFound,
+      'not_found',
+    );
+  }
+
+  Future<void> _listArtifacts(
+    IArtifactTransferService artifacts,
+    HttpResponse response,
+  ) async {
+    final result = await artifacts.list();
+    switch (result) {
+      case Success<List<ArtifactDescriptor>>(:final value):
+        await _sendJson(response, HttpStatus.ok, {
+          'artifacts': [for (final item in value) item.toJson()],
+        });
+      case Failure<List<ArtifactDescriptor>>(:final error):
+        await _sendArtifactFailure(response, error);
+    }
+  }
+
+  Future<void> _headArtifact(
+    IArtifactTransferService artifacts,
+    HttpResponse response,
+    String id,
+  ) async {
+    final result = await artifacts.list();
+    if (result is Failure<List<ArtifactDescriptor>>) {
+      await _sendArtifactFailure(response, result.error);
+      return;
+    }
+    ArtifactDescriptor? descriptor;
+    for (final item in (result as Success<List<ArtifactDescriptor>>).value) {
+      if (item.id == id) {
+        descriptor = item;
+        break;
+      }
+    }
+    final found = descriptor;
+    if (found == null) {
+      await _sendArtifactError(
+        response,
+        HttpStatus.notFound,
+        'artifact_not_found',
+      );
+      return;
+    }
+
+    _writeArtifactHeaders(response, found);
+    response.contentLength = found.size;
+    await response.close();
+  }
+
+  Future<void> _getArtifact(
+    IArtifactTransferService artifacts,
+    HttpRequest request,
+    String id,
+  ) async {
+    final opened = await artifacts.openDownload(id);
+    if (opened is Failure<DownloadHandle>) {
+      await _sendArtifactFailure(request.response, opened.error);
+      return;
+    }
+    final handle = (opened as Success<DownloadHandle>).value;
+    final response = request.response;
+    _writeArtifactHeaders(response, handle.descriptor);
+    response.contentLength = handle.descriptor.size;
+    response.bufferOutput = false;
+
+    try {
+      for (var index = 0; index < handle.totalChunks; index++) {
+        final chunk = await artifacts.readChunk(handle.transferId, index);
+        if (chunk is Failure<List<int>>) {
+          await artifacts.abort(handle.transferId);
+          await response.close();
+          return;
+        }
+        response.add((chunk as Success<List<int>>).value);
+      }
+      await response.close();
+      await artifacts.abort(handle.transferId);
+    } catch (_) {
+      await artifacts.abort(handle.transferId);
+      try {
+        await response.close();
+      } catch (_) {
+        // Las cabeceras ya se enviaron; no hay forma de cambiar el estado.
+      }
+    }
+  }
+
+  Future<void> _uploadArtifact(
+    IArtifactTransferService artifacts,
+    HttpRequest request,
+  ) async {
+    final name = _safeArtifactName(request.uri.queryParameters['name'] ?? '');
+    final sha256 = request.headers.value('X-Dd-Sha256')?.trim().toLowerCase();
+    final size = request.contentLength;
+
+    if (sha256 == null ||
+        sha256.isEmpty ||
+        size < 0 ||
+        !_sha256Pattern.hasMatch(sha256)) {
+      await _drainRequest(request);
+      await _sendArtifactError(
+        request.response,
+        HttpStatus.badRequest,
+        'invalid_argument',
+      );
+      return;
+    }
+    if (size > artifactMaxBytes) {
+      await _drainRequest(request);
+      await _sendArtifactError(
+        request.response,
+        HttpStatus.requestEntityTooLarge,
+        'sharing_bundle_too_large',
+      );
+      return;
+    }
+
+    final begun = await artifacts.beginUpload(
+      name: name,
+      size: size,
+      sha256: sha256,
+    );
+    if (begun is Failure<UploadHandle>) {
+      await _drainRequest(request);
+      await _sendArtifactFailure(request.response, begun.error);
+      return;
+    }
+    final handle = (begun as Success<UploadHandle>).value;
+
+    final residual = BytesBuilder(copy: false);
+    var index = 0;
+    AppError? failure;
+    try {
+      await for (final chunk in request.timeout(const Duration(seconds: 30))) {
+        var offset = 0;
+        while (offset < chunk.length) {
+          if (residual.length == artifactChunkSize) {
+            final appended = await artifacts.appendChunk(
+              handle.transferId,
+              index,
+              residual.takeBytes(),
+            );
+            if (appended is Failure<void>) {
+              failure = appended.error;
+              break;
+            }
+            index++;
+          }
+          final room = artifactChunkSize - residual.length;
+          final remaining = chunk.length - offset;
+          final take = min(room, remaining);
+          residual.add(chunk.sublist(offset, offset + take));
+          offset += take;
+        }
+        if (failure != null) break;
+      }
+      if (failure == null && residual.length > 0) {
+        final appended = await artifacts.appendChunk(
+          handle.transferId,
+          index,
+          residual.takeBytes(),
+        );
+        if (appended is Failure<void>) failure = appended.error;
+      }
+    } catch (_) {
+      failure = const CouldNotExecute('artifact_write_failed');
+    }
+
+    if (failure != null) {
+      await artifacts.abort(handle.transferId);
+      await _drainRequest(request);
+      await _sendArtifactFailure(request.response, failure);
+      return;
+    }
+
+    final finished = await artifacts.finishUpload(handle.transferId);
+    switch (finished) {
+      case Success<ArtifactDescriptor>(:final value):
+        await _sendJson(request.response, HttpStatus.ok, value.toJson());
+      case Failure<ArtifactDescriptor>(:final error):
+        await _sendArtifactFailure(request.response, error);
+    }
+  }
+
+  void _writeArtifactHeaders(
+    HttpResponse response,
+    ArtifactDescriptor descriptor,
+  ) {
+    response.statusCode = HttpStatus.ok;
+    response.headers.contentType = ContentType.binary;
+    response.headers.set('X-Dd-Sha256', descriptor.sha256);
+    response.headers.set(
+      'X-Dd-CreatedAt',
+      descriptor.createdAt.toUtc().toIso8601String(),
+    );
+    response.headers.set(
+      'content-disposition',
+      'attachment; filename="${_headerSafe(descriptor.name)}"',
+    );
+  }
+
+  Future<void> _drainRequest(HttpRequest request) async {
+    try {
+      await request.drain<void>();
+    } catch (_) {
+      // El body pudo cortarse; la respuesta de error ya está decidida.
+    }
+  }
+
+  /// Sanea el nombre de la subida: último segmento, sin `..` ni separadores.
+  static String _safeArtifactName(String raw) {
+    final base = raw.split(RegExp(r'[/\\]')).last.trim();
+    var cleaned = base
+        .replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_')
+        .replaceAll('..', '_');
+    if (cleaned.isEmpty || cleaned == '.' || cleaned == '_') {
+      cleaned = 'bundle';
+    }
+    if (!cleaned.toLowerCase().endsWith('.ddshare')) {
+      cleaned = '$cleaned.ddshare';
+    }
+    if (cleaned.toLowerCase() == '.ddshare') cleaned = 'bundle.ddshare';
+    if (cleaned.length > 180) {
+      final stem = cleaned.substring(0, cleaned.length - 8);
+      cleaned = '${stem.substring(0, 160)}.ddshare';
+    }
+    return cleaned;
+  }
+
+  static String _headerSafe(String name) {
+    return name.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+  }
+
+  Future<void> _sendJson(HttpResponse response, int status, Object body) async {
+    response.statusCode = status;
+    response.headers.contentType = ContentType.json;
+    response.write(jsonEncode(body));
+    await response.close();
+  }
+
+  Future<void> _sendArtifactFailure(
+    HttpResponse response,
+    AppError error,
+  ) async {
+    final int status;
+    final String code;
+    if (error is NotFound) {
+      status = HttpStatus.notFound;
+      code = 'artifact_not_found';
+    } else if (error is InvalidOperation && error.code == 'artifact_busy') {
+      status = HttpStatus.conflict;
+      code = 'artifact_busy';
+    } else if (error is InvalidOperation &&
+        error.code == 'artifact_invalid_size') {
+      status = HttpStatus.requestEntityTooLarge;
+      code = 'sharing_bundle_too_large';
+    } else if (error is CouldNotExecute &&
+        error.code == 'sharing_bundle_corrupt') {
+      status = HttpStatus.badRequest;
+      code = 'invalid_argument';
+    } else if (error is InvalidOperation) {
+      status = HttpStatus.badRequest;
+      code = 'invalid_argument';
+    } else {
+      status = HttpStatus.internalServerError;
+      code = error.code;
+    }
+    await _sendArtifactError(response, status, code);
+  }
+
+  Future<void> _sendArtifactError(
+    HttpResponse response,
+    int status,
+    String code,
+  ) async {
+    response.statusCode = status;
+    response.headers.contentType = ContentType.json;
+    response.write(
+      jsonEncode({
+        'v': 1,
+        'type': 'error',
+        'code': code,
+        'message': code,
+        'error': code,
+      }),
+    );
+    await response.close();
   }
 
   Future<void> _sendHealth(HttpResponse response) async {

@@ -49,6 +49,17 @@ Al crear o revisar un servicio de aplicación, su input o su output.
 - Devuelve **lo mínimo** que el llamador necesita, nunca entidades con secretos
   o datos que el cliente pueda volver a cargar.
 
+## Servicio vs caso de uso
+
+- El **servicio** no decide el flujo ni la secuencia entre operaciones: es una
+  operación técnica atómica. El **caso de uso** sí decide: intención del
+  operador, orden, retry, timeout, cancelación y selección de herramienta.
+- El caso de uso reusa el mismo estilo de I/O (`XxxInput` → `XxxOutput` con
+  `XxxSuccess`/`XxxFailed(AppError)`), sin excepciones para control de flujo.
+- El **cubit no consume servicios directamente**: invoca el caso de uso y mapea
+  su output al estado. Si un cubit necesita un servicio para decidir, esa
+  decisión pertenece a un caso de uso.
+
 ## Verificación
 
 Testea: éxito, fallo esperado y fallo inesperado del repositorio (fake), sin

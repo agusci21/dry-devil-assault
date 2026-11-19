@@ -27,6 +27,7 @@ final class DdTextField extends StatefulWidget {
     this.maxLength,
     this.errorText,
     this.selectAllOnFocus = false,
+    this.obscureText = false,
   });
 
   final String label;
@@ -47,6 +48,10 @@ final class DdTextField extends StatefulWidget {
 
   /// Selects the whole content when the field gains focus.
   final bool selectAllOnFocus;
+
+  /// Hides the typed value (passphrases and tokens). The caller owns the
+  /// visible/hidden toggle; this widget only forwards the flag.
+  final bool obscureText;
 
   @override
   State<DdTextField> createState() => _DdTextFieldState();
@@ -105,6 +110,7 @@ class _DdTextFieldState extends State<DdTextField> {
       keyboardType: widget.keyboardType,
       maxLines: widget.maxLines,
       maxLength: widget.maxLength,
+      obscureText: widget.obscureText,
       textAlign: widget.textAlign,
       inputFormatters: widget.inputFormatters,
       textInputAction: widget.textInputAction,

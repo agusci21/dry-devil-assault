@@ -14,6 +14,7 @@ final class OperationRegistry implements IOperationRegistry {
     'system': 'Sistema',
     'field': 'Servicios del equipo',
     'dos': 'DoS',
+    'sharing': 'Compartir',
   };
 
   @override

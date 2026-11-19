@@ -29,6 +29,8 @@ Cada feature implementada vive en `docs/features/<feature>/` con, al menos:
 - [`remote-ui/`](remote-ui/flow.md) — UI server-driven para operar Dry Devil
   desde `dry_devil_client` por BT/WiFi
   ([contrato](remote-ui/schema.md), [plan](remote-ui/plan.md)).
+- [`sharing/`](sharing/flow.md) — paquetes `.ddshare` de auditoría entre equipos
+  ([modelo de datos](sharing/data-model.md)).
 
 ## Plantilla de `flow.md`
 

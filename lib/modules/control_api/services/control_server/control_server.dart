@@ -12,6 +12,7 @@ import 'package:dry_devil/modules/control_api/services/control_session/i_control
 import 'package:dry_devil/modules/control_api/services/operations/i_operation_registry.dart';
 import 'package:dry_devil/modules/control_api/services/operations/i_operation_ui_bus.dart';
 import 'package:dry_devil/modules/remote_ui/services/i_remote_ui_service.dart';
+import 'package:dry_devil/modules/sharing/services/artifacts/i_artifact_transfer_service.dart';
 
 /// TCP adapter for the v1 NDJSON control protocol.
 ///
@@ -25,17 +26,20 @@ final class ControlServer implements IControlServer {
     required IOperationUiBus uiBus,
     required StartControlServerInput input,
     IRemoteUiService? remoteUi,
+    IArtifactTransferService? artifacts,
   }) : _codec = codec,
        _registry = registry,
        _uiBus = uiBus,
        _input = input,
-       _remoteUi = remoteUi;
+       _remoteUi = remoteUi,
+       _artifacts = artifacts;
 
   final NdjsonCodec _codec;
   final IOperationRegistry _registry;
   final IOperationUiBus _uiBus;
   final StartControlServerInput _input;
   final IRemoteUiService? _remoteUi;
+  final IArtifactTransferService? _artifacts;
 
   final Set<_ClientConnection> _clients = {};
   ServerSocket? _server;
@@ -89,6 +93,7 @@ final class ControlServer implements IControlServer {
       uiBus: _uiBus,
       sessionId: 'tcp-${++_sessionCounter}',
       remoteUi: _remoteUi,
+      artifacts: _artifacts,
     );
     _clients.add(client);
     unawaited(
@@ -109,6 +114,7 @@ final class _ClientConnection {
     required IOperationUiBus uiBus,
     required String sessionId,
     IRemoteUiService? remoteUi,
+    IArtifactTransferService? artifacts,
   }) : _socket = socket,
        _session = ControlSession(
          codec: codec,
@@ -117,6 +123,7 @@ final class _ClientConnection {
          channel: _SocketLineChannel(socket),
          sessionId: sessionId,
          remoteUi: remoteUi,
+         artifacts: artifacts,
        );
 
   final Socket _socket;

@@ -82,12 +82,12 @@ Base de arquitectura lista para que un LLM genere las features. Hoy implementa:
   solo para LAN de confianza. Ver
   [`docs/features/settings/flow.md`](docs/features/settings/flow.md).
 - **Design system** genérico (`Dd*`) y patrón completo
-  **componente ⇄ cubit ⇄ servicio ⇄ repositorio ⇄ integración**.
+  **componente ⇄ cubit ⇄ caso de uso ⇄ servicio ⇄ repositorio ⇄ integración**.
 
 ## Arquitectura
 
 ```
-Componente (StatefulWidget) ⇄ Cubit ⇄ Servicio (input→output) ⇄ Repositorio (query→result) ⇄ Integración
+Componente (StatefulWidget) ⇄ Cubit ⇄ Caso de uso (intención) ⇄ Servicio (input→output) ⇄ Repositorio (query→result) ⇄ Integración
 ```
 
 - **DI**: `get_it` vía `IInjector`/`Injector` + `IoCManager`.
@@ -97,6 +97,18 @@ Componente (StatefulWidget) ⇄ Cubit ⇄ Servicio (input→output) ⇄ Reposito
 
 Ver [`docs/architecture.md`](docs/architecture.md), [`AGENTS.md`](AGENTS.md) y
 los skills en [`.opencode/skills/`](.opencode/skills/).
+
+## Sin interfaz gráfica
+
+Dry Devil puede operarse como daemon/TUI de consola sin UI gráfica: Flutter es
+una superficie opcional y el engine (dominio + `dry_devil_control`) apunta a
+conservar todas las capacidades por la control API NDJSON. **Estado real:** el
+catálogo cubre `nmap`, `dos`, `field` y `system`; el resto es deuda de paridad
+con ID (`P1`–`P20`) en
+[`docs/domain/presentation.md`](docs/domain/presentation.md) §6, y el
+procedimiento de verificación está en
+[`docs/domain/use-cases.md`](docs/domain/use-cases.md) §10. Apagar la UI no
+habilita capacidades nuevas por sí solo.
 
 ## Targets
 
@@ -229,8 +241,11 @@ feature por sesión; los tests se corren al final. El detalle está en
 ## Empaquetado (.deb)
 
 ```bash
-./scripts/buildx.sh            # amd64 + arm64
+./scripts/buildx.sh            # amd64 + arm64 (Docker)
 ls dist/*.deb
+
+# Sin Docker, para la arquitectura de este equipo:
+./scripts/build-deb-package.sh --platforms=linux/amd64 --native
 ```
 
 El `.deb` instala en `/opt/dry_devil/` con la app de escritorio y los servicios
