@@ -429,6 +429,11 @@ toda función de la app debe estar registrada y aparecer en el catálogo. Ver
 | `nmap` | `scan` | `target`, `osDetection`, `extra` |
 | `system` | `ping` | `count` |
 | `field` | `data_port` | `mode` (`gadget` o `host`, enum) |
+| `wifi` | `scan` | `interface` (opcional) |
+| `wifi` | `status` | `interface` (opcional) |
+| `wifi` | `connect` | `ssid` (requerido), `password` (opcional), `interface` (opcional) |
+| `wifi` | `disconnect` | `interface` (opcional) |
+| `wifi` | `forget` | `connection` (requerido) |
 
 `field.data_port` cambia el uso del único puerto USB de datos de la Pi. Responde
 con `{"mode":"gadget|host","reboot_required":true}`; el cambio de modo **requiere

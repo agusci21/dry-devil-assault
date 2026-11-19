@@ -15,6 +15,7 @@ final class OperationRegistry implements IOperationRegistry {
     'field': 'Servicios del equipo',
     'dos': 'DoS',
     'sharing': 'Compartir',
+    'wifi': 'Redes WiFi',
   };
 
   @override

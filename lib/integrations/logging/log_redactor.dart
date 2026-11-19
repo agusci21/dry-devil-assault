@@ -8,17 +8,17 @@ abstract final class LogRedactor {
   static const String _mask = '***';
 
   static final RegExp _secretFlag = RegExp(
-    r'^--?(?:password|passwd|pass|token|secret|api[-_]?key|key)$',
+    r'^(?:--?)?(?:password|passwd|pass|psk|token|secret|api[-_]?key|key|wifi-sec\.psk)$',
     caseSensitive: false,
   );
 
   static final RegExp _inlineSecret = RegExp(
-    r'(^|\s)(--?(?:password|passwd|pass|token|secret|api[-_]?key|key)=)([^\s]+)',
+    r'(^|\s)(--?(?:password|passwd|pass|psk|token|secret|api[-_]?key|key)=)([^\s]+)',
     caseSensitive: false,
   );
 
   static final RegExp _keyValueSecret = RegExp(
-    r'\b(password|passwd|pass|token|secret|api[-_]?key|key)=([^\s,;]+)',
+    r'\b(password|passwd|pass|psk|token|secret|api[-_]?key|key)=([^\s,;]+)',
     caseSensitive: false,
   );
 

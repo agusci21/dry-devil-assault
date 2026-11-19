@@ -52,7 +52,7 @@ final class LoggingProcessRunner
           'exitCode': result.exitCode,
           'durationMs': duration.inMilliseconds,
           if (result.stderrTrimmed.isNotEmpty)
-            'stderr': _excerpt(result.stderrTrimmed),
+            'stderr': LogRedactor.redactValue(_excerpt(result.stderrTrimmed)),
         },
       );
       return result;
@@ -62,7 +62,7 @@ final class LoggingProcessRunner
         'No se pudo ejecutar $executable.',
         data: <String, Object?>{
           ..._commandData(executable, arguments),
-          'error': '$error',
+          'error': LogRedactor.redactValue('$error'),
           'stack': '$stackTrace',
         },
       );
@@ -121,7 +121,7 @@ final class LoggingProcessRunner
         'No se pudo iniciar $executable.',
         data: <String, Object?>{
           ..._commandData(executable, arguments),
-          'error': '$error',
+          'error': LogRedactor.redactValue('$error'),
           'stack': '$stackTrace',
         },
       );
@@ -200,7 +200,8 @@ final class _LoggingProcessHandle implements IProcessHandle {
         ..._data,
         'exitCode': code,
         'durationMs': duration.inMilliseconds,
-        if (_stderrTail.isNotEmpty) 'stderr': _stderrTail.join('\n'),
+        if (_stderrTail.isNotEmpty)
+          'stderr': LogRedactor.redactValue(_stderrTail.join('\n')),
       },
     );
     return code;

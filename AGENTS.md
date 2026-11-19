@@ -392,6 +392,11 @@ lib/
 - **Componente** recibe su cubit por constructor (`this.cubit`) y, si es `null`,
   lo resuelve desde `IoCManager.get<XxxCubit>()`. Esto mantiene los tests
   inyectando fakes sin tocar el locator.
+- **Servicios de sesión**: NetworkManager, keyring, PipeWire y portales viven en
+  la sesión del usuario interactivo, no en root. Si la app corre como root,
+  esas operaciones se ejecutan como la cuenta de sesión (ver
+  [`docs/features/wifi-client/lessons.md`](docs/features/wifi-client/lessons.md)
+  §1), nunca como root por defecto.
 
 ## Cómo añadir una feature (workflow obligatorio)
 

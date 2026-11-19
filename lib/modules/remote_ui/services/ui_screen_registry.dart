@@ -9,6 +9,7 @@ import 'package:dry_devil/modules/remote_ui/screens/nmap_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/placeholder_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/settings_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/sharing_ui_screen.dart';
+import 'package:dry_devil/modules/remote_ui/screens/wifi_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/services/ui_screen_definition.dart';
 
 /// Maps stable screen ids to their server-side definitions.
@@ -26,6 +27,7 @@ final class UiScreenRegistry {
     required DosUiScreen dos,
     required SettingsUiScreen settings,
     SharingUiScreen? sharing,
+    WifiUiScreen? wifi,
   }) {
     final implemented = <String, IUiScreenDefinition>{
       nmap.id: nmap,
@@ -36,6 +38,7 @@ final class UiScreenRegistry {
       settings.id: settings,
     };
     if (sharing != null) implemented[sharing.id] = sharing;
+    if (wifi != null) implemented[wifi.id] = wifi;
 
     return UiScreenRegistry([
       HomeUiScreen(),

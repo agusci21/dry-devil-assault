@@ -49,6 +49,7 @@ final class UiModule extends Equatable {
 /// have real screens and the rest fall back to a placeholder.
 const remoteUiModules = <UiModule>[
   UiModule(id: 'home', label: 'Inicio', icon: 'home'),
+  UiModule(id: 'wifi', label: 'Redes WiFi', icon: 'wifi'),
   UiModule(id: 'nmap', label: 'Escaneo de redes', icon: 'radar'),
   UiModule(id: 'history', label: 'Historial', icon: 'history'),
   UiModule(id: 'vulnerabilities', label: 'Vulnerabilidades', icon: 'security'),

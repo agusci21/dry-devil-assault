@@ -51,6 +51,11 @@ import 'package:dry_devil/modules/control_api/services/operations/i_operation_re
 import 'package:dry_devil/modules/control_api/services/operations/nmap_scan_operation.dart';
 import 'package:dry_devil/modules/control_api/services/operations/operation_registry.dart';
 import 'package:dry_devil/modules/control_api/services/operations/system_ping_operation.dart';
+import 'package:dry_devil/modules/control_api/services/operations/wifi/wifi_connect_operation.dart';
+import 'package:dry_devil/modules/control_api/services/operations/wifi/wifi_disconnect_operation.dart';
+import 'package:dry_devil/modules/control_api/services/operations/wifi/wifi_forget_operation.dart';
+import 'package:dry_devil/modules/control_api/services/operations/wifi/wifi_scan_operation.dart';
+import 'package:dry_devil/modules/control_api/services/operations/wifi/wifi_status_operation.dart';
 import 'package:dry_devil/modules/dos/repositories/dos/dos_repository.dart';
 import 'package:dry_devil/modules/dos/repositories/dos_history/dos_history_repository.dart';
 import 'package:dry_devil/modules/dos/services/catalog/dos_technique_catalog.dart';
@@ -81,10 +86,40 @@ import 'package:dry_devil/modules/remote_ui/screens/history_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/nmap_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/settings_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/sharing_ui_screen.dart';
+import 'package:dry_devil/modules/remote_ui/screens/wifi_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/services/i_remote_ui_service.dart';
 import 'package:dry_devil/modules/remote_ui/services/remote_ui_service.dart';
 import 'package:dry_devil/modules/remote_ui/services/ui_screen_registry.dart';
 import 'package:dry_devil/modules/sharing/services/artifacts/i_artifact_transfer_service.dart';
+import 'package:dry_devil/modules/wifi_client/domain/usecases/connect_wifi_network/connect_wifi_network_use_case.dart';
+import 'package:dry_devil/modules/wifi_client/domain/usecases/connect_wifi_network/i_connect_wifi_network_use_case.dart';
+import 'package:dry_devil/modules/wifi_client/domain/usecases/disconnect_wifi/disconnect_wifi_use_case.dart';
+import 'package:dry_devil/modules/wifi_client/domain/usecases/disconnect_wifi/i_disconnect_wifi_use_case.dart';
+import 'package:dry_devil/modules/wifi_client/domain/usecases/forget_wifi_network/forget_wifi_network_use_case.dart';
+import 'package:dry_devil/modules/wifi_client/domain/usecases/forget_wifi_network/i_forget_wifi_network_use_case.dart';
+import 'package:dry_devil/modules/wifi_client/domain/usecases/load_wifi_status/i_load_wifi_status_use_case.dart';
+import 'package:dry_devil/modules/wifi_client/domain/usecases/load_wifi_status/load_wifi_status_use_case.dart';
+import 'package:dry_devil/modules/wifi_client/domain/usecases/scan_wifi_networks/i_scan_wifi_networks_use_case.dart';
+import 'package:dry_devil/modules/wifi_client/domain/usecases/scan_wifi_networks/scan_wifi_networks_use_case.dart';
+import 'package:dry_devil/modules/wifi_client/repositories/wifi_client/wifi_client_repository.dart';
+import 'package:dry_devil/modules/wifi_client/services/wifi_client/wifi_client_service.dart';
+
+/// Casos de uso del cliente WiFi, compartidos por la app y el daemon.
+final class WifiClientUseCases {
+  const WifiClientUseCases({
+    required this.scanNetworks,
+    required this.loadStatus,
+    required this.connect,
+    required this.disconnect,
+    required this.forget,
+  });
+
+  final IScanWifiNetworksUseCase scanNetworks;
+  final ILoadWifiStatusUseCase loadStatus;
+  final IConnectWifiNetworkUseCase connect;
+  final IDisconnectWifiUseCase disconnect;
+  final IForgetWifiNetworkUseCase forget;
+}
 
 /// Dependencias de UI remota y operaciones que ambos composition roots usan.
 final class RemoteUiBundle {
@@ -93,12 +128,14 @@ final class RemoteUiBundle {
     required this.remoteUi,
     required this.shutdown,
     required this.artifacts,
+    required this.wifiClient,
   });
 
   final IOperationRegistry operations;
   final IRemoteUiService remoteUi;
   final IAppShutdownCoordinator shutdown;
   final IArtifactTransferService artifacts;
+  final WifiClientUseCases wifiClient;
 }
 
 /// Construye el bundle puro (sin Flutter ni cubits).
@@ -259,6 +296,23 @@ RemoteUiBundle buildRemoteUiBundle({
   // is already running and never delays building the server.
   _recoverStaleMonitorLease(monitorModeManager, dosSupervisor, logger);
 
+  // Cliente WiFi: NetworkManager conserva los perfiles; Dry Devil no persiste
+  // la contraseña ni una copia de la conexión.
+  final wifiClientRepository = WifiClientRepository(
+    processRunner: processRunner,
+  );
+  final wifiClientService = WifiClientService(repository: wifiClientRepository);
+  final wifiClient = WifiClientUseCases(
+    scanNetworks: ScanWifiNetworksUseCase(service: wifiClientService),
+    loadStatus: LoadWifiStatusUseCase(service: wifiClientService),
+    connect: ConnectWifiNetworkUseCase(
+      service: wifiClientService,
+      monitorModeManager: monitorModeManager,
+    ),
+    disconnect: DisconnectWifiUseCase(service: wifiClientService),
+    forget: ForgetWifiNetworkUseCase(service: wifiClientService),
+  );
+
   // Campo
   final fieldControlRepository = FieldControlRepository(
     processRunner: processRunner,
@@ -306,6 +360,13 @@ RemoteUiBundle buildRemoteUiBundle({
         handshakes: handshakeHistoryService,
         hashcat: hashcatService,
       ),
+      wifi: WifiUiScreen(
+        scanNetworks: wifiClient.scanNetworks,
+        loadStatus: wifiClient.loadStatus,
+        connect: wifiClient.connect,
+        disconnect: wifiClient.disconnect,
+        forget: wifiClient.forget,
+      ),
     ),
   );
 
@@ -316,6 +377,11 @@ RemoteUiBundle buildRemoteUiBundle({
     ),
     SystemPingOperation(processRunner),
     FieldDataPortOperation(fieldControlService),
+    WifiScanOperation(wifiClient.scanNetworks),
+    WifiStatusOperation(wifiClient.loadStatus),
+    WifiConnectOperation(wifiClient.connect),
+    WifiDisconnectOperation(wifiClient.disconnect),
+    WifiForgetOperation(wifiClient.forget),
     DosCapabilitiesOperation(dosService, dosTechniqueCatalog),
     DosStartOperation(dosService, dosTechniqueCatalog),
     DosStopOperation(dosService),
@@ -328,6 +394,7 @@ RemoteUiBundle buildRemoteUiBundle({
     remoteUi: remoteUi,
     shutdown: shutdown,
     artifacts: sharingGraph.artifacts,
+    wifiClient: wifiClient,
   );
 }
 

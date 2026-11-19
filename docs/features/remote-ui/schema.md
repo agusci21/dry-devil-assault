@@ -63,7 +63,8 @@ contador de orden de parches, no una versión.
 
 | `id` | Label | Estado |
 |---|---|---|
-| `home` | Inicio | Implementado (landing) |
+| `home` | Inicio | Implementado (landing; incluye el selector de Redes WiFi) |
+| `wifi` | Redes WiFi | Implementado (cliente WiFi: escanear, conectar, desconectar, olvidar) |
 | `nmap` | Escaneo de redes | Implementado |
 | `history` | Historial | Placeholder |
 | `vulnerabilities` | Vulnerabilidades | Placeholder |
@@ -198,8 +199,12 @@ muestran siempre en un `alert`, incluso cuando el equipo no soporta el cambio.
 
 Toda interacción es un evento; el servidor decide.
 
-- Botón de acción: `{"type":"event","event":"press"}`.
-- Campo: `{"type":"event","event":"change"}`.
+- Botón de acción: `{"type":"event","event":"press"}`. Algunas pantallas
+  emiten directamente el id semántico del nodo
+  (p. ej. `{"event":"handshake.scan"}` o `{"event":"wifi.connect"}`); el
+  reducer de la pantalla decide qué convención acepta.
+- Campo: `{"type":"event","event":"change"}` (o el id semántico del campo,
+  p. ej. `{"event":"wifi.password"}`).
 - Botón de navegación: `{"type":"navigate","target":"nmap"}`. El cliente manda
   `ui.navigate`; no pasa por el reducer de la pantalla.
 

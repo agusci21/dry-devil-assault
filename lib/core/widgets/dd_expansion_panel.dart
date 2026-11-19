@@ -15,6 +15,7 @@ final class DdExpansionPanel extends StatefulWidget {
     required this.child,
     this.subtitle,
     this.icon,
+    this.actions,
     this.initiallyExpanded = false,
     this.onExpansionChanged,
     this.titleColor,
@@ -24,6 +25,12 @@ final class DdExpansionPanel extends StatefulWidget {
   final Widget child;
   final String? subtitle;
   final IconData? icon;
+
+  /// Optional controls rendered at the end of the header, before the
+  /// expand/collapse chevron. They only receive taps themselves; the rest of
+  /// the header still toggles the panel.
+  final Widget? actions;
+
   final bool initiallyExpanded;
   final ValueChanged<bool>? onExpansionChanged;
 
@@ -98,6 +105,10 @@ class _DdExpansionPanelState extends State<DdExpansionPanel> {
                         ),
                       ),
                       const SizedBox(width: DdSpacing.sm),
+                      if (widget.actions != null) ...[
+                        widget.actions!,
+                        const SizedBox(width: DdSpacing.sm),
+                      ],
                       Icon(
                         _expanded ? Icons.expand_less : Icons.expand_more,
                         color: AppColors.textSecondary,

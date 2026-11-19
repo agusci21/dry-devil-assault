@@ -140,6 +140,11 @@ import 'package:dry_devil/modules/control_api/services/operations/nmap_scan_oper
 import 'package:dry_devil/modules/control_api/services/operations/operation_registry.dart';
 import 'package:dry_devil/modules/control_api/services/operations/operation_ui_bus.dart';
 import 'package:dry_devil/modules/control_api/services/operations/system_ping_operation.dart';
+import 'package:dry_devil/modules/control_api/services/operations/wifi/wifi_connect_operation.dart';
+import 'package:dry_devil/modules/control_api/services/operations/wifi/wifi_disconnect_operation.dart';
+import 'package:dry_devil/modules/control_api/services/operations/wifi/wifi_forget_operation.dart';
+import 'package:dry_devil/modules/control_api/services/operations/wifi/wifi_scan_operation.dart';
+import 'package:dry_devil/modules/control_api/services/operations/wifi/wifi_status_operation.dart';
 import 'package:dry_devil/modules/debug_http/repositories/debug_events/debug_events_repository.dart';
 import 'package:dry_devil/modules/debug_http/repositories/debug_events/i_debug_events_repository.dart';
 import 'package:dry_devil/modules/debug_http/services/debug_http/debug_http_service.dart';
@@ -228,6 +233,7 @@ import 'package:dry_devil/modules/remote_ui/screens/history_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/nmap_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/settings_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/sharing_ui_screen.dart';
+import 'package:dry_devil/modules/remote_ui/screens/wifi_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/services/i_remote_ui_service.dart';
 import 'package:dry_devil/modules/remote_ui/services/remote_ui_service.dart';
 import 'package:dry_devil/modules/remote_ui/services/ui_screen_registry.dart';
@@ -278,6 +284,21 @@ import 'package:dry_devil/modules/vulnerabilities/services/vuln_scan/vuln_cli_st
 import 'package:dry_devil/modules/vulnerabilities/services/vuln_scan/vuln_output_parser.dart';
 import 'package:dry_devil/modules/vulnerabilities/services/vuln_scan/vuln_scan_service.dart';
 import 'package:dry_devil/modules/vulnerabilities/services/vuln_scan/vuln_web_probe.dart';
+import 'package:dry_devil/modules/wifi_client/components/wifi_client_panel/cubit/wifi_client_cubit.dart';
+import 'package:dry_devil/modules/wifi_client/domain/usecases/connect_wifi_network/connect_wifi_network_use_case.dart';
+import 'package:dry_devil/modules/wifi_client/domain/usecases/connect_wifi_network/i_connect_wifi_network_use_case.dart';
+import 'package:dry_devil/modules/wifi_client/domain/usecases/disconnect_wifi/disconnect_wifi_use_case.dart';
+import 'package:dry_devil/modules/wifi_client/domain/usecases/disconnect_wifi/i_disconnect_wifi_use_case.dart';
+import 'package:dry_devil/modules/wifi_client/domain/usecases/forget_wifi_network/forget_wifi_network_use_case.dart';
+import 'package:dry_devil/modules/wifi_client/domain/usecases/forget_wifi_network/i_forget_wifi_network_use_case.dart';
+import 'package:dry_devil/modules/wifi_client/domain/usecases/load_wifi_status/i_load_wifi_status_use_case.dart';
+import 'package:dry_devil/modules/wifi_client/domain/usecases/load_wifi_status/load_wifi_status_use_case.dart';
+import 'package:dry_devil/modules/wifi_client/domain/usecases/scan_wifi_networks/i_scan_wifi_networks_use_case.dart';
+import 'package:dry_devil/modules/wifi_client/domain/usecases/scan_wifi_networks/scan_wifi_networks_use_case.dart';
+import 'package:dry_devil/modules/wifi_client/repositories/wifi_client/i_wifi_client_repository.dart';
+import 'package:dry_devil/modules/wifi_client/repositories/wifi_client/wifi_client_repository.dart';
+import 'package:dry_devil/modules/wifi_client/services/wifi_client/i_wifi_client_service.dart';
+import 'package:dry_devil/modules/wifi_client/services/wifi_client/wifi_client_service.dart';
 import 'package:dry_devil/modules/wifi_hotspot/components/hotspot_panel/cubit/hotspot_cubit.dart';
 import 'package:dry_devil/modules/wifi_hotspot/repositories/hotspot/hotspot_repository.dart';
 import 'package:dry_devil/modules/wifi_hotspot/repositories/hotspot/i_hotspot_repository.dart';
@@ -426,6 +447,13 @@ abstract final class IoCManager {
             handshakes: i.resolve<IHandshakeHistoryService>(),
             hashcat: i.resolve<IHashcatService>(),
           ),
+          wifi: WifiUiScreen(
+            scanNetworks: i.resolve<IScanWifiNetworksUseCase>(),
+            loadStatus: i.resolve<ILoadWifiStatusUseCase>(),
+            connect: i.resolve<IConnectWifiNetworkUseCase>(),
+            disconnect: i.resolve<IDisconnectWifiUseCase>(),
+            forget: i.resolve<IForgetWifiNetworkUseCase>(),
+          ),
         ),
       )
       ..registerLazySingleton<IRemoteUiService>(
@@ -440,6 +468,11 @@ abstract final class IoCManager {
           ),
           SystemPingOperation(i.resolve<IProcessRunner>()),
           FieldDataPortOperation(i.resolve<IFieldControlService>()),
+          WifiScanOperation(i.resolve<IScanWifiNetworksUseCase>()),
+          WifiStatusOperation(i.resolve<ILoadWifiStatusUseCase>()),
+          WifiConnectOperation(i.resolve<IConnectWifiNetworkUseCase>()),
+          WifiDisconnectOperation(i.resolve<IDisconnectWifiUseCase>()),
+          WifiForgetOperation(i.resolve<IForgetWifiNetworkUseCase>()),
           DosCapabilitiesOperation(
             i.resolve<IDosService>(),
             i.resolve<DosTechniqueCatalog>(),
@@ -633,6 +666,40 @@ abstract final class IoCManager {
       )
       ..registerLazySingleton<IBtShellService>(
         () => BtShellService(repository: i.resolve<IBtShellRepository>()),
+      )
+      ..registerLazySingleton<IWifiClientRepository>(
+        () => WifiClientRepository(processRunner: i.resolve<IProcessRunner>()),
+      )
+      ..registerLazySingleton<IWifiClientService>(
+        () => WifiClientService(repository: i.resolve<IWifiClientRepository>()),
+      )
+      ..registerLazySingleton<IScanWifiNetworksUseCase>(
+        () => ScanWifiNetworksUseCase(service: i.resolve<IWifiClientService>()),
+      )
+      ..registerLazySingleton<ILoadWifiStatusUseCase>(
+        () => LoadWifiStatusUseCase(service: i.resolve<IWifiClientService>()),
+      )
+      ..registerLazySingleton<IConnectWifiNetworkUseCase>(
+        () => ConnectWifiNetworkUseCase(
+          service: i.resolve<IWifiClientService>(),
+          monitorModeManager: i.resolve<IMonitorModeManager>(),
+        ),
+      )
+      ..registerLazySingleton<IDisconnectWifiUseCase>(
+        () => DisconnectWifiUseCase(service: i.resolve<IWifiClientService>()),
+      )
+      ..registerLazySingleton<IForgetWifiNetworkUseCase>(
+        () =>
+            ForgetWifiNetworkUseCase(service: i.resolve<IWifiClientService>()),
+      )
+      ..registerFactory<WifiClientCubit>(
+        () => WifiClientCubit(
+          scanNetworks: i.resolve<IScanWifiNetworksUseCase>(),
+          loadStatus: i.resolve<ILoadWifiStatusUseCase>(),
+          connectNetwork: i.resolve<IConnectWifiNetworkUseCase>(),
+          disconnectWifi: i.resolve<IDisconnectWifiUseCase>(),
+          forgetNetwork: i.resolve<IForgetWifiNetworkUseCase>(),
+        ),
       )
       ..registerSingleton<ITokenGenerator>(const TokenGenerator())
       ..registerLazySingleton<IHotspotStore>(() => const HiveHotspotStore())
