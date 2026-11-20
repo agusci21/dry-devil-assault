@@ -15,6 +15,10 @@ abstract final class AppColors {
   static const Color danger = Color(0xFFE74C3C);
   static const Color info = Color(0xFF6BCBFF);
   static const Color onDanger = Color(0xFFFFFFFF);
+
+  /// Transportes de confianza: HTTP en verde y Bluetooth en azul.
+  static const Color trustHttp = Color(0xFF2ECC71);
+  static const Color trustBluetooth = Color(0xFF4C9AFF);
 }
 
 /// Spacing scale.

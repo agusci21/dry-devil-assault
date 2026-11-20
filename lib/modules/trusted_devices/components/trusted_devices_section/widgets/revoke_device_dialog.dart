@@ -7,13 +7,13 @@ import 'package:dry_devil/core/widgets/dd_button.dart';
 import 'package:dry_devil/core/widgets/dd_panel.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
 
-/// Confirmación de revocación de un dispositivo de confianza.
+/// Confirmación para desvincular un dispositivo de confianza.
 ///
 /// Solo muestra [label] y delega la decisión: [onConfirm] si el operador
 /// confirma, o el cierre sin cambios si cancela. [onConfirm] es responsable de
 /// cerrar el diálogo con el resultado, para no apilar dos `pop`.
-final class RevokeDeviceDialog extends StatelessWidget {
-  const RevokeDeviceDialog({
+final class UnpairDeviceDialog extends StatelessWidget {
+  const UnpairDeviceDialog({
     super.key,
     required this.label,
     required this.onConfirm,
@@ -30,13 +30,13 @@ final class RevokeDeviceDialog extends StatelessWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 520),
         child: DdPanel(
-          title: 'Revocar dispositivo',
+          title: 'Desparejar dispositivo',
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const DdText(
-                '¿Revocar este dispositivo?',
+                '¿Desparejar este dispositivo?',
                 variant: DdTextVariant.body,
               ),
               const SizedBox(height: DdSpacing.xs),
@@ -48,7 +48,7 @@ final class RevokeDeviceDialog extends StatelessWidget {
               ),
               const SizedBox(height: DdSpacing.xs),
               const DdText(
-                'Saldrá de la lista local.',
+                'Se eliminará la confianza en este equipo y se avisará al par.',
                 variant: DdTextVariant.caption,
                 color: AppColors.textSecondary,
               ),
@@ -59,7 +59,7 @@ final class RevokeDeviceDialog extends StatelessWidget {
               ),
               const SizedBox(height: DdSpacing.sm),
               DdButton(
-                label: 'Revocar',
+                label: 'Desparejar',
                 icon: Icons.link_off,
                 danger: true,
                 onPressed: onConfirm,

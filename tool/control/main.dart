@@ -16,6 +16,7 @@ import 'dart:io';
 
 import 'package:hive/hive.dart';
 
+import 'package:dry_devil/core/result/result.dart';
 import 'package:dry_devil/infrastructure/remote_ui_composition.dart';
 import 'package:dry_devil/integrations/logging/daemon_logging.dart';
 import 'package:dry_devil/integrations/process/process_runner.dart';
@@ -123,6 +124,26 @@ Future<void> main(List<String> arguments) async {
       );
   }
 
+  // Servidor local de confianza. Se arranca después de la API por WiFi para
+  // que un 8766 ya configurado conserve prioridad; un bind fallido es un
+  // warning y el resto del daemon sigue operativo.
+  try {
+    final trustStart = await bundle.trustedDevices?.start();
+    if (trustStart case Failure(:final error)) {
+      logger.warning(
+        'trust_devices.daemon_start_failed',
+        'No se pudo abrir el servidor de confianza del daemon.',
+        data: <String, Object?>{'errorCode': error.code},
+      );
+    }
+  } on Object catch (error) {
+    logger.warning(
+      'trust_devices.daemon_start_failed',
+      'No se pudo abrir el servidor de confianza del daemon.',
+      data: <String, Object?>{'details': '$error'},
+    );
+  }
+
   var closing = false;
   Future<void> shutdown() async {
     if (closing) return;
@@ -132,6 +153,7 @@ Future<void> main(List<String> arguments) async {
     await bundle.shutdown.run();
     await server.stop();
     await httpServer.stop();
+    await bundle.trustedDevices?.stop();
     await Hive.close();
     await logger.flush();
     await logger.close();

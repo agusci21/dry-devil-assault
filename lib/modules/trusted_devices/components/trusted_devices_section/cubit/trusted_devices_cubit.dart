@@ -1,170 +1,671 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/cubit/trusted_devices_state.dart';
-import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/preview_pairing_code.dart';
-import 'package:dry_devil/modules/trusted_devices/domain/usecases/pair_trusted_device/i_pair_trusted_device_use_case.dart';
-import 'package:dry_devil/modules/trusted_devices/domain/usecases/pair_trusted_device/input_output/pair_trusted_device/pair_trusted_device_input.dart';
-import 'package:dry_devil/modules/trusted_devices/domain/usecases/pair_trusted_device/input_output/pair_trusted_device/pair_trusted_device_output.dart';
+import 'package:dry_devil/modules/trusted_devices/domain/usecases/trusted_devices_client/trusted_devices_client.dart';
+import 'package:dry_devil/modules/trusted_devices/entities/pairing_session.dart';
+import 'package:dry_devil/modules/trusted_devices/entities/trust_event.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/trusted_device.dart';
+import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pairing_domains.dart';
+import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pairing_role.dart';
 
-/// Coordina la vista previa de dispositivos de confianza.
+/// Coordina la UI de dispositivos de confianza contra la API local del daemon.
 ///
-/// Guarda estado de presentación e invoca el caso de uso de vinculación. La
-/// lista y la revocación todavía son en memoria: la persistencia y la
-/// revocación reales llegan con el caso de uso posterior.
+/// Mantiene el estado de presentación, sondea el daemon y traduce cada acción
+/// del operador en una llamada a [TrustedDevicesClient]. No ejecuta procesos ni
+/// implementa el protocolo de pareo: solo refleja lo que responde el engine.
 final class TrustedDevicesCubit extends Cubit<TrustedDevicesState> {
-  TrustedDevicesCubit({required IPairTrustedDeviceUseCase pair})
-    : _pair = pair,
-      super(const TrustedDevicesState());
+  TrustedDevicesCubit({
+    required TrustedDevicesClient client,
+    Duration pollInterval = const Duration(seconds: 1),
+  }) : _client = client,
+       _pollInterval = pollInterval,
+       super(const TrustedDevicesState());
 
-  final IPairTrustedDeviceUseCase _pair;
+  final TrustedDevicesClient _client;
+  final Duration _pollInterval;
 
+  Timer? _pollTimer;
+  Timer? _bannerTimer;
+  bool _started = false;
+  bool _polling = false;
+
+  static const String _unavailable =
+      'El motor de confianza no está disponible.';
   static const String _pairedNotice = 'Dispositivo vinculado.';
-  static const String _revokedNotice = 'Dispositivo revocado.';
+  static const String _waitingPeerNotice = 'Esperando al otro dispositivo…';
 
-  /// Carga inicial síncrona: todavía no hay repositorio.
-  ///
-  /// No reinicia la lista: el panel de Ajustes conserva este cubit, así que
-  /// volver a la sección no debe borrar los dispositivos ya vinculados. Solo
-  /// limpia el error y el aviso transitorios.
-  void load() {
+  static const Set<TrustEventKind> _bannerKinds = <TrustEventKind>{
+    TrustEventKind.pingReceived,
+    TrustEventKind.pongReceived,
+    TrustEventKind.paired,
+    TrustEventKind.unpaired,
+    TrustEventKind.error,
+  };
+
+  /// Carga inicial idempotente y arranque del sondeo periódico.
+  Future<void> load() async {
+    if (isClosed || _started) {
+      return;
+    }
+    _started = true;
+    _pollTimer = Timer.periodic(_pollInterval, (_) => unawaited(_poll()));
+
+    emit(state.copyWith(busy: true, error: null, notice: null));
+
+    final health = await _client.health();
     if (isClosed) {
       return;
     }
-    emit(state.copyWith(clearError: true, clearNotice: true));
-  }
-
-  /// Abre la vista previa de vinculación con un código y huella efímeros.
-  void startPairing() {
-    if (isClosed) {
+    if (health.valueOrNull != true) {
+      emit(
+        state.copyWith(
+          busy: false,
+          daemonAvailable: false,
+          loaded: true,
+          error: _unavailable,
+        ),
+      );
       return;
     }
-    final preview = PreviewPairingCode.generate();
-    emit(
-      state.copyWith(
-        pairingActive: true,
-        label: '',
-        code: preview.code,
-        fingerprint: preview.fingerprint,
-        localConfirmed: false,
-        remoteConfirmed: false,
-        busy: false,
-        clearError: true,
-        clearNotice: true,
-      ),
-    );
-  }
 
-  void cancelPairing() {
-    if (isClosed) {
-      return;
-    }
-    emit(
-      state.copyWith(
-        pairingActive: false,
-        code: '',
-        fingerprint: '',
-        localConfirmed: false,
-        remoteConfirmed: false,
-        busy: false,
-        clearError: true,
-        clearNotice: true,
-      ),
-    );
+    await _reloadAll(silent: false);
   }
 
   void setTransport(TrustTransport transport) {
     if (isClosed) {
       return;
     }
-    emit(state.copyWith(transport: transport, clearError: true));
+    emit(state.copyWith(transport: transport, error: null, notice: null));
   }
 
-  void setLabel(String label) {
+  void setPeerAddress(String address) {
     if (isClosed) {
       return;
     }
-    emit(state.copyWith(label: label, clearError: true));
+    emit(state.copyWith(peerAddress: address, error: null, notice: null));
   }
 
-  void setLocalConfirmed(bool confirmed) {
+  void setPeerPort(int port) {
     if (isClosed) {
       return;
     }
-    emit(state.copyWith(localConfirmed: confirmed, clearError: true));
+    emit(state.copyWith(peerPort: port, error: null, notice: null));
   }
 
-  void setRemoteConfirmed(bool confirmed) {
+  void selectPending(String? id) {
     if (isClosed) {
       return;
     }
-    emit(state.copyWith(remoteConfirmed: confirmed, clearError: true));
+    emit(state.copyWith(selectedPendingId: id));
   }
 
-  /// Vincula el dispositivo actual si las condiciones de presentación se
-  /// cumplen; el caso de uso vuelve a validar la entrada.
-  Future<void> pair() async {
+  /// Inicia un pareo desde este equipo con el formulario actual.
+  Future<void> startPairing() async {
+    if (isClosed || state.busy) {
+      return;
+    }
+    if (!state.formValid) {
+      emit(
+        state.copyWith(
+          error: 'Indicá la dirección del otro dispositivo.',
+          notice: null,
+        ),
+      );
+      return;
+    }
+
     final current = state;
-    if (isClosed || !current.canPair) {
-      return;
-    }
+    emit(current.copyWith(busy: true, error: null, notice: null));
 
-    emit(current.copyWith(busy: true, clearError: true, clearNotice: true));
-
-    final output = await _pair.execute(
-      PairTrustedDeviceInput(
-        transport: current.transport,
-        label: current.label,
-        code: current.code,
-        fingerprint: current.fingerprint,
-        localConfirmed: current.localConfirmed,
-        remoteConfirmed: current.remoteConfirmed,
-      ),
+    final transport = current.transport == TrustTransport.http
+        ? PairingTransport.http
+        : PairingTransport.bt;
+    final result = await _client.start(
+      transport: transport,
+      host: current.peerAddress.trim(),
+      port: current.transport == TrustTransport.http ? current.peerPort : null,
     );
     if (isClosed) {
       return;
     }
 
-    switch (output) {
-      case PairTrustedDeviceSuccess(:final device):
-        emit(
-          state.copyWith(
-            devices: <TrustedDevice>[device, ...state.devices],
-            pairingActive: false,
-            label: '',
-            code: '',
-            fingerprint: '',
-            localConfirmed: false,
-            remoteConfirmed: false,
-            busy: false,
-            notice: _pairedNotice,
-            clearError: true,
-          ),
-        );
-      case PairTrustedDeviceFailed(:final error):
-        emit(state.copyWith(busy: false, error: error, clearNotice: true));
+    final view = result.valueOrNull;
+    if (view == null) {
+      emit(
+        state.copyWith(
+          busy: false,
+          error: result.errorOrNull?.message ?? 'No se pudo iniciar el pareo.',
+        ),
+      );
+      return;
     }
-  }
 
-  /// Revoca en memoria un dispositivo de la vista previa.
-  void revoke(String id) {
+    await _applyView(view);
     if (isClosed) {
       return;
     }
-    final remaining = state.devices
-        .where((device) => device.id != id)
-        .toList(growable: false);
-    if (remaining.length == state.devices.length) {
+    if (view.phase == PairingPhase.awaitingRemoteConfirm) {
+      emit(state.copyWith(busy: false, notice: _waitingPeerNotice));
+    } else {
+      emit(state.copyWith(busy: false));
+    }
+  }
+
+  /// Confirma localmente la sesión activa. Alias histórico del shell.
+  Future<void> pair() => confirmPairing();
+
+  Future<void> confirmPairing() async {
+    if (isClosed || state.busy) {
       return;
+    }
+    final session = state.activeSession;
+    if (session == null || session.phase != PairingPhase.awaitingLocalConfirm) {
+      return;
+    }
+
+    emit(state.copyWith(busy: true, error: null, notice: null));
+
+    final result = await _client.confirm(session.pairingId, sas: session.sas);
+    if (isClosed) {
+      return;
+    }
+
+    final view = result.valueOrNull;
+    if (view == null) {
+      emit(
+        state.copyWith(
+          busy: false,
+          error:
+              result.errorOrNull?.message ?? 'No se pudo confirmar el pareo.',
+        ),
+      );
+      return;
+    }
+
+    await _applyView(view);
+    if (isClosed) {
+      return;
+    }
+    emit(state.copyWith(busy: false));
+  }
+
+  /// Rechaza una solicitud recibida. Alias de [cancelPairing].
+  Future<void> rejectPairing() => cancelPairing();
+
+  Future<void> cancelPairing() async {
+    if (isClosed || state.busy) {
+      return;
+    }
+    final session = state.activeSession;
+    if (session == null || session.phase.isTerminal) {
+      return;
+    }
+
+    emit(state.copyWith(busy: true, error: null, notice: null));
+
+    final result = session.role == PairingRole.responder
+        ? await _client.reject(session.pairingId)
+        : await _client.cancel(session.pairingId);
+    if (isClosed) {
+      return;
+    }
+
+    final view = result.valueOrNull;
+    if (view != null) {
+      await _applyView(view);
+      if (isClosed) {
+        return;
+      }
+    }
+
+    final remaining = state.pending
+        .where((item) => item.pairingId != session.pairingId)
+        .toList(growable: false);
+    var next = state.copyWith(
+      busy: false,
+      pairing: null,
+      pending: remaining,
+      selectedPendingId: _selectionAfter(remaining),
+    );
+    if (view == null) {
+      next = next.copyWith(
+        error: result.errorOrNull?.message ?? 'No se pudo cancelar el pareo.',
+        notice: null,
+      );
+    }
+    emit(next);
+  }
+
+  /// Desvincula un dispositivo y actualiza la lista local.
+  Future<void> unpair(TrustedDevice device) async {
+    if (isClosed || state.busy) {
+      return;
+    }
+
+    emit(state.copyWith(busy: true, error: null, notice: null));
+
+    final result = await _client.unpair(device.deviceId);
+    if (isClosed) {
+      return;
+    }
+
+    final receipt = result.valueOrNull;
+    if (receipt == null) {
+      emit(
+        state.copyWith(
+          busy: false,
+          error:
+              result.errorOrNull?.message ??
+              'No se pudo desparejar el dispositivo.',
+        ),
+      );
+      return;
+    }
+
+    emit(
+      state.copyWith(
+        busy: false,
+        devices: state.devices
+            .where((item) => item.id != device.id)
+            .toList(growable: false),
+        error: null,
+        notice: receipt.peerNotified
+            ? 'Dispositivo desparejado.'
+            : 'Desparejado localmente; el par no respondió.',
+      ),
+    );
+  }
+
+  /// Alias de compatibilidad con la sección anterior.
+  Future<void> revoke(String id) async {
+    for (final device in state.devices) {
+      if (device.id == id) {
+        await unpair(device);
+        return;
+      }
+    }
+  }
+
+  /// Envía un ping al dispositivo y refresca su último contacto.
+  Future<void> ping(TrustedDevice device, {PairingTransport? transport}) async {
+    if (isClosed || state.busy || state.pingingDeviceId != null) {
+      return;
+    }
+
+    emit(state.copyWith(pingingDeviceId: device.id, error: null, notice: null));
+
+    final result = await _client.ping(
+      device.deviceId,
+      transport: transport ?? device.lastTransport,
+    );
+    if (isClosed) {
+      return;
+    }
+
+    final receipt = result.valueOrNull;
+    if (receipt == null) {
+      emit(
+        state.copyWith(
+          pingingDeviceId: null,
+          error: result.errorOrNull?.message ?? 'El ping no obtuvo respuesta.',
+        ),
+      );
+      return;
+    }
+
+    emit(
+      state.copyWith(
+        pingingDeviceId: null,
+        devices: <TrustedDevice>[
+          for (final item in state.devices)
+            if (item.id == device.id) receipt.device else item,
+        ],
+        error: null,
+        notice: 'Pong en ${receipt.latency.inMilliseconds} ms.',
+      ),
+    );
+  }
+
+  void dismissBanner() {
+    if (isClosed) {
+      return;
+    }
+    _bannerTimer?.cancel();
+    emit(state.copyWith(banner: null));
+  }
+
+  @override
+  Future<void> close() {
+    _pollTimer?.cancel();
+    _bannerTimer?.cancel();
+    return super.close();
+  }
+
+  Future<void> _poll() async {
+    if (_polling || isClosed) {
+      return;
+    }
+    _polling = true;
+    try {
+      if (!state.daemonAvailable) {
+        final health = await _client.health();
+        if (!isClosed && health.valueOrNull == true) {
+          await _reloadAll(silent: true);
+        }
+        return;
+      }
+
+      await _refreshCollections();
+      if (isClosed) {
+        return;
+      }
+
+      final session = state.pairing;
+      if (session != null &&
+          session.role == PairingRole.initiator &&
+          session.phase == PairingPhase.awaitingRemoteConfirm) {
+        final result = await _client.refresh(session.pairingId);
+        if (isClosed) {
+          return;
+        }
+        final view = result.valueOrNull;
+        if (view != null) {
+          await _applyView(view);
+          if (isClosed) {
+            return;
+          }
+        }
+      }
+
+      await _pollEvents();
+    } finally {
+      _polling = false;
+    }
+  }
+
+  Future<void> _reloadAll({required bool silent}) async {
+    var identity = state.identity;
+    if (identity == null) {
+      final result = await _client.identity();
+      if (isClosed) {
+        return;
+      }
+      final fetched = result.valueOrNull;
+      if (fetched == null) {
+        if (!silent) {
+          emit(
+            state.copyWith(
+              busy: false,
+              daemonAvailable: true,
+              loaded: true,
+              error: result.errorOrNull?.message ?? _unavailable,
+            ),
+          );
+          return;
+        }
+      } else {
+        identity = fetched;
+      }
+    }
+
+    final devicesResult = await _client.listDevices();
+    if (isClosed) {
+      return;
+    }
+    final devices = devicesResult.valueOrNull;
+    if (devices == null) {
+      emit(
+        state.copyWith(
+          busy: false,
+          daemonAvailable: false,
+          loaded: true,
+          error: silent
+              ? null
+              : devicesResult.errorOrNull?.message ?? _unavailable,
+        ),
+      );
+      return;
+    }
+
+    final pendingResult = await _client.pending();
+    if (isClosed) {
+      return;
+    }
+    final pending = pendingResult.valueOrNull;
+    if (pending == null) {
+      emit(
+        state.copyWith(
+          busy: false,
+          daemonAvailable: false,
+          loaded: true,
+          error: silent
+              ? null
+              : pendingResult.errorOrNull?.message ?? _unavailable,
+        ),
+      );
+      return;
+    }
+
+    final eventsResult = await _client.events();
+    if (isClosed) {
+      return;
+    }
+    final incoming = eventsResult.valueOrNull ?? const <TrustEvent>[];
+
+    emit(
+      state.copyWith(
+        identity: identity,
+        devices: devices,
+        pending: pending,
+        selectedPendingId: _selectionFor(pending),
+        events: _mergeEvents(state.events, incoming),
+        eventCursor: _maxEventId(state.eventCursor, incoming),
+        busy: false,
+        daemonAvailable: true,
+        loaded: true,
+        error: null,
+      ),
+    );
+  }
+
+  Future<void> _refreshCollections() async {
+    final devicesResult = await _client.listDevices();
+    if (isClosed) {
+      return;
+    }
+    final devices = devicesResult.valueOrNull;
+    if (devices == null) {
+      emit(state.copyWith(daemonAvailable: false));
+      return;
+    }
+
+    final pendingResult = await _client.pending();
+    if (isClosed) {
+      return;
+    }
+    final pending = pendingResult.valueOrNull;
+    if (pending == null) {
+      emit(state.copyWith(daemonAvailable: false));
+      return;
+    }
+
+    emit(
+      state.copyWith(
+        devices: devices,
+        pending: pending,
+        selectedPendingId: _selectionFor(pending),
+      ),
+    );
+  }
+
+  Future<void> _pollEvents({bool announce = true}) async {
+    final result = await _client.events(since: state.eventCursor);
+    if (isClosed) {
+      return;
+    }
+    final incoming = result.valueOrNull;
+    if (incoming == null || incoming.isEmpty) {
+      return;
+    }
+
+    TrustEvent? banner;
+    if (announce) {
+      final ordered = <TrustEvent>[...incoming]
+        ..sort((left, right) => left.id.compareTo(right.id));
+      for (final event in ordered) {
+        if (_bannerKinds.contains(event.kind)) {
+          banner = event;
+        }
+      }
+    }
+
+    var next = state.copyWith(
+      events: _mergeEvents(state.events, incoming),
+      eventCursor: _maxEventId(state.eventCursor, incoming),
+    );
+    if (banner != null) {
+      next = next.copyWith(banner: banner);
+    }
+    emit(next);
+
+    if (banner != null) {
+      _armBannerTimer();
+    }
+  }
+
+  Future<void> _applyView(PairingSessionView view) async {
+    if (isClosed) {
+      return;
+    }
+
+    if (view.phase == PairingPhase.confirmed) {
+      final result = await _client.listDevices();
+      if (isClosed) {
+        return;
+      }
+      emit(
+        state.copyWith(
+          devices: result.valueOrNull ?? state.devices,
+          pairing: null,
+          pending: const <PairingSessionView>[],
+          selectedPendingId: null,
+          notice: _pairedNotice,
+          error: null,
+        ),
+      );
+      return;
+    }
+
+    if (view.phase.isTerminal) {
+      final remaining = state.pending
+          .where((item) => item.pairingId != view.pairingId)
+          .toList(growable: false);
+      final message = _terminalMessage(view);
+      emit(
+        state.copyWith(
+          pairing: null,
+          pending: remaining,
+          selectedPendingId: _selectionAfter(remaining),
+          notice: view.lastError == null ? message : null,
+          error:
+              view.lastError ??
+              (view.phase == PairingPhase.failed ? message : null),
+        ),
+      );
+      return;
+    }
+
+    if (view.role == PairingRole.initiator) {
+      emit(
+        state.copyWith(
+          pairing: view,
+          notice: view.phase == PairingPhase.awaitingRemoteConfirm
+              ? _waitingPeerNotice
+              : null,
+        ),
+      );
+      return;
+    }
+
+    final pending = <PairingSessionView>[...state.pending];
+    final index = pending.indexWhere(
+      (item) => item.pairingId == view.pairingId,
+    );
+    if (index >= 0) {
+      pending[index] = view;
+    } else {
+      pending.add(view);
     }
     emit(
       state.copyWith(
-        devices: remaining,
-        notice: _revokedNotice,
-        clearError: true,
+        pending: pending,
+        selectedPendingId: state.selectedPendingId ?? view.pairingId,
       ),
     );
+  }
+
+  String? _selectionFor(List<PairingSessionView> pending) {
+    final current = state.selectedPendingId;
+    if (current != null &&
+        pending.any((session) => session.pairingId == current)) {
+      return current;
+    }
+    return pending.isEmpty ? null : pending.first.pairingId;
+  }
+
+  String? _selectionAfter(List<PairingSessionView> pending) {
+    if (pending.isEmpty) {
+      return null;
+    }
+    final current = state.selectedPendingId;
+    if (current != null &&
+        pending.any((session) => session.pairingId == current)) {
+      return current;
+    }
+    return pending.first.pairingId;
+  }
+
+  String _terminalMessage(PairingSessionView view) => switch (view.phase) {
+    PairingPhase.rejected => 'Solicitud rechazada.',
+    PairingPhase.cancelled => 'Pareo cancelado.',
+    PairingPhase.expired => 'La solicitud de pareo expiró.',
+    PairingPhase.failed => 'El pareo falló.',
+    _ => 'Pareo finalizado.',
+  };
+
+  List<TrustEvent> _mergeEvents(
+    List<TrustEvent> current,
+    List<TrustEvent> incoming,
+  ) {
+    final byId = <int, TrustEvent>{
+      for (final event in current) event.id: event,
+      for (final event in incoming) event.id: event,
+    };
+    final sorted = byId.values.toList()
+      ..sort((left, right) => right.id.compareTo(left.id));
+    return sorted.take(20).toList(growable: false);
+  }
+
+  int? _maxEventId(int? current, List<TrustEvent> incoming) {
+    var max = current;
+    for (final event in incoming) {
+      if (max == null || event.id > max) {
+        max = event.id;
+      }
+    }
+    return max;
+  }
+
+  void _armBannerTimer() {
+    _bannerTimer?.cancel();
+    _bannerTimer = Timer(const Duration(seconds: 5), () {
+      if (!isClosed) {
+        emit(state.copyWith(banner: null));
+      }
+    });
   }
 }

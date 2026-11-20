@@ -55,6 +55,7 @@ import 'package:dry_devil/modules/shell/components/history_panel/history_panel.d
 import 'package:dry_devil/modules/shell/entities/feature_option.dart';
 import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/cubit/trusted_devices_cubit.dart';
 import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/cubit/trusted_devices_state.dart';
+import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/widgets/trust_event_banner.dart';
 import 'package:dry_devil/modules/vulnerabilities/components/vulnerabilities_panel/cubit/vulnerabilities_cubit.dart';
 import 'package:dry_devil/modules/vulnerabilities/components/vulnerabilities_panel/cubit/vulnerabilities_state.dart';
 import 'package:dry_devil/modules/vulnerabilities/components/vulnerabilities_panel/vulnerabilities_panel.dart';
@@ -96,6 +97,16 @@ class _AppShellState extends State<AppShell> {
   HashcatLaunchData? _hashcatData;
   HistoryFeature _historyFeature = HistoryFeature.networkScans;
   bool _historyDetailOpen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // El banner de confianza es global: el cubit debe sonar el motor aunque
+    // Ajustes no esté abierto. La sección reutiliza este mismo cubit.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_trustedDevicesCubitFor().load());
+    });
+  }
 
   @override
   void dispose() {
@@ -626,6 +637,26 @@ class _AppShellState extends State<AppShell> {
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        BlocBuilder<TrustedDevicesCubit, TrustedDevicesState>(
+          bloc: _trustedDevicesCubitFor(),
+          buildWhen: (previous, current) => previous.banner != current.banner,
+          builder: (context, trustedState) {
+            final banner = trustedState.banner;
+            if (banner == null) return const SizedBox.shrink();
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                padding,
+                compact ? DdSpacing.xs : DdSpacing.sm,
+                padding,
+                0,
+              ),
+              child: TrustEventBanner(
+                event: banner,
+                onDismiss: _trustedDevicesCubitFor().dismissBanner,
+              ),
+            );
+          },
+        ),
         if (!hideHeader && hashcatCubit != null)
           _buildHashcatHeaderScope(
             compact,
@@ -1141,7 +1172,7 @@ class _AppShellState extends State<AppShell> {
           key: const ValueKey<String>('trusted-pair-start'),
           icon: Icons.add_link,
           size: size,
-          onPressed: cubit.startPairing,
+          onPressed: state.canStart ? cubit.startPairing : null,
         ),
       );
     }
@@ -1156,7 +1187,7 @@ class _AppShellState extends State<AppShell> {
             key: const ValueKey<String>('trusted-pair-confirm'),
             icon: Icons.link,
             size: size,
-            onPressed: state.canPair && !state.busy ? cubit.pair : null,
+            onPressed: state.canConfirm ? cubit.pair : null,
           ),
         ),
         const SizedBox(width: DdSpacing.xs),
@@ -1167,7 +1198,7 @@ class _AppShellState extends State<AppShell> {
             key: const ValueKey<String>('trusted-pair-cancel'),
             icon: Icons.close,
             size: size,
-            onPressed: state.busy ? null : cubit.cancelPairing,
+            onPressed: state.canCancel ? cubit.cancelPairing : null,
           ),
         ),
       ],

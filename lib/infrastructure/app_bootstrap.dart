@@ -8,6 +8,7 @@ import 'package:dry_devil/core/logging/i_app_logger.dart';
 import 'package:dry_devil/core/logging/i_log_feed.dart';
 import 'package:dry_devil/core/result/result.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
+import 'package:dry_devil/infrastructure/trusted_devices_composition.dart';
 import 'package:dry_devil/integrations/storage/hive_bootstrap.dart';
 import 'package:dry_devil/integrations/storage/i_settings_store.dart';
 import 'package:dry_devil/integrations/systemd/i_remote_access_daemon.dart';
@@ -45,13 +46,11 @@ final class AppBootstrap {
        _settingsStore = settingsStore,
        _initializeStorage = initializeStorage ?? HiveBootstrap.initForApp,
        _launch = launch ?? (() => runApp(const DryDevilApp())) {
-    _registerDependencies =
-        registerDependencies ??
-        ((logger) => IoCManager.registerDependencies(
-          logger: logger,
-          logFeed: _logFeed,
-          settingsStore: _settingsStore,
-        ));
+    _registerDependencies = registerDependencies == null
+        ? _defaultRegisterDependencies
+        : (logger) async {
+            registerDependencies(logger);
+          };
     _startDebugHttp = startDebugHttp ?? _defaultStartDebugHttp;
     _startControlServer = startControlServer ?? _defaultStartControlServer;
     _startRemoteApi = startRemoteApi ?? _defaultStartRemoteApi;
@@ -63,7 +62,7 @@ final class AppBootstrap {
   final AppSettings _settings;
   final ISettingsStore? _settingsStore;
   final Future<void> Function() _initializeStorage;
-  late final void Function(IAppLogger logger) _registerDependencies;
+  late final Future<void> Function(IAppLogger logger) _registerDependencies;
   final void Function() _launch;
   late final Future<void> Function() _startDebugHttp;
   late final Future<void> Function() _startControlServer;
@@ -89,7 +88,7 @@ final class AppBootstrap {
     );
     try {
       await _initializeStorage();
-      _registerDependencies(_logger);
+      await _registerDependencies(_logger);
       // A monitor lease left by a crashed run is restored best-effort before
       // any DoS session exists. A live foreign owner is respected; the boot is
       // never delayed or failed by this recovery.
@@ -100,7 +99,10 @@ final class AppBootstrap {
       // The control API is auxiliary too: a bind failure keeps the kiosk up.
       unawaited(_startControlServerSafely());
       // The WiFi API is opt-in from Settings; failures never abort the boot.
-      unawaited(_startRemoteApiSafely());
+      // El servidor de confianza usa un puerto propio (8768) para no competir
+      // con la API por WiFi; si el daemon ya lo ocupa, la UI lo usa a través
+      // del cliente local.
+      unawaited(_startRemoteApiThenTrustedDevices());
       _logger.info('app.ready', 'Interfaz iniciada.');
     } catch (error, stackTrace) {
       _logger.fatal(
@@ -110,6 +112,46 @@ final class AppBootstrap {
       );
       await _logger.flush();
       rethrow;
+    }
+  }
+
+  /// Default composition root: awaits the async registration (the trust device
+  /// bundle resolves the application-support root through `path_provider`).
+  Future<void> _defaultRegisterDependencies(IAppLogger logger) async {
+    await IoCManager.registerDependencies(
+      logger: logger,
+      logFeed: _logFeed,
+      settingsStore: _settingsStore,
+    );
+  }
+
+  /// Runs the WiFi API first so the trust server never steals its port.
+  Future<void> _startRemoteApiThenTrustedDevices() async {
+    await _startRemoteApiSafely();
+    await _startTrustedDevicesSafely();
+  }
+
+  /// Starts the local trust server without propagating failures.
+  ///
+  /// When the daemon already owns port 8768 the bind fails; that is logged and
+  /// the UI keeps using the daemon through the local client.
+  Future<void> _startTrustedDevicesSafely() async {
+    if (!IoCManager.isRegistered<TrustedDevicesBundle>()) return;
+    try {
+      final output = await IoCManager.get<TrustedDevicesBundle>().start();
+      if (output case Failure(:final error)) {
+        _logger.warning(
+          'trust_devices.start_failed',
+          'No se pudo abrir el servidor de confianza; la app continúa.',
+          data: <String, Object?>{'errorCode': error.code},
+        );
+      }
+    } catch (error) {
+      _logger.warning(
+        'trust_devices.start_failed',
+        'No se pudo abrir el servidor de confianza; la app continúa.',
+        data: <String, Object?>{'details': '$error'},
+      );
     }
   }
 

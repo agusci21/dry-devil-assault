@@ -2,6 +2,7 @@ import 'package:dry_devil/core/logging/i_app_logger.dart';
 import 'package:dry_devil/core/logging/i_log_feed.dart';
 import 'package:dry_devil/core/logging/noop_app_logger.dart';
 import 'package:dry_devil/infrastructure/sharing_composition.dart';
+import 'package:dry_devil/infrastructure/trusted_devices_composition.dart';
 import 'package:dry_devil/infrastructure/trusted_identity_composition.dart';
 import 'package:dry_devil/integrations/app_lifecycle/app_lifecycle.dart';
 import 'package:dry_devil/integrations/app_lifecycle/i_app_lifecycle.dart';
@@ -90,6 +91,7 @@ import 'package:dry_devil/integrations/storage/hive_hashcat_job_store.dart';
 import 'package:dry_devil/integrations/storage/hive_hotspot_store.dart';
 import 'package:dry_devil/integrations/storage/hive_nmap_history_store.dart';
 import 'package:dry_devil/integrations/storage/hive_settings_store.dart';
+import 'package:dry_devil/integrations/storage/hive_trusted_devices_store.dart';
 import 'package:dry_devil/integrations/storage/hive_vulnerability_scan_store.dart';
 import 'package:dry_devil/integrations/storage/i_bettercap_store.dart';
 import 'package:dry_devil/integrations/storage/i_dos_history_store.dart';
@@ -269,10 +271,8 @@ import 'package:dry_devil/modules/software/repositories/software/software_reposi
 import 'package:dry_devil/modules/software/services/software/i_software_service.dart';
 import 'package:dry_devil/modules/software/services/software/software_service.dart';
 import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/cubit/trusted_devices_cubit.dart';
-import 'package:dry_devil/modules/trusted_devices/domain/usecases/pair_trusted_device/i_pair_trusted_device_use_case.dart';
-import 'package:dry_devil/modules/trusted_devices/domain/usecases/pair_trusted_device/pair_trusted_device_use_case.dart';
-import 'package:dry_devil/modules/trusted_devices/services/trust_exchange/i_trust_exchange.dart';
-import 'package:dry_devil/modules/trusted_devices/services/trust_exchange/preview_trust_exchange_service.dart';
+import 'package:dry_devil/modules/trusted_devices/domain/usecases/trusted_devices_client/trusted_devices_client.dart';
+import 'package:dry_devil/modules/trusted_devices/services/trust_http/trust_http_api.dart';
 import 'package:dry_devil/modules/trusted_devices/services/trusted_identity/i_trusted_identity_service.dart';
 import 'package:dry_devil/modules/vulnerabilities/components/vulnerabilities_panel/cubit/vulnerabilities_cubit.dart';
 import 'package:dry_devil/modules/vulnerabilities/repositories/exploit/exploit_repository.dart';
@@ -320,12 +320,12 @@ import 'package:dry_devil/modules/wifi_hotspot/services/hotspot/i_hotspot_servic
 abstract final class IoCManager {
   static IInjector? _injector;
 
-  static void registerDependencies({
+  static Future<void> registerDependencies({
     IInjector? injector,
     IAppLogger? logger,
     ILogFeed? logFeed,
     ISettingsStore? settingsStore,
-  }) {
+  }) async {
     _injector = injector ?? Injector();
     final i = _injector!;
     final appLogger = logger ?? const NoopAppLogger();
@@ -1163,14 +1163,33 @@ abstract final class IoCManager {
       ..registerLazySingleton<ITrustedIdentityService>(
         () => i.resolve<TrustedIdentityBundle>().service,
       )
-      ..registerLazySingleton<ITrustExchange>(
-        () => const PreviewTrustExchangeService(),
-      )
-      ..registerLazySingleton<IPairTrustedDeviceUseCase>(
-        () => PairTrustedDeviceUseCase(exchange: i.resolve<ITrustExchange>()),
-      )
       ..registerFactory<TrustedDevicesCubit>(
-        () => TrustedDevicesCubit(pair: i.resolve<IPairTrustedDeviceUseCase>()),
+        () => TrustedDevicesCubit(client: i.resolve<TrustedDevicesClient>()),
+      );
+
+    // La raíz real depende de `path_provider`, así que se resuelve después de
+    // registrar el resto del locator. El bundle y el cliente local comparten
+    // esa raíz y, por lo tanto, el token de administración del servidor.
+    const trustedDevicesPort = 8768;
+    final appDataRoot = await DeviceIdentity.appDataRootPath();
+    i
+      ..registerLazySingleton<TrustedDevicesBundle>(
+        () => buildTrustedDevicesBundle(
+          identity: i.resolve<ITrustedIdentityService>(),
+          crypto: i.resolve<ICryptoEngine>(),
+          store: const HiveTrustedDevicesStore(),
+          rootPath: appDataRoot,
+          port: trustedDevicesPort,
+          logger: appLogger,
+        ),
+      )
+      ..registerLazySingleton<TrustedDevicesClient>(
+        () => TrustedDevicesClient(
+          api: TrustHttpApi(logger: appLogger),
+          adminTokens: i.resolve<TrustedDevicesBundle>().adminTokens,
+          baseUri: Uri.parse('http://127.0.0.1:$trustedDevicesPort'),
+          logger: appLogger,
+        ),
       );
   }
 

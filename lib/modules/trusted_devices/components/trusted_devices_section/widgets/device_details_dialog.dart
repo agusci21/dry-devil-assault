@@ -9,28 +9,41 @@ import 'package:dry_devil/core/widgets/dd_info_row.dart';
 import 'package:dry_devil/core/widgets/dd_panel.dart';
 import 'package:dry_devil/core/widgets/dd_scroll_area.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
+import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/widgets/revoke_device_dialog.dart';
+import 'package:dry_devil/modules/trusted_devices/entities/trusted_endpoint.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/trusted_device.dart';
+import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pairing_domains.dart';
 
 /// Diálogo con los datos completos de un dispositivo de confianza.
 ///
-/// La huella se muestra entera (sin truncar) porque es el dato que el operador
-/// compara con el otro equipo. Solo renderiza [device]; no ejecuta acciones de
-/// dominio.
+/// Muestra la identidad completa (nunca la clave pública), los endpoints y las
+/// fechas. Las acciones delegan en [onPing] y [onUnpair]; la confirmación de
+/// desvinculación se abre desde acá.
 final class DeviceDetailsDialog extends StatelessWidget {
-  const DeviceDetailsDialog({super.key, required this.device});
+  const DeviceDetailsDialog({
+    super.key,
+    required this.device,
+    required this.onPing,
+    required this.onUnpair,
+  });
 
   final TrustedDevice device;
+  final void Function(PairingTransport) onPing;
+  final VoidCallback onUnpair;
 
   /// Espacio fijo que ocupan el título y el padding del panel en compacto.
   static const double _compactPanelChrome = 56;
 
   @override
   Widget build(BuildContext context) {
+    final httpEndpoint = _endpoint(PairingTransport.http);
+    final btEndpoint = _endpoint(PairingTransport.bt);
+
     final rows = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        DdInfoRow(label: 'ID', value: device.deviceId, mono: true),
+        DdInfoRow(label: 'GUID', value: device.deviceId, mono: true),
         DdInfoRow(
           label: 'Transporte',
           value: device.transport == TrustTransport.http ? 'HTTP' : 'Bluetooth',
@@ -39,13 +52,64 @@ final class DeviceDetailsDialog extends StatelessWidget {
         const DdText('Huella', variant: DdTextVariant.label),
         const SizedBox(height: DdSpacing.xs),
         DdText(device.fingerprint, variant: DdTextVariant.mono),
-        const SizedBox(height: DdSpacing.xs),
+        const SizedBox(height: DdSpacing.sm),
+        const DdText('Endpoints', variant: DdTextVariant.label),
+        if (httpEndpoint != null)
+          DdInfoRow(
+            label: 'HTTP',
+            value: '${httpEndpoint.host}:${httpEndpoint.port}',
+            mono: true,
+          )
+        else if (device.address != null)
+          DdInfoRow(
+            label: 'HTTP',
+            value: '${device.address}:${device.port ?? '—'}',
+            mono: true,
+          ),
+        if (btEndpoint != null)
+          DdInfoRow(label: 'Bluetooth', value: btEndpoint.host, mono: true),
+        if (device.endpoints.isEmpty && device.address == null)
+          const DdInfoRow(label: 'Endpoints', value: '—'),
+        const SizedBox(height: DdSpacing.sm),
         DdInfoRow(label: 'Vinculado', value: Format.dateTime(device.pairedAt)),
         DdInfoRow(
           label: 'Último visto',
           value: Format.dateTime(device.lastSeenAt),
         ),
         const SizedBox(height: DdSpacing.md),
+        Row(
+          children: [
+            Expanded(
+              child: DdButton(
+                label: 'Ping HTTP',
+                icon: Icons.language,
+                dense: true,
+                onPressed: httpEndpoint == null
+                    ? null
+                    : () => onPing(PairingTransport.http),
+              ),
+            ),
+            const SizedBox(width: DdSpacing.sm),
+            Expanded(
+              child: DdButton(
+                label: 'Ping BT',
+                icon: Icons.bluetooth,
+                dense: true,
+                onPressed: btEndpoint == null
+                    ? null
+                    : () => onPing(PairingTransport.bt),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: DdSpacing.sm),
+        DdButton(
+          label: 'Desparejar',
+          icon: Icons.link_off,
+          danger: true,
+          onPressed: () => _confirmUnpair(context),
+        ),
+        const SizedBox(height: DdSpacing.sm),
         DdButton(label: 'Cerrar', onPressed: () => Navigator.of(context).pop()),
       ],
     );
@@ -74,5 +138,27 @@ final class DeviceDetailsDialog extends StatelessWidget {
         child: DdPanel(title: 'Detalles del dispositivo', child: content),
       ),
     );
+  }
+
+  TrustedEndpoint? _endpoint(PairingTransport transport) {
+    for (final endpoint in device.endpoints) {
+      if (endpoint.transport == transport) {
+        return endpoint;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _confirmUnpair(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => UnpairDeviceDialog(
+        label: device.label,
+        onConfirm: () => Navigator.of(dialogContext).pop(true),
+      ),
+    );
+    if (confirmed == true) {
+      onUnpair();
+    }
   }
 }

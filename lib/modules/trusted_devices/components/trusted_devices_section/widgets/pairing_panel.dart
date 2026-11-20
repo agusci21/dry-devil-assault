@@ -3,117 +3,124 @@
 import 'package:flutter/material.dart';
 
 import 'package:dry_devil/application/theme/app_theme.dart';
-import 'package:dry_devil/core/widgets/dd_alert.dart';
-import 'package:dry_devil/core/widgets/dd_button.dart';
+import 'package:dry_devil/core/formatters/format.dart';
+import 'package:dry_devil/core/widgets/dd_info_row.dart';
 import 'package:dry_devil/core/widgets/dd_panel.dart';
-import 'package:dry_devil/core/widgets/dd_progress.dart';
-import 'package:dry_devil/core/widgets/dd_switch.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
-import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/cubit/trusted_devices_state.dart';
-import 'package:dry_devil/modules/trusted_devices/entities/trusted_device.dart';
+import 'package:dry_devil/modules/trusted_devices/entities/pairing_session.dart';
+import 'package:dry_devil/modules/trusted_devices/entities/public_identity.dart';
+import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pairing_domains.dart';
+import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pairing_role.dart';
 
-/// Panel de vinculación de un dispositivo de confianza.
+/// Panel de una sesión de pareo.
 ///
-/// Solo renderiza [state] y delega cada intención del operador en los
-/// callbacks; no resuelve casos de uso ni accede al locator.
+/// Muestra el código SAS que el operador compara en ambos equipos, las
+/// identidades y la fase. Las acciones viven en el app bar: este panel no
+/// dibuja switches ni botones.
 final class PairingPanel extends StatelessWidget {
-  const PairingPanel({
-    super.key,
-    required this.state,
-    required this.onTransport,
-    required this.onLocalConfirmed,
-    required this.onRemoteConfirmed,
-  });
+  const PairingPanel({super.key, required this.session, this.identity});
 
-  final TrustedDevicesState state;
-  final ValueChanged<TrustTransport> onTransport;
-  final ValueChanged<bool> onLocalConfirmed;
-  final ValueChanged<bool> onRemoteConfirmed;
+  final PairingSessionView session;
+  final PublicIdentity? identity;
 
   @override
   Widget build(BuildContext context) {
+    final localId = identity?.deviceId ?? session.localDeviceId;
+    final localFingerprint = identity?.fingerprint ?? session.localFingerprint;
+
     return DdPanel(
-      title: 'Vincular dispositivo',
+      title: _title,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          const DdText('Transporte', variant: DdTextVariant.label),
-          const SizedBox(height: DdSpacing.xs),
-          Row(
-            children: [
-              Expanded(
-                child: DdButton(
-                  label: 'HTTP',
-                  icon: Icons.language,
-                  selected: state.transport == TrustTransport.http,
-                  onPressed: () => onTransport(TrustTransport.http),
-                ),
-              ),
-              const SizedBox(width: DdSpacing.sm),
-              Expanded(
-                child: DdButton(
-                  label: 'Bluetooth',
-                  icon: Icons.bluetooth,
-                  selected: state.transport == TrustTransport.bluetooth,
-                  onPressed: () => onTransport(TrustTransport.bluetooth),
-                ),
-              ),
-            ],
+          const DdText(
+            'Compará el código en ambos dispositivos',
+            variant: DdTextVariant.caption,
+            color: AppColors.textSecondary,
+            textAlign: TextAlign.center,
           ),
-          const SizedBox(height: DdSpacing.md),
-          const DdText('Código de confirmación', variant: DdTextVariant.label),
           const SizedBox(height: DdSpacing.xs),
           DdText(
-            _groupedCode(state.code),
-            variant: DdTextVariant.mono,
+            _groupedSas(session.sas),
+            variant: DdTextVariant.title,
             textAlign: TextAlign.center,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
           const SizedBox(height: DdSpacing.xs),
-          DdText(
-            _shortFingerprint(state.fingerprint),
-            variant: DdTextVariant.caption,
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
+          DdInfoRow(label: 'GUID local', value: localId, mono: true),
+          DdInfoRow(
+            label: 'GUID del par',
+            value: session.peerDeviceId,
+            mono: true,
           ),
-          const SizedBox(height: DdSpacing.md),
-          DdSwitch(
-            label: 'Confirmé el código en este equipo',
-            value: state.localConfirmed,
-            onChanged: onLocalConfirmed,
+          DdInfoRow(
+            label: 'Huella local',
+            value: _shortFingerprint(localFingerprint),
+            mono: true,
           ),
-          const SizedBox(height: DdSpacing.xs),
-          DdSwitch(
-            label: 'El otro equipo confirmó el código',
-            value: state.remoteConfirmed,
-            onChanged: onRemoteConfirmed,
+          DdInfoRow(
+            label: 'Huella del par',
+            value: _shortFingerprint(session.peerFingerprint),
+            mono: true,
           ),
-          if (state.error != null) ...[
-            const SizedBox(height: DdSpacing.sm),
-            DdAlert(message: state.error!.message),
-          ],
-          if (state.busy) ...[
-            const SizedBox(height: DdSpacing.sm),
-            const DdProgress(label: 'Vinculando…'),
+          DdInfoRow(
+            label: 'Transporte',
+            value: session.transport == PairingTransport.http
+                ? 'HTTP'
+                : 'Bluetooth',
+          ),
+          DdInfoRow(label: 'Estado', value: _phaseLabel),
+          DdInfoRow(
+            label: 'Vence',
+            value: Format.compactDateTime(session.expiresAt),
+          ),
+          if (session.lastError != null) ...[
+            const SizedBox(height: DdSpacing.xs),
+            DdText(
+              session.lastError!,
+              variant: DdTextVariant.caption,
+              color: AppColors.danger,
+            ),
           ],
         ],
       ),
     );
   }
 
-  /// Agrupa un código de seis dígitos como `123 456`; otro largo se muestra
-  /// tal cual para no inventar separadores.
-  String _groupedCode(String code) {
-    if (code.length != 6) {
-      return code;
+  String get _title {
+    if (session.phase == PairingPhase.confirmed) {
+      return 'Vinculado';
     }
-    return '${code.substring(0, 3)} ${code.substring(3)}';
+    if (session.phase.isTerminal) {
+      return 'Pareo finalizado';
+    }
+    return session.role == PairingRole.responder
+        ? 'Solicitud de pareo'
+        : 'Pareo en curso';
   }
 
-  /// Resume la huella como `primeros16…últimos4`; si es corta, la deja entera.
+  String get _phaseLabel => switch (session.phase) {
+    PairingPhase.requested => 'Esperando datos del par',
+    PairingPhase.awaitingLocalConfirm => 'Esperando tu confirmación',
+    PairingPhase.awaitingRemoteConfirm => 'Esperando al par',
+    PairingPhase.confirmed => 'Confirmado',
+    PairingPhase.rejected => 'Rechazado',
+    PairingPhase.cancelled => 'Cancelado',
+    PairingPhase.expired => 'Expirado',
+    PairingPhase.failed => 'Error',
+  };
+
+  /// Agrupa un código de seis dígitos como `123 456`.
+  String _groupedSas(String sas) {
+    if (sas.length != 6) {
+      return sas;
+    }
+    return '${sas.substring(0, 3)} ${sas.substring(3)}';
+  }
+
+  /// Resume la huella como `primeros16…últimos4`.
   String _shortFingerprint(String fingerprint) {
     if (fingerprint.length <= 20) {
       return fingerprint;

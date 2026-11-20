@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:convert';
+
 import 'package:equatable/equatable.dart';
 
 import 'package:dry_devil/modules/trusted_devices/entities/trusted_endpoint.dart';
@@ -38,6 +40,19 @@ enum PairingPhase {
     PairingPhase.requested ||
     PairingPhase.awaitingLocalConfirm ||
     PairingPhase.awaitingRemoteConfirm => false,
+  };
+
+  /// Parsea [value] sin lanzar: devuelve `null` si no es una fase conocida.
+  static PairingPhase? tryParse(String value) => switch (value) {
+    'requested' => PairingPhase.requested,
+    'awaiting_local_confirm' => PairingPhase.awaitingLocalConfirm,
+    'awaiting_remote_confirm' => PairingPhase.awaitingRemoteConfirm,
+    'confirmed' => PairingPhase.confirmed,
+    'rejected' => PairingPhase.rejected,
+    'cancelled' => PairingPhase.cancelled,
+    'expired' => PairingPhase.expired,
+    'failed' => PairingPhase.failed,
+    _ => null,
   };
 }
 
@@ -297,6 +312,162 @@ final class PairingSessionView extends Equatable {
   final DateTime expiresAt;
   final String? lastError;
   final List<TrustedEndpoint> peerEndpoints;
+
+  static const int _publicKeyLength = 32;
+  static final RegExp _sasPattern = RegExp(r'^\d{6}$');
+
+  /// Serializa la vista a un mapa JSON-like con claves snake_case.
+  ///
+  /// La clave pública del peer va en base64. Nunca se serializan nonces,
+  /// firmas ni el transcript: esta vista no los contiene.
+  Map<String, dynamic> toMap() => {
+    'pairing_id': pairingId,
+    'role': role.wireName,
+    'phase': phase.wireName,
+    'transport': transport.wireName,
+    'local_device_id': localDeviceId,
+    'local_name': localName,
+    'local_fingerprint': localFingerprint,
+    'peer_device_id': peerDeviceId,
+    'peer_name': peerName,
+    'peer_fingerprint': peerFingerprint,
+    'peer_public_key': base64Encode(peerPublicKey),
+    'sas': sas,
+    'local_confirmed': localConfirmed,
+    'remote_confirmed': remoteConfirmed,
+    'created_at': createdAt.toUtc().toIso8601String(),
+    'expires_at': expiresAt.toUtc().toIso8601String(),
+    if (lastError != null) 'last_error': lastError,
+    'peer_endpoints': [for (final endpoint in peerEndpoints) endpoint.toMap()],
+  };
+
+  /// Parsea y valida una vista serializada.
+  ///
+  /// Devuelve `null` ante cualquier dato inconsistente, sin lanzar: IDs
+  /// vacíos, rol/fase/transporte desconocidos, SAS que no sea de 6 dígitos,
+  /// clave pública que no sea base64 de 32 bytes, booleanos o fechas
+  /// inválidas, o un endpoint que no mapea. `last_error` es opcional y
+  /// `peer_endpoints` ausente equivale a lista vacía.
+  static PairingSessionView? fromMap(Map<String, dynamic> map) {
+    final pairingId = _readNonEmpty(map['pairing_id']);
+    if (pairingId == null) return null;
+
+    final rawRole = map['role'];
+    if (rawRole is! String) return null;
+    final role = PairingRole.tryParse(rawRole);
+    if (role == null) return null;
+
+    final rawPhase = map['phase'];
+    if (rawPhase is! String) return null;
+    final phase = PairingPhase.tryParse(rawPhase);
+    if (phase == null) return null;
+
+    final rawTransport = map['transport'];
+    if (rawTransport is! String) return null;
+    final transport = PairingTransport.tryParse(rawTransport);
+    if (transport == null) return null;
+
+    final localDeviceId = _readNonEmpty(map['local_device_id']);
+    if (localDeviceId == null) return null;
+    final localName = _readText(map['local_name']);
+    if (localName == null) return null;
+    final localFingerprint = _readNonEmpty(map['local_fingerprint']);
+    if (localFingerprint == null) return null;
+
+    final peerDeviceId = _readNonEmpty(map['peer_device_id']);
+    if (peerDeviceId == null) return null;
+    final peerName = _readText(map['peer_name']);
+    if (peerName == null) return null;
+    final peerFingerprint = _readNonEmpty(map['peer_fingerprint']);
+    if (peerFingerprint == null) return null;
+
+    final peerPublicKey = _readPublicKey(map['peer_public_key']);
+    if (peerPublicKey == null) return null;
+
+    final rawSas = map['sas'];
+    if (rawSas is! String || !_sasPattern.hasMatch(rawSas)) return null;
+
+    final localConfirmed = map['local_confirmed'];
+    if (localConfirmed is! bool) return null;
+    final remoteConfirmed = map['remote_confirmed'];
+    if (remoteConfirmed is! bool) return null;
+
+    final createdAt = _readDate(map['created_at']);
+    if (createdAt == null) return null;
+    final expiresAt = _readDate(map['expires_at']);
+    if (expiresAt == null) return null;
+
+    final rawLastError = map['last_error'];
+    String? lastError;
+    if (rawLastError != null) {
+      if (rawLastError is! String) return null;
+      lastError = rawLastError;
+    }
+
+    final peerEndpoints = _readEndpoints(map['peer_endpoints']);
+    if (peerEndpoints == null) return null;
+
+    return PairingSessionView(
+      pairingId: pairingId,
+      role: role,
+      phase: phase,
+      transport: transport,
+      localDeviceId: localDeviceId,
+      localName: localName,
+      localFingerprint: localFingerprint,
+      peerDeviceId: peerDeviceId,
+      peerName: peerName,
+      peerFingerprint: peerFingerprint,
+      peerPublicKey: peerPublicKey,
+      sas: rawSas,
+      localConfirmed: localConfirmed,
+      remoteConfirmed: remoteConfirmed,
+      createdAt: createdAt,
+      expiresAt: expiresAt,
+      lastError: lastError,
+      peerEndpoints: peerEndpoints,
+    );
+  }
+
+  static String? _readNonEmpty(Object? raw) {
+    if (raw is! String) return null;
+    final value = raw.trim();
+    return value.isEmpty ? null : value;
+  }
+
+  static String? _readText(Object? raw) => raw is String ? raw : null;
+
+  static DateTime? _readDate(Object? raw) {
+    if (raw is! String) return null;
+    return DateTime.tryParse(raw)?.toUtc();
+  }
+
+  static List<int>? _readPublicKey(Object? raw) {
+    if (raw is! String) return null;
+    try {
+      final bytes = base64Decode(raw);
+      return bytes.length == _publicKeyLength ? bytes : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  /// Lista vacía si el campo falta; `null` si está presente y es inválido.
+  static List<TrustedEndpoint>? _readEndpoints(Object? raw) {
+    if (raw == null) return const <TrustedEndpoint>[];
+    if (raw is! List) return null;
+    final endpoints = <TrustedEndpoint>[];
+    for (final item in raw) {
+      if (item is! Map) return null;
+      final parsed = TrustedEndpoint.fromMap({
+        for (final entry in item.entries) '${entry.key}': entry.value,
+      });
+      final endpoint = parsed.valueOrNull;
+      if (endpoint == null) return null;
+      endpoints.add(endpoint);
+    }
+    return endpoints;
+  }
 
   @override
   List<Object?> get props => [

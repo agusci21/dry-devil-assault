@@ -11,6 +11,7 @@ import 'package:dry_devil/core/logging/i_app_logger.dart';
 import 'package:dry_devil/core/logging/noop_app_logger.dart';
 import 'package:dry_devil/core/result/result.dart';
 import 'package:dry_devil/infrastructure/sharing_composition.dart';
+import 'package:dry_devil/infrastructure/trusted_devices_composition.dart';
 import 'package:dry_devil/infrastructure/trusted_identity_composition.dart';
 import 'package:dry_devil/integrations/app_shutdown/app_shutdown_coordinator.dart';
 import 'package:dry_devil/integrations/app_shutdown/i_app_shutdown_coordinator.dart';
@@ -33,6 +34,7 @@ import 'package:dry_devil/integrations/storage/hive_dos_history_store.dart';
 import 'package:dry_devil/integrations/storage/hive_handshake_history_store.dart';
 import 'package:dry_devil/integrations/storage/hive_hashcat_job_store.dart';
 import 'package:dry_devil/integrations/storage/hive_nmap_history_store.dart';
+import 'package:dry_devil/integrations/storage/hive_trusted_devices_store.dart';
 import 'package:dry_devil/integrations/system_info_source/system_info_source.dart';
 import 'package:dry_devil/integrations/wireless/i_monitor_mode_manager.dart';
 import 'package:dry_devil/integrations/wireless/monitor_mode_manager.dart';
@@ -132,6 +134,7 @@ final class RemoteUiBundle {
     required this.artifacts,
     required this.wifiClient,
     required this.trustedIdentity,
+    this.trustedDevices,
   });
 
   final IOperationRegistry operations;
@@ -140,6 +143,9 @@ final class RemoteUiBundle {
   final IArtifactTransferService artifacts;
   final WifiClientUseCases wifiClient;
   final TrustedIdentityBundle trustedIdentity;
+
+  /// Grafo de "Dispositivos de confianza"; el servidor no se arranca acá.
+  final TrustedDevicesBundle? trustedDevices;
 }
 
 /// Construye el bundle puro (sin Flutter ni cubits).
@@ -235,6 +241,17 @@ RemoteUiBundle buildRemoteUiBundle({
   // Identidad de confianza Ed25519: misma raíz de datos que Hive.
   final trustedIdentity = buildTrustedIdentityBundleForRoot(
     rootPath: '$dataDir/dry_devil',
+  );
+
+  // Dispositivos de confianza: mismo grafo y raíz que la identidad. Construir
+  // el bundle no abre el socket; el daemon decide cuándo llamar a `start()`.
+  final trustedDevices = buildTrustedDevicesBundle(
+    identity: trustedIdentity.service,
+    crypto: trustedIdentity.crypto,
+    store: const HiveTrustedDevicesStore(),
+    rootPath: '$dataDir/dry_devil',
+    port: 8768,
+    logger: logger,
   );
 
   // Bettercap
@@ -413,6 +430,7 @@ RemoteUiBundle buildRemoteUiBundle({
     artifacts: sharingGraph.artifacts,
     wifiClient: wifiClient,
     trustedIdentity: trustedIdentity,
+    trustedDevices: trustedDevices,
   );
 }
 
