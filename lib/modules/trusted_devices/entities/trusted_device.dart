@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:convert';
+
 import 'package:equatable/equatable.dart';
+
+import 'package:dry_devil/modules/trusted_devices/entities/trusted_endpoint.dart';
+import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pairing_domains.dart';
 
 /// Transporte por el que se alcanza a un dispositivo de confianza.
 ///
@@ -9,7 +14,8 @@ enum TrustTransport { http, bluetooth }
 
 /// Dispositivo aceptado explícitamente por el operador.
 ///
-/// El fingerprint identifica la identidad del par; no contiene secretos.
+/// El fingerprint identifica la identidad del par; no contiene secretos. La
+/// clave pública tampoco es secreta: permite verificar firmas del par.
 final class TrustedDevice extends Equatable {
   const TrustedDevice({
     required this.id,
@@ -21,6 +27,9 @@ final class TrustedDevice extends Equatable {
     required this.lastSeenAt,
     this.address,
     this.port,
+    this.publicKey = const <int>[],
+    this.endpoints = const <TrustedEndpoint>[],
+    this.lastTransport,
   });
 
   /// Clave local del dispositivo.
@@ -36,6 +45,169 @@ final class TrustedDevice extends Equatable {
   final String? address;
   final int? port;
 
+  /// Clave pública Ed25519 del par (32 bytes). Vacía si no se conoce.
+  final List<int> publicKey;
+
+  /// Direcciones por las que se puede alcanzar al par.
+  final List<TrustedEndpoint> endpoints;
+
+  /// Transporte real por el que se completó el pareo, si se conoce.
+  final PairingTransport? lastTransport;
+
+  static const int _publicKeyLength = 32;
+  static const int _fingerprintLength = 64;
+  static final RegExp _hexPattern = RegExp(r'^[0-9a-fA-F]+$');
+
+  /// Serializa el dispositivo a un mapa JSON-like para la caja `trusted_devices`.
+  ///
+  /// [publicKey] siempre se escribe (base64, vacío si no se conoce) y
+  /// [endpoints] siempre es una lista. Los opcionales se omiten si son `null`.
+  Map<String, dynamic> toMap() {
+    return {
+      'id': id,
+      'device_id': deviceId,
+      'label': label,
+      'fingerprint': fingerprint,
+      'transport': transport.name,
+      'paired_at': pairedAt.toUtc().toIso8601String(),
+      'last_seen_at': lastSeenAt.toUtc().toIso8601String(),
+      if (address != null) 'address': address,
+      if (port != null) 'port': port,
+      'public_key': base64Encode(publicKey),
+      'endpoints': [for (final endpoint in endpoints) endpoint.toMap()],
+      if (lastTransport != null) 'last_transport': lastTransport!.wireName,
+    };
+  }
+
+  /// Parsea y valida un documento de la caja.
+  ///
+  /// Devuelve `null` ante cualquier dato inconsistente (el repositorio ignora
+  /// documentos corruptos, sin lanzar). Un documento sin los campos nuevos
+  /// (`public_key`, `endpoints`, `last_transport`) sigue siendo válido: la
+  /// clave pública queda vacía, los endpoints vacíos y el último transporte
+  /// desconocido. Si falta `id` se usa `device_id` (y si falta `label`, también);
+  /// si faltan `address`/`port` se derivan del primer endpoint HTTP.
+  static TrustedDevice? fromMap(Map<String, dynamic> map) {
+    final deviceId = _readNonEmpty(map['device_id']);
+    if (deviceId == null) return null;
+
+    final id = _readNonEmpty(map['id']) ?? deviceId;
+
+    final rawFingerprint = _readNonEmpty(map['fingerprint']);
+    if (rawFingerprint == null ||
+        rawFingerprint.length != _fingerprintLength ||
+        !_hexPattern.hasMatch(rawFingerprint)) {
+      return null;
+    }
+    final fingerprint = rawFingerprint.toLowerCase();
+
+    final transport = _readTransport(map['transport']);
+    if (transport == null) return null;
+
+    final pairedAt = _readDate(map['paired_at']);
+    if (pairedAt == null) return null;
+    final lastSeenAt = _readDate(map['last_seen_at']);
+    if (lastSeenAt == null) return null;
+
+    final publicKey = _readPublicKey(map['public_key']);
+    if (publicKey == null) return null;
+
+    final endpoints = _readEndpoints(map['endpoints']);
+    if (endpoints == null) return null;
+
+    final rawLastTransport = map['last_transport'];
+    final lastTransport = _readLastTransport(rawLastTransport);
+    if (rawLastTransport != null && lastTransport == null) return null;
+
+    final rawAddress = map['address'];
+    final address = _readNonEmpty(rawAddress);
+    if (rawAddress != null && address == null) return null;
+    final rawPort = map['port'];
+    if (rawPort != null && !_isPort(rawPort)) return null;
+
+    TrustedEndpoint? httpEndpoint;
+    for (final endpoint in endpoints) {
+      if (endpoint.transport == PairingTransport.http) {
+        httpEndpoint = endpoint;
+        break;
+      }
+    }
+
+    return TrustedDevice(
+      id: id,
+      deviceId: deviceId,
+      label: _readNonEmpty(map['label']) ?? deviceId,
+      fingerprint: fingerprint,
+      transport: transport,
+      pairedAt: pairedAt,
+      lastSeenAt: lastSeenAt,
+      address: address ?? httpEndpoint?.host,
+      port: rawPort == null ? httpEndpoint?.port : rawPort as int,
+      publicKey: publicKey,
+      endpoints: endpoints,
+      lastTransport: lastTransport,
+    );
+  }
+
+  static String? _readNonEmpty(Object? raw) {
+    if (raw is! String) return null;
+    final value = raw.trim();
+    return value.isEmpty ? null : value;
+  }
+
+  static TrustTransport? _readTransport(Object? raw) {
+    if (raw is! String) return null;
+    return switch (raw.trim()) {
+      'http' => TrustTransport.http,
+      'bluetooth' => TrustTransport.bluetooth,
+      _ => null,
+    };
+  }
+
+  static DateTime? _readDate(Object? raw) {
+    if (raw is! String) return null;
+    final value = DateTime.tryParse(raw);
+    return value?.toUtc();
+  }
+
+  static bool _isPort(Object? raw) => raw is int && raw >= 1 && raw <= 65535;
+
+  /// Vacía si el campo falta; `null` si está presente y es inválido.
+  static List<int>? _readPublicKey(Object? raw) {
+    if (raw == null) return const <int>[];
+    if (raw is! String) return null;
+    if (raw.isEmpty) return const <int>[];
+    try {
+      final bytes = base64Decode(raw);
+      return bytes.length == _publicKeyLength ? bytes : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  /// Vacía si el campo falta; `null` si está presente y es inválido.
+  static List<TrustedEndpoint>? _readEndpoints(Object? raw) {
+    if (raw == null) return const <TrustedEndpoint>[];
+    if (raw is! List) return null;
+    final endpoints = <TrustedEndpoint>[];
+    for (final item in raw) {
+      if (item is! Map) return null;
+      final parsed = TrustedEndpoint.fromMap({
+        for (final entry in item.entries) '${entry.key}': entry.value,
+      });
+      final endpoint = parsed.valueOrNull;
+      if (endpoint == null) return null;
+      endpoints.add(endpoint);
+    }
+    return endpoints;
+  }
+
+  static PairingTransport? _readLastTransport(Object? raw) {
+    if (raw == null) return null;
+    if (raw is! String) return null;
+    return PairingTransport.tryParse(raw.trim());
+  }
+
   @override
   List<Object?> get props => [
     id,
@@ -47,5 +219,13 @@ final class TrustedDevice extends Equatable {
     lastSeenAt,
     address,
     port,
+    publicKey,
+    endpoints,
+    lastTransport,
   ];
+
+  @override
+  String toString() =>
+      'TrustedDevice(id: $id, deviceId: $deviceId, label: $label, '
+      'transport: ${transport.name}, endpoints: ${endpoints.length})';
 }
