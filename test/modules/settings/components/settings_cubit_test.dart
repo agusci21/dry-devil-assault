@@ -401,6 +401,9 @@ void main() {
       expect(cubit.state.section, SettingsSection.general);
 
       cubit.nextSection();
+      expect(cubit.state.section, SettingsSection.trustedDevices);
+
+      cubit.nextSection();
       expect(cubit.state.section, SettingsSection.bettercap);
 
       cubit.nextSection();
@@ -426,6 +429,9 @@ void main() {
 
       cubit.previousSection();
       expect(cubit.state.section, SettingsSection.bettercap);
+
+      cubit.previousSection();
+      expect(cubit.state.section, SettingsSection.trustedDevices);
 
       cubit.previousSection();
       expect(cubit.state.section, SettingsSection.general);
@@ -434,6 +440,11 @@ void main() {
     test('section headers expose the title and subtitle', () {
       expect(SettingsSection.general.headerTitle, 'General');
       expect(SettingsSection.general.headerSubtitle, 'Ajustes');
+      expect(SettingsSection.trustedDevices.headerTitle, 'Confianza');
+      expect(
+        SettingsSection.trustedDevices.headerSubtitle,
+        'Dispositivos de confianza',
+      );
       expect(SettingsSection.bettercap.headerTitle, 'Bettercap');
       expect(
         SettingsSection.bettercap.headerSubtitle,

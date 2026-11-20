@@ -164,9 +164,10 @@ acciones; **no** = sin operación. En pantalla: **real**, **placeholder** o
 | **P20** | `remote_ui` | no aplica | — (es el transporte `ui.*`) | es el transporte | Falta cobertura de más módulos y operaciones equivalentes |
 | **P21** | `sharing` | sí | `sharing.export`, `sharing.import`, `sharing.incoming`, `sharing.bundles`, `sharing.results`, `sharing.peers.{list,add,remove,ping,bundles,send,fetch}` | real (`sharing`) | Token de peer en Hive plano 0600 + redacción; pinning TLS; el carril de artefactos por BT ocupa la sesión y el peer-to-peer automático por BT no está implementado (`sharing_bluetooth_client_unavailable`, usar HTTP/WS); `hashcat` sigue como placeholder (P11) |
 | **P22** | `handshake` (actividad de red) | no | — | real (`handshake`) | Las fechas por red (última captura con hash, crackeada y sin éxito) solo se muestran en la UI local; la pantalla SDUI no las expone en esta entrega |
+| **P23** | `trusted_devices` | no | — | no | UI local en Ajustes; faltan pareo mutuo, claves/fingerprint reales, firma de peticiones (nonce/expiración), persistencia/revocación, sin operación de dominio para iniciar pareo ni revocar, operaciones `trusted_devices.*`, pantalla SDUI y transporte HTTP/BT/NFC. |
 | **—** | `shell` | no | — | — | Navegación local; no requiere operación |
 
-Los IDs `P1`–`P22` (paridad) son estables y no deben confundirse con los IDs
+Los IDs `P1`–`P23` (paridad) son estables y no deben confundirse con los IDs
 `D*` de [`technical-debt/compilation.md`](../technical-debt/compilation.md): se
 citan en el reporte de la tarea y en los planes de cada feature. Una deuda nueva
 recibe el siguiente ID libre; no se reutiliza ni se borra la fila sin cerrar la

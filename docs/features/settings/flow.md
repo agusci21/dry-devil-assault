@@ -6,6 +6,10 @@ con las flechas del appbar, para configurar sin teclado y en el LCD de 3,5":
 - **General** (subtítulo `Ajustes`): el directorio del log persistente
   (selector táctil de carpetas), el nivel mínimo del log (`debug`, `info`,
   `warning`, `error`) y el puerto y on/off de la consola HTTP `/debug`.
+- **Dispositivos de confianza** (header `Confianza`, subtítulo `Dispositivos de
+  confianza`, icono `verified_user`): vista previa de vinculación, lista en
+  memoria, detalles y revocación. No usa **Guardar** ni persiste; ver
+  [trusted-devices](../trusted-devices/flow.md).
 - **Bettercap** (subtítulo `Descubrimiento de hosts`, icono de radar): el
   selector de ayuda Nmap (niveles 0, 1 y 2).
 - **Control remoto** (subtítulo `Terminal por Bluetooth`): switch del shell
@@ -23,6 +27,7 @@ es la excepción: se aplica al volver al módulo Bettercap, **sin reiniciar**.
 | Sección | Contenido | Cuándo se aplica |
 |---|---|---|
 | General | nivel de log, consola `/debug`, directorio de log | Al reiniciar |
+| Dispositivos de confianza | transporte, código/huella, doble confirmación, lista y revocación (vista previa) | No se aplica: no usa **Guardar** ni persiste (P23) |
 | Bettercap | nivel de ayuda Nmap (`0`/`1`/`2`) | Al volver a Bettercap |
 
 ## Diagrama de capas
@@ -119,9 +124,9 @@ sequenceDiagram
 - El appbar tiene el menú, la flecha `<` (sección anterior), el título de la
   sección con su subtítulo, la flecha `>` (sección siguiente), el botón
   **Guardar** como icono (`settings-save`) y apagar.
-- `<` y `>` ciclan por las secciones (**General**, **Bettercap**, **OpenVAS** y
-  **Control remoto**). Cambiar de sección es navegación, no edición: no marca el
-  formulario como modificado.
+- `<` y `>` ciclan por las secciones (**General**, **Dispositivos de
+  confianza**, **Bettercap**, **OpenVAS** y **Control remoto**). Cambiar de
+  sección es navegación, no edición: no marca el formulario como modificado.
 - El contenido del panel solo muestra la sección activa; el resto del panel se
   limita a las alertas de error y, mientras se guarda, `Guardando…`. El
   resultado del guardado se comunica con el popup **Reinicio necesario**.
@@ -134,6 +139,19 @@ sequenceDiagram
   requisito y coste. No hay descripción introductoria ni nota final. El
   `DdScrollArea` usa `hideControlsWhenNotScrollable: true` y la página cabe en
   480x320 sin scroll (`maxScrollExtent == 0`).
+
+### Dispositivos de confianza
+
+- Header `Confianza`, subtítulo `Dispositivos de confianza`, icono
+  `verified_user` (`Icons.verified_user_outlined`). La sección **no** muestra
+  **Guardar**.
+- Vista previa: transporte HTTP/Bluetooth, código de 6 dígitos, huella de 64
+  hex, confirmación local y remota simulada, lista en memoria, detalles y
+  revocación con confirmación.
+- **No** escribe en el draft (`SettingsState.settings`) ni en Hive: no persiste
+  en esta entrega. El flujo completo vive en
+  [trusted-devices](../trusted-devices/flow.md) y la paridad remota es la deuda
+  P23.
 
 ### Ayuda Nmap (Bettercap)
 

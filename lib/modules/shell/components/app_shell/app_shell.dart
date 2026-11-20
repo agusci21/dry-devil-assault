@@ -53,6 +53,8 @@ import 'package:dry_devil/modules/shell/components/app_shell/cubit/app_shell_cub
 import 'package:dry_devil/modules/shell/components/app_shell/cubit/app_shell_state.dart';
 import 'package:dry_devil/modules/shell/components/history_panel/history_panel.dart';
 import 'package:dry_devil/modules/shell/entities/feature_option.dart';
+import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/cubit/trusted_devices_cubit.dart';
+import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/cubit/trusted_devices_state.dart';
 import 'package:dry_devil/modules/vulnerabilities/components/vulnerabilities_panel/cubit/vulnerabilities_cubit.dart';
 import 'package:dry_devil/modules/vulnerabilities/components/vulnerabilities_panel/cubit/vulnerabilities_state.dart';
 import 'package:dry_devil/modules/vulnerabilities/components/vulnerabilities_panel/vulnerabilities_panel.dart';
@@ -90,6 +92,7 @@ class _AppShellState extends State<AppShell> {
   VulnerabilitiesCubit? _vulnerabilitiesCubit;
   DosCubit? _dosCubit;
   SharingCubit? _sharingCubit;
+  TrustedDevicesCubit? _trustedDevicesCubit;
   HashcatLaunchData? _hashcatData;
   HistoryFeature _historyFeature = HistoryFeature.networkScans;
   bool _historyDetailOpen = false;
@@ -104,6 +107,8 @@ class _AppShellState extends State<AppShell> {
     _bettercapCubit = null;
     _settingsCubit?.close();
     _settingsCubit = null;
+    _trustedDevicesCubit?.close();
+    _trustedDevicesCubit = null;
     _disposeVulnerabilitiesCubit();
     _disposeDosCubit();
     _disposeSharingCubit();
@@ -164,6 +169,11 @@ class _AppShellState extends State<AppShell> {
   /// Cubit cacheado de Ajustes, cerrado al destruir el shell.
   SettingsCubit _settingsCubitFor() =>
       _settingsCubit ??= IoCManager.get<SettingsCubit>();
+
+  /// Cubit cacheado de Dispositivos de confianza, compartido entre la sección
+  /// y las acciones del app bar; se cierra al destruir el shell.
+  TrustedDevicesCubit _trustedDevicesCubitFor() =>
+      _trustedDevicesCubit ??= IoCManager.get<TrustedDevicesCubit>();
 
   /// Cubit cacheado de Vulnerabilidades, recreado al salir de la feature.
   VulnerabilitiesCubit _vulnerabilitiesCubitFor() =>
@@ -1036,6 +1046,7 @@ class _AppShellState extends State<AppShell> {
           Icon(
             switch (section) {
               SettingsSection.general => Icons.tune,
+              SettingsSection.trustedDevices => Icons.verified_user_outlined,
               SettingsSection.bettercap => Icons.radar_outlined,
               SettingsSection.openvas => Icons.dns_outlined,
               SettingsSection.remoteControl => Icons.bluetooth,
@@ -1079,7 +1090,14 @@ class _AppShellState extends State<AppShell> {
             ),
           ),
           SizedBox(width: gap),
-          if (section != SettingsSection.openvas &&
+          if (section == SettingsSection.trustedDevices) ...[
+            BlocBuilder<TrustedDevicesCubit, TrustedDevicesState>(
+              bloc: _trustedDevicesCubitFor(),
+              builder: (context, trustedState) =>
+                  _buildTrustedDevicesActions(trustedState, controlSize),
+            ),
+            SizedBox(width: gap),
+          ] else if (section != SettingsSection.openvas &&
               section != SettingsSection.remoteControl &&
               section != SettingsSection.usbPort) ...[
             Semantics(
@@ -1107,6 +1125,52 @@ class _AppShellState extends State<AppShell> {
           ),
         ],
       ),
+    );
+  }
+
+  /// Acciones de vinculación para el app bar de Dispositivos de confianza.
+  ///
+  /// Solo iconos con Semantics; el cuerpo no repite botones.
+  Widget _buildTrustedDevicesActions(TrustedDevicesState state, double size) {
+    final cubit = _trustedDevicesCubitFor();
+    if (!state.pairingActive) {
+      return Semantics(
+        button: true,
+        label: 'Vincular dispositivo',
+        child: DdIconButton(
+          key: const ValueKey<String>('trusted-pair-start'),
+          icon: Icons.add_link,
+          size: size,
+          onPressed: cubit.startPairing,
+        ),
+      );
+    }
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Semantics(
+          button: true,
+          label: 'Confirmar vinculación',
+          child: DdIconButton(
+            key: const ValueKey<String>('trusted-pair-confirm'),
+            icon: Icons.link,
+            size: size,
+            onPressed: state.canPair && !state.busy ? cubit.pair : null,
+          ),
+        ),
+        const SizedBox(width: DdSpacing.xs),
+        Semantics(
+          button: true,
+          label: 'Cancelar vinculación',
+          child: DdIconButton(
+            key: const ValueKey<String>('trusted-pair-cancel'),
+            icon: Icons.close,
+            size: size,
+            onPressed: state.busy ? null : cubit.cancelPairing,
+          ),
+        ),
+      ],
     );
   }
 
@@ -1816,6 +1880,7 @@ class _AppShellState extends State<AppShell> {
     FeatureOption.settings => SettingsPanel(
       cubit: settingsCubit,
       ownsCubit: false,
+      trustedDevicesCubit: _trustedDevicesCubitFor(),
     ),
     FeatureOption.vulnerabilityScan => VulnerabilitiesPanel(
       cubit: vulnerabilitiesCubit,

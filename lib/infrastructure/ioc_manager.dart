@@ -265,6 +265,11 @@ import 'package:dry_devil/modules/software/repositories/software/i_software_repo
 import 'package:dry_devil/modules/software/repositories/software/software_repository.dart';
 import 'package:dry_devil/modules/software/services/software/i_software_service.dart';
 import 'package:dry_devil/modules/software/services/software/software_service.dart';
+import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/cubit/trusted_devices_cubit.dart';
+import 'package:dry_devil/modules/trusted_devices/domain/usecases/pair_trusted_device/i_pair_trusted_device_use_case.dart';
+import 'package:dry_devil/modules/trusted_devices/domain/usecases/pair_trusted_device/pair_trusted_device_use_case.dart';
+import 'package:dry_devil/modules/trusted_devices/services/trust_exchange/i_trust_exchange.dart';
+import 'package:dry_devil/modules/trusted_devices/services/trust_exchange/preview_trust_exchange_service.dart';
 import 'package:dry_devil/modules/vulnerabilities/components/vulnerabilities_panel/cubit/vulnerabilities_cubit.dart';
 import 'package:dry_devil/modules/vulnerabilities/repositories/exploit/exploit_repository.dart';
 import 'package:dry_devil/modules/vulnerabilities/repositories/exploit/i_exploit_repository.dart';
@@ -1139,6 +1144,15 @@ abstract final class IoCManager {
           service: i.resolve<ISettingsService>(),
           lifecycle: i.resolve<IAppLifecycle>(),
         ),
+      )
+      ..registerLazySingleton<ITrustExchange>(
+        () => const PreviewTrustExchangeService(),
+      )
+      ..registerLazySingleton<IPairTrustedDeviceUseCase>(
+        () => PairTrustedDeviceUseCase(exchange: i.resolve<ITrustExchange>()),
+      )
+      ..registerFactory<TrustedDevicesCubit>(
+        () => TrustedDevicesCubit(pair: i.resolve<IPairTrustedDeviceUseCase>()),
       );
   }
 

@@ -11,6 +11,10 @@ import 'package:dry_devil/modules/settings/entities/directory_entry.dart';
 /// only needs a new enum value.
 enum SettingsSection {
   general(headerTitle: 'General', headerSubtitle: 'Ajustes'),
+  trustedDevices(
+    headerTitle: 'Confianza',
+    headerSubtitle: 'Dispositivos de confianza',
+  ),
   bettercap(
     headerTitle: 'Bettercap',
     headerSubtitle: 'Descubrimiento de hosts',

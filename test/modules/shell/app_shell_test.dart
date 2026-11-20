@@ -434,6 +434,23 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.text('Dispositivos de confianza'), findsOneWidget);
+    expect(
+      tester
+          .widget<Icon>(
+            find.byKey(const ValueKey<String>('settings-section-icon')),
+          )
+          .icon,
+      Icons.verified_user_outlined,
+    );
+    expect(find.byKey(const ValueKey<String>('settings-save')), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('settings-next-section')),
+    );
+    await tester.pumpAndSettle();
+
     expect(find.text('Bettercap'), findsOneWidget);
     expect(find.text('Descubrimiento de hosts'), findsOneWidget);
     expect(
@@ -549,6 +566,33 @@ void main() {
     expect(find.text('Bettercap'), findsOneWidget);
     expect(find.text('Descubrimiento de hosts'), findsOneWidget);
     expect(tester.takeException(), isNull);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('settings-prev-section')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Dispositivos de confianza'), findsOneWidget);
+    expect(
+      tester
+          .widget<Icon>(
+            find.byKey(const ValueKey<String>('settings-section-icon')),
+          )
+          .icon,
+      Icons.verified_user_outlined,
+    );
+    expect(find.byKey(const ValueKey<String>('settings-save')), findsNothing);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('settings-prev-section')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('General'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('settings-save')),
+      findsOneWidget,
+    );
 
     await tester.tap(find.byKey(const ValueKey<String>('settings-save')));
     await tester.pumpAndSettle();
@@ -1075,7 +1119,7 @@ void main() {
     await tester.pumpWidget(_shell(cubit: cubit));
     await tester.pumpAndSettle();
 
-    for (var i = 0; i < 3; i++) {
+    for (var i = 0; i < 4; i++) {
       await tester.tap(
         find.byKey(const ValueKey<String>('settings-next-section')),
       );

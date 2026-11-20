@@ -20,6 +20,8 @@ import 'package:dry_devil/modules/settings/components/settings_panel/widgets/deb
 import 'package:dry_devil/modules/settings/components/settings_panel/widgets/log_directory_section.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/widgets/log_level_section.dart';
 import 'package:dry_devil/modules/settings/components/settings_panel/widgets/settings_restart_dialog.dart';
+import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/cubit/trusted_devices_cubit.dart';
+import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/trusted_devices_section.dart';
 import 'package:dry_devil/modules/wifi_hotspot/components/hotspot_panel/hotspot_panel.dart';
 
 /// Settings feature component.
@@ -29,12 +31,20 @@ import 'package:dry_devil/modules/wifi_hotspot/components/hotspot_panel/hotspot_
 /// control is touch-only; primary actions keep the 48 lpx minimum target and
 /// only the level/port presets use the dense variant.
 final class SettingsPanel extends StatefulWidget {
-  const SettingsPanel({super.key, this.cubit, this.ownsCubit = true});
+  const SettingsPanel({
+    super.key,
+    this.cubit,
+    this.ownsCubit = true,
+    this.trustedDevicesCubit,
+  });
 
   final SettingsCubit? cubit;
 
   /// Whether this component must close the cubit when disposed.
   final bool ownsCubit;
+
+  /// Cubit shared with the shell app bar; when absent the panel owns one.
+  final TrustedDevicesCubit? trustedDevicesCubit;
 
   @override
   State<SettingsPanel> createState() => _SettingsPanelState();
@@ -43,6 +53,12 @@ final class SettingsPanel extends StatefulWidget {
 class _SettingsPanelState extends State<SettingsPanel> {
   late final SettingsCubit _cubit =
       widget.cubit ?? IoCManager.get<SettingsCubit>();
+
+  /// Lazy: only created when no shared cubit is injected (tests).
+  TrustedDevicesCubit? _ownedTrustedDevices;
+  TrustedDevicesCubit get _trustedDevices =>
+      widget.trustedDevicesCubit ??
+      (_ownedTrustedDevices ??= IoCManager.get<TrustedDevicesCubit>());
 
   @override
   void initState() {
@@ -54,6 +70,7 @@ class _SettingsPanelState extends State<SettingsPanel> {
 
   @override
   void dispose() {
+    _ownedTrustedDevices?.close();
     if (widget.ownsCubit) _cubit.close();
     super.dispose();
   }
@@ -89,6 +106,7 @@ class _SettingsPanelState extends State<SettingsPanel> {
 
           return DdScrollArea(
             hideControlsWhenNotScrollable: true,
+            buttonSize: 40,
             padding: const EdgeInsets.all(DdSpacing.sm),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -134,6 +152,10 @@ class _SettingsPanelState extends State<SettingsPanel> {
                         onOpen: _cubit.openDirectory,
                       ),
                     ],
+                  ),
+                  // La sección comparte el cubit con las acciones del app bar.
+                  SettingsSection.trustedDevices => TrustedDevicesSection(
+                    cubit: _trustedDevices,
                   ),
                   SettingsSection.bettercap => BettercapModuleSection(
                     level: state.settings.bettercapNmapAssistLevel,
