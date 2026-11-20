@@ -2,6 +2,7 @@ import 'package:dry_devil/core/logging/i_app_logger.dart';
 import 'package:dry_devil/core/logging/i_log_feed.dart';
 import 'package:dry_devil/core/logging/noop_app_logger.dart';
 import 'package:dry_devil/infrastructure/sharing_composition.dart';
+import 'package:dry_devil/infrastructure/trusted_identity_composition.dart';
 import 'package:dry_devil/integrations/app_lifecycle/app_lifecycle.dart';
 import 'package:dry_devil/integrations/app_lifecycle/i_app_lifecycle.dart';
 import 'package:dry_devil/integrations/app_shutdown/app_shutdown_coordinator.dart';
@@ -21,6 +22,7 @@ import 'package:dry_devil/integrations/bettercap/i_bettercap_event_exporter.dart
 import 'package:dry_devil/integrations/bettercap/i_network_interfaces_source.dart';
 import 'package:dry_devil/integrations/bettercap/i_port_allocator.dart';
 import 'package:dry_devil/integrations/bettercap/i_port_probe.dart';
+import 'package:dry_devil/integrations/crypto/i_crypto_engine.dart';
 import 'package:dry_devil/integrations/device/device_identity.dart';
 import 'package:dry_devil/integrations/device/i_device_identity.dart';
 import 'package:dry_devil/integrations/dos_tools/dos_tool_probe.dart';
@@ -35,6 +37,7 @@ import 'package:dry_devil/integrations/hcx_output/hcx_capture_files.dart';
 import 'package:dry_devil/integrations/hotspot/hotspot_runtime_file.dart';
 import 'package:dry_devil/integrations/hotspot/i_hotspot_runtime_file.dart';
 import 'package:dry_devil/integrations/hcx_output/i_hcx_capture_files.dart';
+import 'package:dry_devil/integrations/identity/i_identity_store.dart';
 import 'package:dry_devil/integrations/injector/i_injector.dart';
 import 'package:dry_devil/integrations/injector/injector.dart';
 import 'package:dry_devil/integrations/logging/in_memory_log_sink.dart';
@@ -270,6 +273,7 @@ import 'package:dry_devil/modules/trusted_devices/domain/usecases/pair_trusted_d
 import 'package:dry_devil/modules/trusted_devices/domain/usecases/pair_trusted_device/pair_trusted_device_use_case.dart';
 import 'package:dry_devil/modules/trusted_devices/services/trust_exchange/i_trust_exchange.dart';
 import 'package:dry_devil/modules/trusted_devices/services/trust_exchange/preview_trust_exchange_service.dart';
+import 'package:dry_devil/modules/trusted_devices/services/trusted_identity/i_trusted_identity_service.dart';
 import 'package:dry_devil/modules/vulnerabilities/components/vulnerabilities_panel/cubit/vulnerabilities_cubit.dart';
 import 'package:dry_devil/modules/vulnerabilities/repositories/exploit/exploit_repository.dart';
 import 'package:dry_devil/modules/vulnerabilities/repositories/exploit/i_exploit_repository.dart';
@@ -1144,6 +1148,20 @@ abstract final class IoCManager {
           service: i.resolve<ISettingsService>(),
           lifecycle: i.resolve<IAppLifecycle>(),
         ),
+      )
+      ..registerLazySingleton<TrustedIdentityBundle>(
+        () => buildTrustedIdentityBundle(
+          rootPathResolver: DeviceIdentity.appDataRootPath,
+        ),
+      )
+      ..registerLazySingleton<ICryptoEngine>(
+        () => i.resolve<TrustedIdentityBundle>().crypto,
+      )
+      ..registerLazySingleton<IIdentityStore>(
+        () => i.resolve<TrustedIdentityBundle>().store,
+      )
+      ..registerLazySingleton<ITrustedIdentityService>(
+        () => i.resolve<TrustedIdentityBundle>().service,
       )
       ..registerLazySingleton<ITrustExchange>(
         () => const PreviewTrustExchangeService(),

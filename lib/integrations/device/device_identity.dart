@@ -84,15 +84,28 @@ final class DeviceIdentity implements IDeviceIdentity {
   }
 
   Future<Directory> _root() async {
+    final root = Directory(await _resolveRootPath(_directoryResolver));
+    await root.create(recursive: true);
+    return root;
+  }
+
+  /// Raíz de datos de la app (`<soporte>/dry_devil`).
+  ///
+  /// Es la misma que usa la identidad de dispositivo y la identidad de
+  /// confianza. Si `path_provider` no está disponible (tests), cae en
+  /// [Directory.systemTemp].
+  static Future<String> appDataRootPath() => _resolveRootPath(null);
+
+  static Future<String> _resolveRootPath(
+    Future<Directory> Function()? directoryResolver,
+  ) async {
     Directory base;
     try {
-      base = await (_directoryResolver ?? getApplicationSupportDirectory)();
+      base = await (directoryResolver ?? getApplicationSupportDirectory)();
     } catch (_) {
       base = Directory.systemTemp;
     }
-    final root = Directory('${base.path}/dry_devil');
-    await root.create(recursive: true);
-    return root;
+    return '${base.path}/dry_devil';
   }
 
   String _generate() {

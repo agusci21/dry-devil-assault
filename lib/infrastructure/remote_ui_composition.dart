@@ -11,6 +11,7 @@ import 'package:dry_devil/core/logging/i_app_logger.dart';
 import 'package:dry_devil/core/logging/noop_app_logger.dart';
 import 'package:dry_devil/core/result/result.dart';
 import 'package:dry_devil/infrastructure/sharing_composition.dart';
+import 'package:dry_devil/infrastructure/trusted_identity_composition.dart';
 import 'package:dry_devil/integrations/app_shutdown/app_shutdown_coordinator.dart';
 import 'package:dry_devil/integrations/app_shutdown/i_app_shutdown_coordinator.dart';
 import 'package:dry_devil/integrations/bettercap/bettercap_api_client_factory.dart';
@@ -130,6 +131,7 @@ final class RemoteUiBundle {
     required this.shutdown,
     required this.artifacts,
     required this.wifiClient,
+    required this.trustedIdentity,
   });
 
   final IOperationRegistry operations;
@@ -137,6 +139,7 @@ final class RemoteUiBundle {
   final IAppShutdownCoordinator shutdown;
   final IArtifactTransferService artifacts;
   final WifiClientUseCases wifiClient;
+  final TrustedIdentityBundle trustedIdentity;
 }
 
 /// Construye el bundle puro (sin Flutter ni cubits).
@@ -227,6 +230,11 @@ RemoteUiBundle buildRemoteUiBundle({
     handshakes: handshakeHistoryRepository,
     hashcat: hashcatRepository,
     logger: logger,
+  );
+
+  // Identidad de confianza Ed25519: misma raíz de datos que Hive.
+  final trustedIdentity = buildTrustedIdentityBundleForRoot(
+    rootPath: '$dataDir/dry_devil',
   );
 
   // Bettercap
@@ -404,6 +412,7 @@ RemoteUiBundle buildRemoteUiBundle({
     shutdown: shutdown,
     artifacts: sharingGraph.artifacts,
     wifiClient: wifiClient,
+    trustedIdentity: trustedIdentity,
   );
 }
 
