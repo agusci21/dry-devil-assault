@@ -206,9 +206,12 @@ final class PairingRegistry implements IPairingRegistry {
     required PairingTranscript transcript,
   }) {
     final now = _now();
-    final peerEndpoints = accept.responderEndpoints.isEmpty
-        ? <TrustedEndpoint>[input.endpoint]
-        : accept.responderEndpoints;
+    // Unión deduplicada: un pareo iniciado por BT conserva la MAC aunque el
+    // accept del peer solo traiga sus endpoints HTTP.
+    final peerEndpoints = _mergeEndpoints(
+      accept.responderEndpoints,
+      input.endpoint,
+    );
     final session = PairingSession(
       pairingId: pairingId,
       role: PairingRole.initiator,
@@ -892,6 +895,21 @@ final class PairingRegistry implements IPairingRegistry {
 
   String _endpointKey(TrustedEndpoint endpoint) =>
       '${endpoint.transport.wireName}:${endpoint.host}:${endpoint.port ?? '-'}';
+
+  /// Une [responder] con [request] descartando duplicados, en ese orden.
+  static List<TrustedEndpoint> _mergeEndpoints(
+    List<TrustedEndpoint> responder,
+    TrustedEndpoint request,
+  ) {
+    final seen = <String>{};
+    final merged = <TrustedEndpoint>[];
+    for (final endpoint in <TrustedEndpoint>[...responder, request]) {
+      final key =
+          '${endpoint.transport.wireName}:${endpoint.host}:${endpoint.port ?? '-'}';
+      if (seen.add(key)) merged.add(endpoint);
+    }
+    return merged;
+  }
 
   /// Registra un intento y devuelve el error de rate limit si se superó.
   ///

@@ -289,8 +289,8 @@ El `.deb` instala estas piezas. No hay “modo campo” ni preparación conjunta
 | `display-autostart.timer` → `display-autostart.service` | Opción de pantalla: detecta LCD/táctil y gestiona el apagado por inactividad. Se habilita con `dry-devil-display on` |
 | `dry_devil.service` | App de escritorio. Se habilita con `dry-devil-autostart on`; no depende de la pantalla para el control remoto |
 | `dry-devil-control.service` | Daemon headless (root): NDJSON en `127.0.0.1:8765` y API HTTP/HTTPS `8766`/`8767` si `remoteApiEnabled` |
-| `dry-devil-btshell.service` | Terminal Bluetooth sobre RFCOMM canal 1 (`Requires=bluetooth.service`) |
-| `bluetooth.service.d/compat.conf` | `bluetoothd --compat` para que `sdptool add SP` funcione con BlueZ ≥ 5.66 |
+| `dry-devil-btshell.service` | Terminal Bluetooth sobre RFCOMM raw canal 1 (`Requires=bluetooth.service`). **Opcional: instalarla no la habilita** |
+| `/usr/local/sbin/dry-devil-bt-reset` | Reset de fábrica de BlueZ con backup; quita bonds, overrides y `--compat` |
 | `/usr/local/sbin/dry-devil-{bluetooth,terminal,control,autostart,pairing,btagent,display,poweroff}` | Scripts idempotentes con acciones `{on,off,status}` y `--json` |
 | `/usr/local/sbin/dry-devil-data-port` | Elige el rol gadget/host del único puerto USB de datos en Pi Zero; informa `supported` y `reboot_required` |
 | `dry-devil-screen` | Controla solo el panel (`on`/`off`/`status`) vía `xset`/DPMS y fallback `/sys/class/graphics/fb*/blank`; nunca cambia el target |

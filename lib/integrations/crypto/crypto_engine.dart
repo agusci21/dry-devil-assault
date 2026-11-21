@@ -17,6 +17,9 @@ final class CryptoEngine implements ICryptoEngine {
 
   static const int _sha256Length = 32;
   static const int _maxHkdfLength = 255 * _sha256Length;
+  static const int _curve25519Length = 32;
+  static const int _aesGcmKeyLength = 32;
+  static const int _aesGcmNonceLength = 12;
 
   @override
   Future<CryptoKeyPair> generateKeyPair() async {
@@ -24,6 +27,112 @@ final class CryptoEngine implements ICryptoEngine {
     final privateKey = await keyPair.extractPrivateKeyBytes();
     final publicKey = await keyPair.extractPublicKey();
     return CryptoKeyPair(publicKey: publicKey.bytes, privateKey: privateKey);
+  }
+
+  @override
+  Future<CryptoKeyPair> generateX25519KeyPair() async {
+    final keyPair = await cryptography.X25519().newKeyPair();
+    final privateKey = await keyPair.extractPrivateKeyBytes();
+    final publicKey = await keyPair.extractPublicKey();
+    return CryptoKeyPair(publicKey: publicKey.bytes, privateKey: privateKey);
+  }
+
+  @override
+  Future<List<int>> x25519SharedSecret({
+    required List<int> privateKey,
+    required List<int> peerPublicKey,
+  }) async {
+    if (privateKey.length != _curve25519Length) {
+      throw ArgumentError.value(
+        privateKey.length,
+        'privateKey',
+        'X25519 private key must be 32 bytes',
+      );
+    }
+    if (peerPublicKey.length != _curve25519Length) {
+      throw ArgumentError.value(
+        peerPublicKey.length,
+        'peerPublicKey',
+        'X25519 public key must be 32 bytes',
+      );
+    }
+
+    final algorithm = cryptography.X25519();
+    final keyPair = await algorithm.newKeyPairFromSeed(
+      List<int>.from(privateKey),
+    );
+    final secretKey = await algorithm.sharedSecretKey(
+      keyPair: keyPair,
+      remotePublicKey: cryptography.SimplePublicKey(
+        List<int>.from(peerPublicKey),
+        type: cryptography.KeyPairType.x25519,
+      ),
+    );
+    return secretKey.extractBytes();
+  }
+
+  @override
+  Future<CryptoAeadResult> encryptAesGcm({
+    required List<int> key,
+    required List<int> nonce,
+    required List<int> plaintext,
+    required List<int> aad,
+  }) async {
+    if (key.length != _aesGcmKeyLength) {
+      throw ArgumentError.value(
+        key.length,
+        'key',
+        'AES-256-GCM key must be 32 bytes',
+      );
+    }
+    if (nonce.length != _aesGcmNonceLength) {
+      throw ArgumentError.value(
+        nonce.length,
+        'nonce',
+        'AES-GCM nonce must be 12 bytes',
+      );
+    }
+
+    final algorithm = cryptography.AesGcm.with256bits();
+    final secretBox = await algorithm.encrypt(
+      List<int>.from(plaintext),
+      secretKey: cryptography.SecretKey(List<int>.from(key)),
+      nonce: List<int>.from(nonce),
+      aad: List<int>.from(aad),
+    );
+    return CryptoAeadResult(
+      ciphertext: secretBox.cipherText,
+      mac: secretBox.mac.bytes,
+    );
+  }
+
+  @override
+  Future<List<int>?> decryptAesGcm({
+    required List<int> key,
+    required List<int> nonce,
+    required List<int> ciphertext,
+    required List<int> mac,
+    required List<int> aad,
+  }) async {
+    // Clave/nonce/MAC llegan de la red: cualquier dato malformado, incluida
+    // una longitud incorrecta, se trata como autenticación fallida.
+    try {
+      final algorithm = cryptography.AesGcm.with256bits();
+      final secretBox = cryptography.SecretBox(
+        List<int>.from(ciphertext),
+        nonce: List<int>.from(nonce),
+        mac: cryptography.Mac(List<int>.from(mac)),
+      );
+      return await algorithm.decrypt(
+        secretBox,
+        secretKey: cryptography.SecretKey(List<int>.from(key)),
+        aad: List<int>.from(aad),
+      );
+    } on cryptography.SecretBoxAuthenticationError {
+      return null;
+    } on Object {
+      return null;
+    }
   }
 
   @override

@@ -142,6 +142,160 @@ void main() {
     });
   });
 
+  group('X25519', () {
+    test('Alice and Bob derive the same shared secret', () async {
+      final alice = await engine.generateX25519KeyPair();
+      final bob = await engine.generateX25519KeyPair();
+
+      expect(alice.privateKey, hasLength(32));
+      expect(alice.publicKey, hasLength(32));
+      expect(bob.privateKey, hasLength(32));
+      expect(bob.publicKey, hasLength(32));
+
+      final aliceSecret = await engine.x25519SharedSecret(
+        privateKey: alice.privateKey,
+        peerPublicKey: bob.publicKey,
+      );
+      final bobSecret = await engine.x25519SharedSecret(
+        privateKey: bob.privateKey,
+        peerPublicKey: alice.publicKey,
+      );
+
+      expect(aliceSecret, hasLength(32));
+      expect(bobSecret, aliceSecret);
+    });
+
+    test('a different private key derives a different secret', () async {
+      final alice = await engine.generateX25519KeyPair();
+      final bob = await engine.generateX25519KeyPair();
+      final eve = await engine.generateX25519KeyPair();
+
+      final aliceSecret = await engine.x25519SharedSecret(
+        privateKey: alice.privateKey,
+        peerPublicKey: bob.publicKey,
+      );
+      final eveSecret = await engine.x25519SharedSecret(
+        privateKey: eve.privateKey,
+        peerPublicKey: bob.publicKey,
+      );
+
+      expect(eveSecret, isNot(aliceSecret));
+    });
+  });
+
+  group('AES-256-GCM', () {
+    final key = List<int>.generate(32, (index) => index);
+    final nonce = List<int>.generate(12, (index) => 0xa0 + index);
+    final aad = utf8.encode('dry-devil/provisioning/v1');
+    final plaintext = utf8.encode('{"token":"provisioning","nonce":1}');
+
+    test('round-trips with AAD', () async {
+      final result = await engine.encryptAesGcm(
+        key: key,
+        nonce: nonce,
+        plaintext: plaintext,
+        aad: aad,
+      );
+
+      expect(result.ciphertext, hasLength(plaintext.length));
+      expect(result.mac, hasLength(16));
+      expect(
+        await engine.decryptAesGcm(
+          key: key,
+          nonce: nonce,
+          ciphertext: result.ciphertext,
+          mac: result.mac,
+          aad: aad,
+        ),
+        plaintext,
+      );
+    });
+
+    test('returns null when the nonce is altered', () async {
+      final result = await engine.encryptAesGcm(
+        key: key,
+        nonce: nonce,
+        plaintext: plaintext,
+        aad: aad,
+      );
+      final alteredNonce = List<int>.from(nonce)..[0] ^= 0x01;
+
+      expect(
+        await engine.decryptAesGcm(
+          key: key,
+          nonce: alteredNonce,
+          ciphertext: result.ciphertext,
+          mac: result.mac,
+          aad: aad,
+        ),
+        isNull,
+      );
+    });
+
+    test('returns null when the ciphertext is altered', () async {
+      final result = await engine.encryptAesGcm(
+        key: key,
+        nonce: nonce,
+        plaintext: plaintext,
+        aad: aad,
+      );
+      final alteredCiphertext = List<int>.from(result.ciphertext)..[0] ^= 0x01;
+
+      expect(
+        await engine.decryptAesGcm(
+          key: key,
+          nonce: nonce,
+          ciphertext: alteredCiphertext,
+          mac: result.mac,
+          aad: aad,
+        ),
+        isNull,
+      );
+    });
+
+    test('returns null when the AAD is altered', () async {
+      final result = await engine.encryptAesGcm(
+        key: key,
+        nonce: nonce,
+        plaintext: plaintext,
+        aad: aad,
+      );
+      final alteredAad = List<int>.from(aad)..[0] ^= 0x01;
+
+      expect(
+        await engine.decryptAesGcm(
+          key: key,
+          nonce: nonce,
+          ciphertext: result.ciphertext,
+          mac: result.mac,
+          aad: alteredAad,
+        ),
+        isNull,
+      );
+    });
+
+    test('returns null when the MAC is altered', () async {
+      final result = await engine.encryptAesGcm(
+        key: key,
+        nonce: nonce,
+        plaintext: plaintext,
+        aad: aad,
+      );
+      final alteredMac = List<int>.from(result.mac)..[0] ^= 0x01;
+
+      expect(
+        await engine.decryptAesGcm(
+          key: key,
+          nonce: nonce,
+          ciphertext: result.ciphertext,
+          mac: alteredMac,
+          aad: aad,
+        ),
+        isNull,
+      );
+    });
+  });
+
   group('randomBytes', () {
     test('returns the requested length with byte values', () {
       for (final length in <int>[0, 1, 16, 32]) {

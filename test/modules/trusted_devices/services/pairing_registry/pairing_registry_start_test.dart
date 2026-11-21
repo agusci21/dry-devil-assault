@@ -36,6 +36,10 @@ void main() {
     host: '192.0.2.20',
     port: 8765,
   );
+  const endpointBt = TrustedEndpoint(
+    transport: PairingTransport.bt,
+    host: 'AA:BB:CC:DD:EE:FF',
+  );
 
   late DateTime clock;
 
@@ -165,6 +169,33 @@ void main() {
       expect(responderView.sas, view.sas);
     },
   );
+
+  test('start keeps the request endpoint alongside the accept endpoints', () async {
+    final localA = await makeIdentity('node-a');
+    final localB = await makeIdentity('node-b');
+    final serviceA = identityService(localA);
+    final serviceB = identityService(localB);
+
+    final responder = registry(identity: serviceB);
+    final loopback = _LoopbackPairingTransport(
+      responder: responder,
+      responderIdentity: serviceB,
+      responderEndpoints: <TrustedEndpoint>[endpointB],
+    );
+    final initiator = registry(identity: serviceA, transport: loopback);
+
+    final started = await initiator.start(
+      StartPairingInput(
+        endpoint: endpointBt,
+        localEndpoints: <TrustedEndpoint>[endpointA],
+      ),
+    );
+    final view = successView(started);
+
+    expect(view.transport, PairingTransport.bt);
+    // El pareo salió por BT: la MAC se conserva aunque el accept anuncie HTTP.
+    expect(view.peerEndpoints, <TrustedEndpoint>[endpointB, endpointBt]);
+  });
 
   test(
     'a tampered SAS is rejected and no initiator session is stored',

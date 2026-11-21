@@ -15,6 +15,10 @@ enum TrustEventKind {
   pongSent('pong_sent'),
   paired('paired'),
   unpaired('unpaired'),
+  provisioningRequested('provisioning_requested'),
+  provisioningPrepared('provisioning_prepared'),
+  provisioningRejected('provisioning_rejected'),
+  provisioningReceived('provisioning_received'),
   error('error');
 
   const TrustEventKind(this.wireName);
@@ -30,6 +34,10 @@ enum TrustEventKind {
     'pong_sent' => TrustEventKind.pongSent,
     'paired' => TrustEventKind.paired,
     'unpaired' => TrustEventKind.unpaired,
+    'provisioning_requested' => TrustEventKind.provisioningRequested,
+    'provisioning_prepared' => TrustEventKind.provisioningPrepared,
+    'provisioning_rejected' => TrustEventKind.provisioningRejected,
+    'provisioning_received' => TrustEventKind.provisioningReceived,
     'error' => TrustEventKind.error,
     _ => null,
   };

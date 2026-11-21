@@ -115,6 +115,14 @@ void main() {
           'ok': true,
           'service': 'trust',
         });
+      case '/trust/transport':
+        await sendJson(response, <String, Object?>{
+          'ok': true,
+          'http_port': 8768,
+          'bluetooth_address': 'AA:BB:CC:DD:EE:FF',
+          'bluetooth_channel': 2,
+          'bluetooth_bridge': true,
+        });
       case '/trust/identity':
         await sendJson(response, identityMap);
       case '/trust/devices':
@@ -277,6 +285,16 @@ void main() {
 
     expect(result.valueOrNull, isTrue);
     expect(healthAuth, isNull);
+  });
+
+  test('transportInfo parsea MAC local y estado del bridge', () async {
+    final info = (await client.transportInfo()).valueOrNull;
+    expect(info, isNotNull);
+    expect(info?.httpPort, 8768);
+    expect(info?.bluetoothAddress, 'AA:BB:CC:DD:EE:FF');
+    expect(info?.bluetoothChannel, 2);
+    expect(info?.bluetoothBridge, isTrue);
+    expect(info?.bluetoothAvailable, isTrue);
   });
 
   test('identity parsea la identidad pública', () async {

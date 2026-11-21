@@ -1,0 +1,209 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Restablece el Bluetooth del sistema a un estado de fábrica seguro.
+#
+# Uso:
+#   sudo dry-devil-bt-reset            # pide confirmación
+#   sudo dry-devil-bt-reset --yes      # sin confirmación (UI/automatización)
+#   sudo dry-devil-bt-reset on         # alias no interactivo para FieldControl
+#
+# Qué hace:
+#   - Respalda /etc/bluetooth, /var/lib/bluetooth, los drop-ins de bluetooth,
+#     las unidades de Dry Devil y el estado del adaptador.
+#   - Detiene la terminal Bluetooth de Dry Devil y el motor de control.
+#   - Detiene BlueZ, borra los bonds y el estado del adaptador.
+#   - Quita el drop-in global `bluetoothd --compat` que Dry Devil instalaba.
+#   - Restaura /etc/bluetooth/main.conf desde el paquete bluez si es posible;
+#     si no, elimina el `Name = drydevil` puesto por Dry Devil.
+#   - Arranca BlueZ y deja el adaptador encendido, pareable y connectable.
+#     NO lo deja discoverable: para eso está `dry-devil-pairing`.
+#   - Reinicia el motor de control; no activa la terminal Bluetooth.
+#
+# El backup queda en /var/backups/dry-devil/bluetooth-<UTC>/ y contiene un
+# README con el estado previo. No borra las cajas Hive de identidades/confianza
+# de la app: eso es estado de Dry Devil, no de BlueZ.
+set -eu
+
+PROG="dry-devil-bt-reset"
+FACTORY_MAIN="${DRY_DEVIL_BT_FACTORY_MAIN:-/tmp/bluez-factory/main.conf.factory}"
+BACKUP_ROOT="${DRY_DEVIL_BT_BACKUP_ROOT:-/var/backups/dry-devil}"
+RUN_DIR="${DRY_DEVIL_RUN_DIR:-/run/dry-devil}"
+
+usage() {
+  echo "uso: $0 [--yes|on|reset] [--factory-main=RUTA]" >&2
+  exit 2
+}
+
+ASSUME_YES=0
+ACTION=""
+FACTORY_MAIN_ARG=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --yes|-y) ASSUME_YES=1 ;;
+    on|reset) ACTION="reset"; ASSUME_YES=1 ;;
+    --factory-main=*) FACTORY_MAIN_ARG="${1#*=}" ;;
+    -h|--help) usage ;;
+    *) echo "$PROG: opción desconocida: $1" >&2; usage ;;
+  esac
+  shift
+done
+[ -n "$FACTORY_MAIN_ARG" ] && FACTORY_MAIN="$FACTORY_MAIN_ARG"
+
+if [ "$(id -u)" -ne 0 ]; then
+  echo "$PROG: se necesita root (usá sudo)" >&2
+  exit 4
+fi
+
+log() { echo "$PROG: $*"; }
+
+if [ "$ASSUME_YES" -ne 1 ]; then
+  log "se van a borrar los emparejamientos Bluetooth de este equipo."
+  log "el backup queda en $BACKUP_ROOT/bluetooth-<UTC>/."
+  printf "¿continuar? [s/N] "
+  answer=""
+  read -r answer || answer=""
+  case "$answer" in
+    s|S|si|Si|SI|y|Y|yes|YES) ;;
+    *) log "cancelado"; exit 1 ;;
+  esac
+fi
+
+timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
+backup="$BACKUP_ROOT/bluetooth-$timestamp"
+install -d -m 0700 "$backup"
+
+backup_path() {
+  src="$1"
+  [ -e "$src" ] || return 0
+  dest="$backup/$(printf '%s' "$src" | sed 's#^/##; s#/#__#g')"
+  cp -a "$src" "$dest" 2>/dev/null || true
+}
+
+log "respaldando estado en $backup"
+for path in \
+  /etc/bluetooth \
+  /etc/systemd/system/bluetooth.service.d \
+  /etc/systemd/system/dry-devil-btshell.service \
+  /etc/systemd/system/bt-console.service \
+  /lib/systemd/system/bluetooth.service.d/compat.conf \
+  /lib/systemd/system/dry-devil-btshell.service \
+  /etc/default/dry-devil-btshell \
+  /var/lib/bluetooth
+do
+  backup_path "$path"
+done
+
+{
+  echo "Dry Devil — backup de Bluetooth"
+  echo "fecha: $timestamp"
+  echo "host: $(hostname 2>/dev/null || true)"
+  echo
+  echo "== bluetoothctl show =="
+  bluetoothctl show 2>&1 || true
+  echo
+  echo "== bluetoothctl devices =="
+  bluetoothctl devices 2>&1 || true
+  echo
+  echo "== hciconfig -a =="
+  hciconfig -a 2>&1 || true
+  echo
+  echo "== btmgmt info =="
+  btmgmt info 2>&1 || true
+  echo
+  echo "== systemctl cat bluetooth =="
+  systemctl cat bluetooth 2>&1 || true
+  echo
+  echo "== /etc/bluetooth/main.conf =="
+  cat /etc/bluetooth/main.conf 2>&1 || true
+} >"$backup/README" 2>&1 || true
+
+log "deteniendo servicios de Dry Devil y BlueZ"
+systemctl disable --now dry-devil-btshell.service 2>/dev/null || true
+systemctl disable --now bt-console.service 2>/dev/null || true
+systemctl stop dry-devil-btshell.service 2>/dev/null || true
+systemctl stop bt-console.service 2>/dev/null || true
+# El motor de control contiene el puente RFCOMM del canal 2 y el servidor de
+# confianza. Se detiene para liberar RFCOMM y se vuelve a arrancar al final.
+systemctl stop dry-devil-control.service 2>/dev/null || true
+pkill -f 'bt_trust_bridge.py' 2>/dev/null || true
+pkill -f 'dry-devil-btshell' 2>/dev/null || true
+pkill -f 'dry-devil-btagent' 2>/dev/null || true
+rm -f "$RUN_DIR/btdiscover.pid" "$RUN_DIR/pairing.deadline" 2>/dev/null || true
+
+bluetoothctl power off >/dev/null 2>&1 || true
+systemctl stop bluetooth.service 2>/dev/null || true
+
+log "quitando overrides de Dry Devil"
+rm -f /etc/systemd/system/bluetooth.service.d/compat.conf
+rmdir /etc/systemd/system/bluetooth.service.d 2>/dev/null || true
+rm -f /lib/systemd/system/bluetooth.service.d/compat.conf
+rmdir /lib/systemd/system/bluetooth.service.d 2>/dev/null || true
+rm -f /etc/systemd/system/dry-devil-btshell.service
+rm -f /etc/systemd/system/bt-console.service
+systemctl daemon-reload 2>/dev/null || true
+
+log "restaurando /etc/bluetooth/main.conf"
+if [ -r "$FACTORY_MAIN" ]; then
+  install -m 0644 "$FACTORY_MAIN" /etc/bluetooth/main.conf
+else
+  # Sin el .deb de bluez a mano, al menos quitamos el nombre que puso Dry
+  # Devil. El resto de main.conf ya son valores por defecto vacíos.
+  sed -i -E '/^[[:space:]]*Name[[:space:]]*=[[:space:]]*drydevil[[:space:]]*$/d' \
+    /etc/bluetooth/main.conf 2>/dev/null || true
+fi
+
+# Bootstrap: si el operador copió los scripts actualizados junto a este reset,
+# los instalamos antes de volver a arrancar el motor. El .deb nuevo ya los
+# trae; esto permite reparar una instalación vieja sin recompilar el paquete.
+script_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+for helper in dry-devil-bluetooth dry-devil-pairing; do
+  candidate="$script_dir/$helper"
+  if [ -r "$candidate" ]; then
+    install -m 0755 "$candidate" "/usr/local/sbin/$helper"
+    log "actualizado /usr/local/sbin/$helper"
+  fi
+done
+
+log "borrando bonds y estado del adaptador"
+rm -rf /var/lib/bluetooth
+install -d -m 0700 -o root -g root /var/lib/bluetooth
+
+log "arrancando BlueZ de fábrica"
+systemctl enable bluetooth.service >/dev/null 2>&1 || true
+systemctl start bluetooth.service
+# El kernel/BlueZ tarda un instante en crear hci0 tras el arranque.
+i=0
+while [ ! -e /sys/class/bluetooth/hci0 ] && [ "$i" -lt 30 ]; do
+  sleep 0.2
+  i=$((i + 1))
+done
+
+bluetoothctl power on >/dev/null 2>&1 || true
+bluetoothctl pairable on >/dev/null 2>&1 || true
+# `discoverable off` también apaga connectable en esta pila; por eso se
+# reafirma connectable explícitamente después. No dejamos discoverable.
+if command -v btmgmt >/dev/null 2>&1; then
+  btmgmt connectable on >/dev/null 2>&1 || true
+fi
+# El nombre de fábrica es el hostname, no `drydevil`.
+bluetoothctl system-alias "$(hostname 2>/dev/null || echo faci-pi-zero)" \
+  >/dev/null 2>&1 || true
+
+log "reanudando el motor de control (sin terminal Bluetooth)"
+systemctl start dry-devil-control.service 2>/dev/null || true
+
+echo
+log "estado final"
+bluetoothctl show 2>&1 | sed -n '1,12p' || true
+echo
+hciconfig hci0 2>&1 | sed -n '1,5p' || true
+echo
+btmgmt info 2>&1 | grep -E 'current settings' || true
+echo
+if systemctl cat bluetooth.service 2>/dev/null | grep -q -- '--compat'; then
+  log "AVISO: bluetoothd sigue arrancando con --compat; revisá el drop-in."
+else
+  log "bluetoothd arranca sin --compat (fábrica)."
+fi
+log "bonds borrados. Para emparejar: 'dry-devil-pairing on --seconds=300'."
+log "backup: $backup"

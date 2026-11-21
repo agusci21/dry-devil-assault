@@ -177,8 +177,8 @@ void main() {
     expect(() => IoCManager.get<AppShellCubit>(), throwsStateError);
   });
 
-  test('registerDependencies resolves every dependency', () {
-    IoCManager.registerDependencies();
+  test('registerDependencies resolves every dependency', () async {
+    await IoCManager.registerDependencies();
 
     expect(IoCManager.get<IAppLifecycle>(), isA<AppLifecycle>());
     expect(
@@ -437,8 +437,8 @@ void main() {
     expect(IoCManager.get<IDebugHttpService>(), isA<DebugHttpService>());
   });
 
-  test('control API stack resolves and exposes the v1 catalog', () {
-    IoCManager.registerDependencies();
+  test('control API stack resolves and exposes the v1 catalog', () async {
+    await IoCManager.registerDependencies();
 
     expect(IoCManager.get<INmapRunService>(), isA<NmapRunService>());
     expect(IoCManager.get<IOperationUiBus>(), isA<OperationUiBus>());
@@ -456,7 +456,7 @@ void main() {
     final catalog = registry.catalog();
     expect(
       [for (final module in catalog) module.id],
-      ['dos', 'field', 'nmap', 'system'],
+      ['dos', 'field', 'nmap', 'sharing', 'system', 'trusted_devices', 'wifi'],
     );
     final dosModule = catalog.firstWhere((module) => module.id == 'dos');
     final fieldModule = catalog.firstWhere((module) => module.id == 'field');

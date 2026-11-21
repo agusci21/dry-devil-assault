@@ -264,6 +264,7 @@ final class PairingSessionView extends Equatable {
     required this.lastError,
     required List<int> peerPublicKey,
     required List<TrustedEndpoint> peerEndpoints,
+    this.requestEndpoint,
   }) : peerPublicKey = List<int>.unmodifiable(peerPublicKey),
        peerEndpoints = List<TrustedEndpoint>.unmodifiable(peerEndpoints);
 
@@ -288,6 +289,7 @@ final class PairingSessionView extends Equatable {
         lastError: session.lastError,
         peerPublicKey: session.peerPublicKey,
         peerEndpoints: session.peerEndpoints,
+        requestEndpoint: session.requestEndpoint,
       );
 
   final String pairingId;
@@ -312,6 +314,12 @@ final class PairingSessionView extends Equatable {
   final DateTime expiresAt;
   final String? lastError;
   final List<TrustedEndpoint> peerEndpoints;
+
+  /// Endpoint usado por el iniciador para enviar el request.
+  ///
+  /// Es el host/IP que el operador eligió para iniciar el pareo. El
+  /// respondedor puede no conocerlo y queda `null`.
+  final TrustedEndpoint? requestEndpoint;
 
   static const int _publicKeyLength = 32;
   static final RegExp _sasPattern = RegExp(r'^\d{6}$');
@@ -339,6 +347,7 @@ final class PairingSessionView extends Equatable {
     'expires_at': expiresAt.toUtc().toIso8601String(),
     if (lastError != null) 'last_error': lastError,
     'peer_endpoints': [for (final endpoint in peerEndpoints) endpoint.toMap()],
+    if (requestEndpoint != null) 'request_endpoint': requestEndpoint!.toMap(),
   };
 
   /// Parsea y valida una vista serializada.
@@ -407,6 +416,11 @@ final class PairingSessionView extends Equatable {
     final peerEndpoints = _readEndpoints(map['peer_endpoints']);
     if (peerEndpoints == null) return null;
 
+    final requestEndpoint = _readEndpoint(map['request_endpoint']);
+    if (map['request_endpoint'] != null && requestEndpoint == null) {
+      return null;
+    }
+
     return PairingSessionView(
       pairingId: pairingId,
       role: role,
@@ -426,6 +440,7 @@ final class PairingSessionView extends Equatable {
       expiresAt: expiresAt,
       lastError: lastError,
       peerEndpoints: peerEndpoints,
+      requestEndpoint: requestEndpoint,
     );
   }
 
@@ -469,6 +484,15 @@ final class PairingSessionView extends Equatable {
     return endpoints;
   }
 
+  /// Un endpoint opcional; `null` si falta o es inválido.
+  static TrustedEndpoint? _readEndpoint(Object? raw) {
+    if (raw == null) return null;
+    if (raw is! Map) return null;
+    return TrustedEndpoint.fromMap({
+      for (final entry in raw.entries) '${entry.key}': entry.value,
+    }).valueOrNull;
+  }
+
   @override
   List<Object?> get props => [
     pairingId,
@@ -489,6 +513,7 @@ final class PairingSessionView extends Equatable {
     expiresAt,
     lastError,
     peerEndpoints,
+    requestEndpoint,
   ];
 
   @override

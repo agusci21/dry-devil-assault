@@ -4,6 +4,8 @@ import 'package:dry_devil/modules/wifi_client/services/wifi_client/input_output/
 import 'package:dry_devil/modules/wifi_client/services/wifi_client/input_output/disconnect_wifi/disconnect_wifi_output.dart';
 import 'package:dry_devil/modules/wifi_client/services/wifi_client/input_output/forget_wifi_network/forget_wifi_network_input.dart';
 import 'package:dry_devil/modules/wifi_client/services/wifi_client/input_output/forget_wifi_network/forget_wifi_network_output.dart';
+import 'package:dry_devil/modules/wifi_client/services/wifi_client/input_output/read_wifi_profile_secret/read_wifi_profile_secret_input.dart';
+import 'package:dry_devil/modules/wifi_client/services/wifi_client/input_output/read_wifi_profile_secret/read_wifi_profile_secret_output.dart';
 import 'package:dry_devil/modules/wifi_client/services/wifi_client/input_output/read_wifi_status/read_wifi_status_input.dart';
 import 'package:dry_devil/modules/wifi_client/services/wifi_client/input_output/read_wifi_status/read_wifi_status_output.dart';
 import 'package:dry_devil/modules/wifi_client/services/wifi_client/input_output/scan_wifi_networks/scan_wifi_networks_input.dart';
@@ -17,6 +19,12 @@ abstract interface class IWifiClientService {
   Future<ScanWifiNetworksOutput> scanNetworks(ScanWifiNetworksInput input);
 
   Future<ReadWifiStatusOutput> readStatus(ReadWifiStatusInput input);
+
+  /// Reads the saved credentials of one profile. The PSK never leaves this
+  /// boundary except to be encrypted for a trusted peer.
+  Future<ReadWifiProfileSecretOutput> readProfileSecret(
+    ReadWifiProfileSecretInput input,
+  );
 
   Future<ConnectWifiNetworkOutput> connect(ConnectWifiNetworkInput input);
 

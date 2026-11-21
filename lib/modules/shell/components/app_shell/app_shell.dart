@@ -104,7 +104,8 @@ class _AppShellState extends State<AppShell> {
     // El banner de confianza es global: el cubit debe sonar el motor aunque
     // Ajustes no esté abierto. La sección reutiliza este mismo cubit.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_trustedDevicesCubitFor().load());
+      final trusted = _trustedDevicesCubitOrNull();
+      if (mounted && trusted != null) unawaited(trusted.load());
     });
   }
 
@@ -183,8 +184,20 @@ class _AppShellState extends State<AppShell> {
 
   /// Cubit cacheado de Dispositivos de confianza, compartido entre la sección
   /// y las acciones del app bar; se cierra al destruir el shell.
-  TrustedDevicesCubit _trustedDevicesCubitFor() =>
-      _trustedDevicesCubit ??= IoCManager.get<TrustedDevicesCubit>();
+  /// Devuelve el cubit de confianza si la composición lo registró.
+  ///
+  /// En tests mínimos o si el subsistema no está disponible, el shell sigue
+  /// funcionando sin banner ni acciones de confianza.
+  TrustedDevicesCubit? _trustedDevicesCubitOrNull() {
+    final current = _trustedDevicesCubit;
+    if (current != null) return current;
+    if (!IoCManager.isRegistered<TrustedDevicesCubit>()) return null;
+    try {
+      return _trustedDevicesCubit = IoCManager.get<TrustedDevicesCubit>();
+    } on Object {
+      return null;
+    }
+  }
 
   /// Cubit cacheado de Vulnerabilidades, recreado al salir de la feature.
   VulnerabilitiesCubit _vulnerabilitiesCubitFor() =>
@@ -637,26 +650,27 @@ class _AppShellState extends State<AppShell> {
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        BlocBuilder<TrustedDevicesCubit, TrustedDevicesState>(
-          bloc: _trustedDevicesCubitFor(),
-          buildWhen: (previous, current) => previous.banner != current.banner,
-          builder: (context, trustedState) {
-            final banner = trustedState.banner;
-            if (banner == null) return const SizedBox.shrink();
-            return Padding(
-              padding: EdgeInsets.fromLTRB(
-                padding,
-                compact ? DdSpacing.xs : DdSpacing.sm,
-                padding,
-                0,
-              ),
-              child: TrustEventBanner(
-                event: banner,
-                onDismiss: _trustedDevicesCubitFor().dismissBanner,
-              ),
-            );
-          },
-        ),
+        if (_trustedDevicesCubitOrNull() case final trusted?)
+          BlocBuilder<TrustedDevicesCubit, TrustedDevicesState>(
+            bloc: trusted,
+            buildWhen: (previous, current) => previous.banner != current.banner,
+            builder: (context, trustedState) {
+              final banner = trustedState.banner;
+              if (banner == null) return const SizedBox.shrink();
+              return Padding(
+                padding: EdgeInsets.fromLTRB(
+                  padding,
+                  compact ? DdSpacing.xs : DdSpacing.sm,
+                  padding,
+                  0,
+                ),
+                child: TrustEventBanner(
+                  event: banner,
+                  onDismiss: trusted.dismissBanner,
+                ),
+              );
+            },
+          ),
         if (!hideHeader && hashcatCubit != null)
           _buildHashcatHeaderScope(
             compact,
@@ -1122,11 +1136,15 @@ class _AppShellState extends State<AppShell> {
           ),
           SizedBox(width: gap),
           if (section == SettingsSection.trustedDevices) ...[
-            BlocBuilder<TrustedDevicesCubit, TrustedDevicesState>(
-              bloc: _trustedDevicesCubitFor(),
-              builder: (context, trustedState) =>
-                  _buildTrustedDevicesActions(trustedState, controlSize),
-            ),
+            if (_trustedDevicesCubitOrNull() case final trusted?)
+              BlocBuilder<TrustedDevicesCubit, TrustedDevicesState>(
+                bloc: trusted,
+                builder: (context, trustedState) => _buildTrustedDevicesActions(
+                  trusted,
+                  trustedState,
+                  controlSize,
+                ),
+              ),
             SizedBox(width: gap),
           ] else if (section != SettingsSection.openvas &&
               section != SettingsSection.remoteControl &&
@@ -1162,8 +1180,11 @@ class _AppShellState extends State<AppShell> {
   /// Acciones de vinculación para el app bar de Dispositivos de confianza.
   ///
   /// Solo iconos con Semantics; el cuerpo no repite botones.
-  Widget _buildTrustedDevicesActions(TrustedDevicesState state, double size) {
-    final cubit = _trustedDevicesCubitFor();
+  Widget _buildTrustedDevicesActions(
+    TrustedDevicesCubit cubit,
+    TrustedDevicesState state,
+    double size,
+  ) {
     if (!state.pairingActive) {
       return Semantics(
         button: true,
@@ -1911,7 +1932,7 @@ class _AppShellState extends State<AppShell> {
     FeatureOption.settings => SettingsPanel(
       cubit: settingsCubit,
       ownsCubit: false,
-      trustedDevicesCubit: _trustedDevicesCubitFor(),
+      trustedDevicesCubit: _trustedDevicesCubitOrNull(),
     ),
     FeatureOption.vulnerabilityScan => VulnerabilitiesPanel(
       cubit: vulnerabilitiesCubit,

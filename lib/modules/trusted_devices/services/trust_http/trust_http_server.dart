@@ -9,14 +9,21 @@ import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/core/logging/i_app_logger.dart';
 import 'package:dry_devil/core/logging/noop_app_logger.dart';
 import 'package:dry_devil/core/result/result.dart';
+import 'package:dry_devil/modules/trusted_devices/domain/usecases/apply_trust_provisioning/i_apply_trust_provisioning_use_case.dart';
+import 'package:dry_devil/modules/trusted_devices/domain/usecases/apply_trust_provisioning/input_output/apply_trust_provisioning_output.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/trusted_endpoint.dart';
+import 'package:dry_devil/modules/trusted_devices/entities/trust_provisioning_data.dart';
+import 'package:dry_devil/modules/trusted_devices/entities/trust_provisioning_views.dart';
+import 'package:dry_devil/modules/trusted_devices/integrations/bt/bt_peer_lister.dart';
 import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pairing_domains.dart';
 import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pairing_payload_codec.dart';
 import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pairing_payloads.dart';
 import 'package:dry_devil/modules/trusted_devices/services/pairing_registry/pairing_registry_io.dart';
 import 'package:dry_devil/modules/trusted_devices/services/trust_admin_token/trust_admin_token_store.dart';
 import 'package:dry_devil/modules/trusted_devices/services/trust_protocol/trust_ping_payloads.dart';
+import 'package:dry_devil/modules/trusted_devices/services/trust_protocol/trust_provisioning_payloads.dart';
 import 'package:dry_devil/modules/trusted_devices/services/trust_protocol/trust_unpair_payload.dart';
+import 'package:dry_devil/modules/trusted_devices/services/trust_provisioning/i_trust_provisioning_service.dart';
 import 'package:dry_devil/modules/trusted_devices/services/trusted_devices_engine/trusted_devices_engine.dart';
 
 /// Servidor HTTP del protocolo de confianza.
@@ -30,14 +37,22 @@ final class TrustHttpServer {
   TrustHttpServer({
     required TrustedDevicesEngine engine,
     required TrustAdminTokenStore adminTokens,
+    ITrustProvisioningService? provisioning,
+    IApplyTrustProvisioningUseCase? provisioningApplier,
     int port = 8768,
     String bindAddress = '0.0.0.0',
     IAppLogger logger = const NoopAppLogger(),
+    bool Function()? bluetoothBridgeRunning,
+    IBtPeerLister? bluetoothPeers,
   }) : _engine = engine,
        _adminTokens = adminTokens,
+       _provisioning = provisioning,
+       _provisioningApplier = provisioningApplier,
        _port = port,
        _bindAddress = bindAddress,
-       _logger = logger;
+       _logger = logger,
+       _bluetoothBridgeRunning = bluetoothBridgeRunning,
+       _bluetoothPeers = bluetoothPeers ?? const BtPeerLister();
 
   /// Tope del cuerpo de una petición: 64 KiB.
   static const int maxBodyBytes = 64 * 1024;
@@ -50,6 +65,9 @@ final class TrustHttpServer {
   static const String _routeNotFoundCode = 'trust_route_not_found';
   static const String _bindFailedCode = 'trust_server_bind_failed';
   static const String _serverErrorCode = 'trust_server_error';
+  static const String _provisioningUnavailableCode =
+      'trust_provisioning_unavailable';
+  static const String _transportHeader = 'x-dry-devil-transport';
 
   /// Códigos de pareo que se responden como conflicto (409).
   static const Set<String> _conflictCodes = <String>{
@@ -64,13 +82,23 @@ final class TrustHttpServer {
 
   final TrustedDevicesEngine _engine;
   final TrustAdminTokenStore _adminTokens;
+  final ITrustProvisioningService? _provisioning;
+  final IApplyTrustProvisioningUseCase? _provisioningApplier;
   final int _port;
   final String _bindAddress;
   final IAppLogger _logger;
+  final bool Function()? _bluetoothBridgeRunning;
+  final IBtPeerLister _bluetoothPeers;
 
   HttpServer? _server;
   StreamSubscription<HttpRequest>? _subscription;
   String? _token;
+
+  /// MAC de Bluetooth ya resuelta y cuándo se resolvió.
+  ///
+  /// Solo se cachea el éxito: un fallo se reintenta en la próxima llamada.
+  String? _bluetoothAddress;
+  DateTime? _bluetoothAddressResolvedAt;
 
   /// `true` mientras el socket está escuchando.
   bool get isRunning => _server != null;
@@ -174,12 +202,20 @@ final class TrustHttpServer {
         await _handleReceiveUnpair(request);
         return;
       }
+      if (method == 'POST' && path == '/trust/provisioning/request') {
+        await _handleProvisioningRequest(request);
+        return;
+      }
+      if (method == 'POST' && path == '/trust/provisioning/remote-status') {
+        await _handleProvisioningRemoteStatus(request);
+        return;
+      }
 
       if (!_isAdminPath(method, path)) {
         await _sendError(request.response, const NotFound(_routeNotFoundCode));
         return;
       }
-      if (!_isAdmin(request)) {
+      if (!_isLoopback(request) || !_isAdmin(request)) {
         await _sendError(
           request.response,
           const InvalidOperation(_unauthorizedCode),
@@ -316,6 +352,362 @@ final class TrustHttpServer {
     );
   }
 
+  Future<void> _handleProvisioningRequest(HttpRequest request) async {
+    final response = request.response;
+    final provisioning = _provisioning;
+    if (provisioning == null) {
+      await _sendProvisioningUnavailable(response);
+      return;
+    }
+
+    final json = await _readJson(request);
+    if (json is Failure<Map<String, dynamic>>) {
+      await _sendError(response, json.error);
+      return;
+    }
+    final payload = TrustProvisioningRequestPayload.fromMap(
+      (json as Success<Map<String, dynamic>>).value,
+    );
+    if (payload == null) {
+      await _sendError(response, const InvalidOperation(_invalidRequestCode));
+      return;
+    }
+
+    final result = await provisioning.receiveRequest(
+      request: payload,
+      transport: _provisioningTransport(request),
+    );
+    await result.fold(
+      onSuccess: (view) => _sendJson(response, HttpStatus.accepted, {
+        'provisioning_id': view.provisioningId,
+        'status': 'pending',
+      }),
+      onFailure: (error) => _sendError(response, error),
+    );
+  }
+
+  Future<void> _handleProvisioningRemoteStatus(HttpRequest request) async {
+    final response = request.response;
+    final provisioning = _provisioning;
+    if (provisioning == null) {
+      await _sendProvisioningUnavailable(response);
+      return;
+    }
+
+    final json = await _readJson(request);
+    if (json is Failure<Map<String, dynamic>>) {
+      await _sendError(response, json.error);
+      return;
+    }
+    final provisioningId = _readNonEmpty(
+      (json as Success<Map<String, dynamic>>).value['provisioning_id'],
+    );
+    if (provisioningId == null) {
+      await _sendError(response, const InvalidOperation(_invalidRequestCode));
+      return;
+    }
+
+    final result = await provisioning.responseFor(provisioningId);
+    await result.fold(
+      onSuccess: (payload) => _sendJson(
+        response,
+        HttpStatus.ok,
+        payload == null
+            ? <String, Object?>{'status': 'pending'}
+            : <String, Object?>{'status': 'ready', 'response': payload.toMap()},
+      ),
+      onFailure: (error) => _sendError(response, error),
+    );
+  }
+
+  Future<void> _handleProvisioningStart(HttpRequest request) async {
+    final response = request.response;
+    final provisioning = _provisioning;
+    if (provisioning == null) {
+      await _sendProvisioningUnavailable(response);
+      return;
+    }
+
+    final json = await _readJson(request);
+    if (json is Failure<Map<String, dynamic>>) {
+      await _sendError(response, json.error);
+      return;
+    }
+    final body = (json as Success<Map<String, dynamic>>).value;
+    final deviceId = _readNonEmpty(body['device_id']);
+    final rawKinds = body['kinds'];
+    final kinds = _readProvisioningKinds(rawKinds);
+    if (deviceId == null || kinds == null || kinds.isEmpty) {
+      await _sendError(response, const InvalidOperation(_invalidRequestCode));
+      return;
+    }
+
+    PairingTransport? transport;
+    final rawTransport = body['transport'];
+    if (rawTransport != null) {
+      if (rawTransport is! String) {
+        await _sendError(response, const InvalidOperation(_invalidRequestCode));
+        return;
+      }
+      transport = PairingTransport.tryParse(rawTransport);
+      if (transport == null) {
+        await _sendError(response, const InvalidOperation(_invalidRequestCode));
+        return;
+      }
+    }
+
+    final result = await provisioning.requestProvisioning(
+      deviceId: deviceId,
+      kinds: kinds,
+      transport: transport,
+    );
+    await result.fold(
+      onSuccess: (view) => _sendJson(response, HttpStatus.ok, view.toMap()),
+      onFailure: (error) => _sendError(response, error),
+    );
+  }
+
+  Future<void> _handleProvisioningPoll(HttpRequest request) async {
+    final response = request.response;
+    final provisioning = _provisioning;
+    if (provisioning == null) {
+      await _sendProvisioningUnavailable(response);
+      return;
+    }
+
+    final provisioningId = await _readProvisioningId(request);
+    if (provisioningId == null) return;
+
+    final result = await provisioning.provisioningStatus(provisioningId);
+    await result.fold(
+      onSuccess: (view) => _sendJson(response, HttpStatus.ok, view.toMap()),
+      onFailure: (error) => _sendError(response, error),
+    );
+  }
+
+  Future<void> _handleProvisioningPending(HttpRequest request) async {
+    final response = request.response;
+    final provisioning = _provisioning;
+    if (provisioning == null) {
+      await _sendProvisioningUnavailable(response);
+      return;
+    }
+
+    final result = await provisioning.pendingRequests();
+    await result.fold(
+      onSuccess: (views) => _sendJson(response, HttpStatus.ok, {
+        'pending': <Object?>[for (final view in views) view.toMap()],
+      }),
+      onFailure: (error) => _sendError(response, error),
+    );
+  }
+
+  Future<void> _handleProvisioningConfirm(HttpRequest request) async {
+    final response = request.response;
+    final provisioning = _provisioning;
+    if (provisioning == null) {
+      await _sendProvisioningUnavailable(response);
+      return;
+    }
+
+    final json = await _readJson(request);
+    if (json is Failure<Map<String, dynamic>>) {
+      await _sendError(response, json.error);
+      return;
+    }
+    final body = (json as Success<Map<String, dynamic>>).value;
+    final provisioningId = _readNonEmpty(body['provisioning_id']);
+    final rawData = body['data'];
+    if (provisioningId == null || rawData is! Map) {
+      await _sendError(response, const InvalidOperation(_invalidRequestCode));
+      return;
+    }
+    final data = TrustProvisioningData.fromMap(<String, dynamic>{
+      for (final entry in rawData.entries) '${entry.key}': entry.value,
+    });
+    if (data == null) {
+      await _sendError(response, const InvalidOperation(_invalidRequestCode));
+      return;
+    }
+
+    final result = await provisioning.confirmRequest(
+      provisioningId: provisioningId,
+      data: data,
+    );
+    await result.fold(
+      onSuccess: (view) => _sendJson(response, HttpStatus.ok, view.toMap()),
+      onFailure: (error) => _sendError(response, error),
+    );
+  }
+
+  Future<void> _handleProvisioningApply(HttpRequest request) async {
+    final response = request.response;
+    final provisioning = _provisioning;
+    final applier = _provisioningApplier;
+    if (provisioning == null || applier == null) {
+      await _sendProvisioningUnavailable(response);
+      return;
+    }
+
+    final json = await _readJson(request);
+    if (json is Failure<Map<String, dynamic>>) {
+      await _sendError(response, json.error);
+      return;
+    }
+    final body = (json as Success<Map<String, dynamic>>).value;
+    final provisioningId = _readNonEmpty(body['provisioning_id']);
+    final deviceId = _readNonEmpty(body['device_id']);
+    if (provisioningId == null || deviceId == null) {
+      await _sendError(response, const InvalidOperation(_invalidRequestCode));
+      return;
+    }
+
+    final status = await provisioning.provisioningStatus(provisioningId);
+    if (status is Failure<ProvisioningStatusView>) {
+      await _sendError(response, status.error);
+      return;
+    }
+    final view = (status as Success<ProvisioningStatusView>).value;
+    switch (view.state) {
+      case ProvisioningState.pending:
+        await _sendJson(response, HttpStatus.ok, <String, Object?>{
+          'provisioning_id': provisioningId,
+          'state': 'pending',
+          'applied_kinds': const <String>[],
+          'missing_kinds': <String>[
+            for (final kind in view.missingKinds) kind.wireName,
+          ],
+          'expires_at': view.expiresAt.toUtc().toIso8601String(),
+        });
+        return;
+      case ProvisioningState.rejected:
+        await _sendJson(response, HttpStatus.ok, <String, Object?>{
+          'provisioning_id': provisioningId,
+          'state': 'rejected',
+          'applied_kinds': const <String>[],
+          'missing_kinds': <String>[
+            for (final kind in view.missingKinds) kind.wireName,
+          ],
+          'expires_at': view.expiresAt.toUtc().toIso8601String(),
+        });
+        return;
+      case ProvisioningState.expired:
+        await _sendJson(response, HttpStatus.ok, <String, Object?>{
+          'provisioning_id': provisioningId,
+          'state': 'expired',
+          'applied_kinds': const <String>[],
+          'missing_kinds': <String>[
+            for (final kind in view.missingKinds) kind.wireName,
+          ],
+          'expires_at': view.expiresAt.toUtc().toIso8601String(),
+        });
+        return;
+      case ProvisioningState.ready:
+        final data = view.data;
+        if (data == null) {
+          await _sendError(
+            response,
+            const InvalidOperation(TrustProvisioningErrorCodes.invalid),
+          );
+          return;
+        }
+        final applied = await applier.execute(
+          ApplyTrustProvisioningInput(deviceId: deviceId, data: data),
+        );
+        switch (applied) {
+          case ApplyTrustProvisioningSuccess(
+            :final appliedKinds,
+            :final ssid,
+            :final bluetoothAddress,
+          ):
+            await provisioning.acknowledge(provisioningId);
+            await _sendJson(response, HttpStatus.ok, <String, Object?>{
+              'provisioning_id': provisioningId,
+              'state': 'applied',
+              'applied_kinds': <String>[
+                for (final kind in appliedKinds) kind.wireName,
+              ],
+              'missing_kinds': <String>[
+                for (final kind in view.missingKinds) kind.wireName,
+              ],
+              'expires_at': view.expiresAt.toUtc().toIso8601String(),
+              'ssid': ?ssid,
+              'bluetooth_address': ?bluetoothAddress,
+            });
+          case ApplyTrustProvisioningFailed(:final error):
+            // El estado listo queda retenido para que el operador reintente.
+            await _sendError(response, error);
+        }
+        return;
+    }
+  }
+
+  Future<void> _handleProvisioningReject(HttpRequest request) async {
+    final response = request.response;
+    final provisioning = _provisioning;
+    if (provisioning == null) {
+      await _sendProvisioningUnavailable(response);
+      return;
+    }
+
+    final provisioningId = await _readProvisioningId(request);
+    if (provisioningId == null) return;
+
+    final result = await provisioning.rejectRequest(provisioningId);
+    await result.fold(
+      onSuccess: (view) => _sendJson(response, HttpStatus.ok, view.toMap()),
+      onFailure: (error) => _sendError(response, error),
+    );
+  }
+
+  Future<String?> _readProvisioningId(HttpRequest request) async {
+    final json = await _readJson(request);
+    if (json is Failure<Map<String, dynamic>>) {
+      await _sendError(request.response, json.error);
+      return null;
+    }
+    final provisioningId = _readNonEmpty(
+      (json as Success<Map<String, dynamic>>).value['provisioning_id'],
+    );
+    if (provisioningId == null) {
+      await _sendError(
+        request.response,
+        const InvalidOperation(_invalidRequestCode),
+      );
+      return null;
+    }
+    return provisioningId;
+  }
+
+  static List<ProvisioningKind>? _readProvisioningKinds(Object? raw) {
+    if (raw is! List) return null;
+    final kinds = <ProvisioningKind>[];
+    for (final item in raw) {
+      if (item is! String) return null;
+      final kind = ProvisioningKind.tryParse(item);
+      if (kind == null || kinds.contains(kind)) return null;
+      kinds.add(kind);
+    }
+    return kinds;
+  }
+
+  PairingTransport _provisioningTransport(HttpRequest request) {
+    final remote = request.connectionInfo?.remoteAddress;
+    final loopback = remote?.isLoopback ?? false;
+    if (loopback && request.headers.value(_transportHeader) == 'bt') {
+      return PairingTransport.bt;
+    }
+    return PairingTransport.http;
+  }
+
+  static Future<void> _sendProvisioningUnavailable(HttpResponse response) =>
+      _sendJson(response, HttpStatus.serviceUnavailable, <String, Object?>{
+        'error': <String, Object?>{
+          'code': _provisioningUnavailableCode,
+          'message': 'Aprovisionamiento no disponible.',
+        },
+      });
+
   Future<void> _handleAdmin(HttpRequest request) async {
     final response = request.response;
     final method = request.method;
@@ -330,6 +722,17 @@ final class TrustHttpServer {
       return;
     }
 
+    if (method == 'GET' && path == '/trust/transport') {
+      await _sendJson(response, HttpStatus.ok, <String, Object?>{
+        'ok': true,
+        'http_port': port,
+        'bluetooth_address': await _localBluetoothAddress(),
+        'bluetooth_channel': 2,
+        'bluetooth_bridge': _bluetoothBridgeRunning?.call() ?? false,
+      });
+      return;
+    }
+
     if (method == 'GET' && path == '/trust/devices') {
       final devices = await _engine.listDevices();
       await devices.fold(
@@ -338,6 +741,24 @@ final class TrustHttpServer {
         }),
         onFailure: (error) => _sendError(response, error),
       );
+      return;
+    }
+
+    if (method == 'GET' && path == '/trust/bluetooth/devices') {
+      await _sendJson(response, HttpStatus.ok, <String, Object?>{
+        'devices': <Object?>[
+          for (final peer in await _bluetoothPeers.list()) peer.toMap(),
+        ],
+      });
+      return;
+    }
+
+    if (method == 'POST' && path == '/trust/bluetooth/scan') {
+      await _sendJson(response, HttpStatus.ok, <String, Object?>{
+        'devices': <Object?>[
+          for (final peer in await _bluetoothPeers.scan()) peer.toMap(),
+        ],
+      });
       return;
     }
 
@@ -536,6 +957,31 @@ final class TrustHttpServer {
       return;
     }
 
+    if (method == 'POST' && path == '/trust/provisioning/start') {
+      await _handleProvisioningStart(request);
+      return;
+    }
+    if (method == 'POST' && path == '/trust/provisioning/poll') {
+      await _handleProvisioningPoll(request);
+      return;
+    }
+    if (method == 'GET' && path == '/trust/provisioning/pending') {
+      await _handleProvisioningPending(request);
+      return;
+    }
+    if (method == 'POST' && path == '/trust/provisioning/confirm') {
+      await _handleProvisioningConfirm(request);
+      return;
+    }
+    if (method == 'POST' && path == '/trust/provisioning/reject') {
+      await _handleProvisioningReject(request);
+      return;
+    }
+    if (method == 'POST' && path == '/trust/provisioning/apply') {
+      await _handleProvisioningApply(request);
+      return;
+    }
+
     await _sendError(response, const NotFound(_routeNotFoundCode));
   }
 
@@ -577,13 +1023,16 @@ final class TrustHttpServer {
 
   /// Endpoints propios publicados al peer: primero el `Host` de la petición y
   /// luego las IPv4 locales, sin duplicados.
+  ///
+  /// El `Host` se descarta si es loopback: una petición que entra por el
+  /// puente Bluetooth puede traer `127.0.0.1`, que no sirve al peer.
   Future<List<TrustedEndpoint>> _responderEndpoints(HttpRequest request) async {
     final endpoints = <TrustedEndpoint>[];
 
     final hostHeader = request.headers.value(HttpHeaders.hostHeader);
     if (hostHeader != null) {
       final uri = Uri.tryParse('http://$hostHeader');
-      if (uri != null && uri.host.isNotEmpty) {
+      if (uri != null && uri.host.isNotEmpty && !_isLoopbackHost(uri.host)) {
         endpoints.add(
           TrustedEndpoint(
             transport: PairingTransport.http,
@@ -599,20 +1048,35 @@ final class TrustHttpServer {
     return _dedupeEndpoints(endpoints);
   }
 
-  /// IPv4 locales no link-local, con el puerto real del servidor.
+  /// IPv4 locales no virtuales, con el puerto real del servidor.
+  ///
+  /// Las interfaces con ruta default van primero para que el peer use la ruta
+  /// que realmente lo alcanza. Al final se publica, si existe, la MAC local de
+  /// Bluetooth: todavía no habilita el transporte, solo deja el endpoint listo.
   Future<List<TrustedEndpoint>> _localEndpoints() async {
     final server = _server;
     if (server == null) return const <TrustedEndpoint>[];
+
+    // Sin `/proc/net/route` se cae a la lista de interfaces sin ordenar.
+    final defaultInterfaces = await _defaultRouteInterfaces();
     try {
       final interfaces = await NetworkInterface.list(
         type: InternetAddressType.IPv4,
         includeLoopback: false,
       );
+      final ordered = <NetworkInterface>[
+        for (final interface in interfaces)
+          if (defaultInterfaces.contains(interface.name)) interface,
+        for (final interface in interfaces)
+          if (!defaultInterfaces.contains(interface.name)) interface,
+      ];
+
       final endpoints = <TrustedEndpoint>[];
       var priority = 0;
-      for (final interface in interfaces) {
+      for (final interface in ordered) {
+        if (_isVirtualInterface(interface.name)) continue;
         for (final address in interface.addresses) {
-          if (address.address.startsWith('169.254.')) continue;
+          if (_isUnusableAddress(address.address)) continue;
           endpoints.add(
             TrustedEndpoint(
               transport: PairingTransport.http,
@@ -624,6 +1088,17 @@ final class TrustHttpServer {
           priority++;
         }
       }
+
+      final mac = await _localBluetoothAddress();
+      if (mac != null) {
+        endpoints.add(
+          TrustedEndpoint(
+            transport: PairingTransport.bt,
+            host: mac,
+            priority: 0,
+          ),
+        );
+      }
       return endpoints;
     } on Object catch (error) {
       _logger.warning(
@@ -633,6 +1108,210 @@ final class TrustHttpServer {
       );
       return const <TrustedEndpoint>[];
     }
+  }
+
+  /// Nombres de interfaz con ruta default (`00000000/00000000`) en
+  /// `/proc/net/route`; vacío si el archivo no está o no se puede leer.
+  Future<Set<String>> _defaultRouteInterfaces() async {
+    try {
+      final content = await File('/proc/net/route').readAsString();
+      final defaults = <String>{};
+      for (final line in content.split('\n').skip(1)) {
+        final fields = line.trim().split(RegExp(r'\s+'));
+        if (fields.length < 8) continue;
+        final interface = fields[0];
+        final destination = fields[1];
+        final mask = fields[7];
+        if (interface.isEmpty) continue;
+        if (destination == '00000000' && mask == '00000000') {
+          defaults.add(interface);
+        }
+      }
+      return defaults;
+    } on Object catch (error) {
+      _logger.warning(
+        'trust_server.route_table_failed',
+        'No se pudo leer la tabla de rutas local.',
+        data: <String, Object?>{'error': '$error'},
+      );
+      return const <String>{};
+    }
+  }
+
+  /// MAC del adaptador Bluetooth local, si existe y es válida.
+  ///
+  /// Este kernel no expone `/sys/class/bluetooth/hci0/address`, así que además
+  /// de sysfs se consulta `hciconfig`, `bluetoothctl` y el directorio de
+  /// controladores de BlueZ. Todos los caminos son best-effort y la MAC se
+  /// cachea [bluetoothAddressTtl] para no repetir procesos en cada petición.
+  Future<String?> _localBluetoothAddress() async {
+    final cached = _bluetoothAddress;
+    final resolvedAt = _bluetoothAddressResolvedAt;
+    if (cached != null &&
+        resolvedAt != null &&
+        DateTime.now().difference(resolvedAt) < bluetoothAddressTtl) {
+      return cached;
+    }
+
+    final mac = await _resolveBluetoothAddress();
+    _bluetoothAddress = mac;
+    _bluetoothAddressResolvedAt = mac == null ? null : DateTime.now();
+    return mac;
+  }
+
+  Future<String?> _resolveBluetoothAddress() async {
+    for (final path in _bluetoothAddressPaths) {
+      final mac = await _readMacFile(path);
+      if (mac != null) return mac;
+    }
+
+    final fromHciconfig = await _runAndParseAddress('hciconfig', const <String>[
+      'hci0',
+    ], const Duration(seconds: 2));
+    if (fromHciconfig != null) return fromHciconfig;
+
+    final fromBluetoothctl = await _runAndParseAddress(
+      'bluetoothctl',
+      const <String>['show'],
+      const Duration(seconds: 3),
+    );
+    if (fromBluetoothctl != null) return fromBluetoothctl;
+
+    return _firstBluetoothControllerDirectory();
+  }
+
+  Future<String?> _readMacFile(String path) async {
+    try {
+      final value = (await File(path).readAsString()).trim();
+      return _isValidMac(value) ? value : null;
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Ejecuta un binario directo (sin shell) y parsea la MAC de su salida.
+  Future<String?> _runAndParseAddress(
+    String executable,
+    List<String> arguments,
+    Duration timeout,
+  ) async {
+    try {
+      final result = await Process.run(
+        executable,
+        arguments,
+        stdoutEncoding: utf8,
+        stderrEncoding: utf8,
+      ).timeout(timeout);
+      final stdoutText = result.stdout;
+      final stderrText = result.stderr;
+      return parseBluetoothAddress(
+        '${stdoutText is String ? stdoutText : ''}\n'
+        '${stderrText is String ? stderrText : ''}',
+      );
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Primer directorio de controlador en `/var/lib/bluetooth` (su nombre es la
+  /// MAC). Requiere root; si no se puede leer devuelve `null`.
+  Future<String?> _firstBluetoothControllerDirectory() async {
+    try {
+      final entries = await Directory(_bluetoothStorePath)
+          .list(followLinks: false)
+          .toList();
+      final names = <String>[
+        for (final entry in entries)
+          if (entry is Directory) _basename(entry.path),
+      ]..sort();
+      for (final name in names) {
+        if (_isValidMac(name)) return name;
+      }
+    } on Object {
+      return null;
+    }
+    return null;
+  }
+
+  static String _basename(String path) {
+    final index = path.lastIndexOf('/');
+    return index < 0 ? path : path.substring(index + 1);
+  }
+
+  /// Extrae la primera MAC reconocible de la salida de `hciconfig` o
+  /// `bluetoothctl`; `null` si no hay ninguna válida.
+  static String? parseBluetoothAddress(String output) {
+    for (final pattern in <RegExp>[
+      _bdAddressPattern,
+      _controllerAddressPattern,
+      _addressFieldPattern,
+    ]) {
+      final address = pattern.firstMatch(output)?.group(1);
+      if (address != null && _isValidMac(address)) return address;
+    }
+    return null;
+  }
+
+  static final RegExp _bdAddressPattern = RegExp(
+    r'BD Address:[ \t]*([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})(?![0-9A-Fa-f:])',
+  );
+
+  static final RegExp _controllerAddressPattern = RegExp(
+    r'Controller\s+([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})(?![0-9A-Fa-f:])',
+  );
+
+  static final RegExp _addressFieldPattern = RegExp(
+    r'Address:[ \t]*([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})(?![0-9A-Fa-f:])',
+  );
+
+  static bool _isValidMac(String value) => _macPattern.hasMatch(value);
+
+  static const List<String> _bluetoothAddressPaths = <String>[
+    '/sys/class/bluetooth/hci0/address',
+    '/sys/class/bluetooth/hci0/bdaddr',
+  ];
+
+  static const String _bluetoothStorePath = '/var/lib/bluetooth';
+
+  /// Tiempo que se reutiliza una MAC resuelta antes de volver a consultarla.
+  static const Duration bluetoothAddressTtl = Duration(seconds: 30);
+
+  static final RegExp _macPattern = RegExp(
+    r'^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}$',
+  );
+
+  static const List<String> _virtualInterfacePrefixes = <String>[
+    'lo',
+    'docker',
+    'veth',
+    'virbr',
+    'br-',
+    'cni',
+    'flannel',
+    'kube',
+    'tun',
+    'tap',
+    'wg',
+    'tailscale',
+    'zt',
+    'lxc',
+    'lxd',
+  ];
+
+  static bool _isVirtualInterface(String name) =>
+      _virtualInterfacePrefixes.any(name.startsWith);
+
+  static bool _isUnusableAddress(String address) =>
+      address.startsWith('169.254.') ||
+      address.startsWith('127.') ||
+      address == '0.0.0.0';
+
+  static bool _isLoopbackHost(String host) {
+    final value = host.trim().toLowerCase();
+    return value == 'localhost' ||
+        value == '::1' ||
+        value.startsWith('127.') ||
+        value.startsWith('::ffff:127.');
   }
 
   static List<TrustedEndpoint> _dedupeEndpoints(
@@ -652,13 +1331,36 @@ final class TrustHttpServer {
     final token = _token;
     if (token == null) return false;
     final header = request.headers.value(HttpHeaders.authorizationHeader);
-    return header == 'Bearer $token';
+    if (header == null) return false;
+    return _constantTimeEquals(header, 'Bearer $token');
+  }
+
+  static bool _isLoopback(HttpRequest request) {
+    final address = request.connectionInfo?.remoteAddress;
+    return address?.isLoopback ?? false;
+  }
+
+  /// Comparación de tokens sin cortocircuito por el primer byte distinto.
+  static bool _constantTimeEquals(String left, String right) {
+    final a = utf8.encode(left);
+    final b = utf8.encode(right);
+    final max = a.length > b.length ? a.length : b.length;
+    var diff = a.length ^ b.length;
+    for (var index = 0; index < max; index++) {
+      final av = index < a.length ? a[index] : 0;
+      final bv = index < b.length ? b[index] : 0;
+      diff |= av ^ bv;
+    }
+    return diff == 0;
   }
 
   static bool _isAdminPath(String method, String path) {
     if (method == 'GET') {
       return path == '/trust/identity' ||
+          path == '/trust/transport' ||
           path == '/trust/devices' ||
+          path == '/trust/bluetooth/devices' ||
+          path == '/trust/provisioning/pending' ||
           path == '/trust/pairing/pending' ||
           path == '/trust/pairing/status' ||
           path == '/trust/events';
@@ -669,6 +1371,12 @@ final class TrustHttpServer {
           path == '/trust/pairing/local-confirm' ||
           path == '/trust/pairing/local-reject' ||
           path == '/trust/pairing/local-cancel' ||
+          path == '/trust/bluetooth/scan' ||
+          path == '/trust/provisioning/start' ||
+          path == '/trust/provisioning/poll' ||
+          path == '/trust/provisioning/confirm' ||
+          path == '/trust/provisioning/reject' ||
+          path == '/trust/provisioning/apply' ||
           path == '/trust/ping/start';
     }
     if (method == 'DELETE') return _deviceIdFromPath(path) != null;

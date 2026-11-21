@@ -54,6 +54,7 @@ import 'package:dry_devil/modules/control_api/services/operations/i_operation_re
 import 'package:dry_devil/modules/control_api/services/operations/nmap_scan_operation.dart';
 import 'package:dry_devil/modules/control_api/services/operations/operation_registry.dart';
 import 'package:dry_devil/modules/control_api/services/operations/system_ping_operation.dart';
+import 'package:dry_devil/modules/control_api/services/operations/trusted_devices/trusted_devices_operations.dart';
 import 'package:dry_devil/modules/control_api/services/operations/wifi/wifi_connect_operation.dart';
 import 'package:dry_devil/modules/control_api/services/operations/wifi/wifi_disconnect_operation.dart';
 import 'package:dry_devil/modules/control_api/services/operations/wifi/wifi_forget_operation.dart';
@@ -90,8 +91,13 @@ import 'package:dry_devil/modules/remote_ui/screens/history_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/nmap_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/settings_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/sharing_ui_screen.dart';
+import 'package:dry_devil/modules/remote_ui/screens/trusted_devices_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/wifi_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/services/i_remote_ui_service.dart';
+import 'package:dry_devil/modules/trusted_devices/domain/usecases/apply_trust_provisioning/apply_trust_provisioning_use_case.dart';
+import 'package:dry_devil/modules/trusted_devices/domain/usecases/trusted_devices_client/trusted_devices_client.dart';
+import 'package:dry_devil/modules/trusted_devices/repositories/trusted_devices/trusted_devices_repository.dart';
+import 'package:dry_devil/modules/trusted_devices/services/trust_http/trust_http_api.dart';
 import 'package:dry_devil/modules/remote_ui/services/remote_ui_service.dart';
 import 'package:dry_devil/modules/remote_ui/services/ui_screen_registry.dart';
 import 'package:dry_devil/modules/sharing/services/artifacts/i_artifact_transfer_service.dart';
@@ -103,6 +109,8 @@ import 'package:dry_devil/modules/wifi_client/domain/usecases/forget_wifi_networ
 import 'package:dry_devil/modules/wifi_client/domain/usecases/forget_wifi_network/i_forget_wifi_network_use_case.dart';
 import 'package:dry_devil/modules/wifi_client/domain/usecases/load_wifi_status/i_load_wifi_status_use_case.dart';
 import 'package:dry_devil/modules/wifi_client/domain/usecases/load_wifi_status/load_wifi_status_use_case.dart';
+import 'package:dry_devil/modules/wifi_client/domain/usecases/read_wifi_profile_secret/i_read_wifi_profile_secret_use_case.dart';
+import 'package:dry_devil/modules/wifi_client/domain/usecases/read_wifi_profile_secret/read_wifi_profile_secret_use_case.dart';
 import 'package:dry_devil/modules/wifi_client/domain/usecases/scan_wifi_networks/i_scan_wifi_networks_use_case.dart';
 import 'package:dry_devil/modules/wifi_client/domain/usecases/scan_wifi_networks/scan_wifi_networks_use_case.dart';
 import 'package:dry_devil/modules/wifi_client/repositories/wifi_client/wifi_client_repository.dart';
@@ -113,6 +121,7 @@ final class WifiClientUseCases {
   const WifiClientUseCases({
     required this.scanNetworks,
     required this.loadStatus,
+    required this.readProfileSecret,
     required this.connect,
     required this.disconnect,
     required this.forget,
@@ -120,6 +129,7 @@ final class WifiClientUseCases {
 
   final IScanWifiNetworksUseCase scanNetworks;
   final ILoadWifiStatusUseCase loadStatus;
+  final IReadWifiProfileSecretUseCase readProfileSecret;
   final IConnectWifiNetworkUseCase connect;
   final IDisconnectWifiUseCase disconnect;
   final IForgetWifiNetworkUseCase forget;
@@ -133,6 +143,7 @@ final class RemoteUiBundle {
     required this.shutdown,
     required this.artifacts,
     required this.wifiClient,
+    required this.trustedDevicesClient,
     required this.trustedIdentity,
     this.trustedDevices,
   });
@@ -142,6 +153,9 @@ final class RemoteUiBundle {
   final IAppShutdownCoordinator shutdown;
   final IArtifactTransferService artifacts;
   final WifiClientUseCases wifiClient;
+
+  /// Cliente local de confianza compartido por catálogo y SDUI.
+  final TrustedDevicesClient trustedDevicesClient;
   final TrustedIdentityBundle trustedIdentity;
 
   /// Grafo de "Dispositivos de confianza"; el servidor no se arranca acá.
@@ -243,17 +257,6 @@ RemoteUiBundle buildRemoteUiBundle({
     rootPath: '$dataDir/dry_devil',
   );
 
-  // Dispositivos de confianza: mismo grafo y raíz que la identidad. Construir
-  // el bundle no abre el socket; el daemon decide cuándo llamar a `start()`.
-  final trustedDevices = buildTrustedDevicesBundle(
-    identity: trustedIdentity.service,
-    crypto: trustedIdentity.crypto,
-    store: const HiveTrustedDevicesStore(),
-    rootPath: '$dataDir/dry_devil',
-    port: 8768,
-    logger: logger,
-  );
-
   // Bettercap
   const bettercapStore = HiveBettercapStore();
   const bettercapApiClientFactory = BettercapApiClientFactory();
@@ -335,15 +338,50 @@ RemoteUiBundle buildRemoteUiBundle({
     processRunner: processRunner,
   );
   final wifiClientService = WifiClientService(repository: wifiClientRepository);
+  final readWifiProfileSecret = ReadWifiProfileSecretUseCase(
+    service: wifiClientService,
+  );
   final wifiClient = WifiClientUseCases(
     scanNetworks: ScanWifiNetworksUseCase(service: wifiClientService),
     loadStatus: LoadWifiStatusUseCase(service: wifiClientService),
+    readProfileSecret: readWifiProfileSecret,
     connect: ConnectWifiNetworkUseCase(
       service: wifiClientService,
       monitorModeManager: monitorModeManager,
     ),
     disconnect: DisconnectWifiUseCase(service: wifiClientService),
     forget: ForgetWifiNetworkUseCase(service: wifiClientService),
+  );
+
+  // Dispositivos de confianza: mismo grafo y raíz que la identidad. Construir
+  // el bundle no abre el socket; el daemon decide cuándo llamar a `start()`.
+  final trustRepository = TrustedDevicesRepository(
+    store: const HiveTrustedDevicesStore(),
+    logger: logger,
+  );
+  final provisioningApplier = ApplyTrustProvisioningUseCase(
+    connectWifi: wifiClient.connect,
+    devices: trustRepository,
+  );
+  final trustedDevices = buildTrustedDevicesBundle(
+    identity: trustedIdentity.service,
+    crypto: trustedIdentity.crypto,
+    store: const HiveTrustedDevicesStore(),
+    repository: trustRepository,
+    provisioningApplier: provisioningApplier,
+    rootPath: '$dataDir/dry_devil',
+    port: 8768,
+    logger: logger,
+  );
+  final trustedDevicesClient = TrustedDevicesClient(
+    api: TrustHttpApi(logger: logger),
+    longRunningApi: TrustHttpApi(
+      timeout: const Duration(seconds: 30),
+      logger: logger,
+    ),
+    adminTokens: trustedDevices.adminTokens,
+    baseUri: Uri.parse('http://127.0.0.1:8768'),
+    logger: logger,
   );
 
   // Campo
@@ -401,6 +439,11 @@ RemoteUiBundle buildRemoteUiBundle({
         disconnect: wifiClient.disconnect,
         forget: wifiClient.forget,
       ),
+      trustedDevices: TrustedDevicesUiScreen(
+        client: trustedDevicesClient,
+        loadStatus: wifiClient.loadStatus,
+        readProfileSecret: wifiClient.readProfileSecret,
+      ),
     ),
   );
 
@@ -421,6 +464,7 @@ RemoteUiBundle buildRemoteUiBundle({
     DosStopOperation(dosService),
     DosHistoryOperation(dosService),
     ...sharingGraph.operations,
+    ...trustedDevicesOperations(trustedDevicesClient),
   ]);
 
   return RemoteUiBundle(
@@ -429,6 +473,7 @@ RemoteUiBundle buildRemoteUiBundle({
     shutdown: shutdown,
     artifacts: sharingGraph.artifacts,
     wifiClient: wifiClient,
+    trustedDevicesClient: trustedDevicesClient,
     trustedIdentity: trustedIdentity,
     trustedDevices: trustedDevices,
   );

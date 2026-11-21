@@ -5,12 +5,26 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/cubit/trusted_devices_state.dart';
+import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/trusted_devices_error_message.dart';
 import 'package:dry_devil/modules/trusted_devices/domain/usecases/trusted_devices_client/trusted_devices_client.dart';
+import 'package:dry_devil/modules/trusted_devices/entities/bt_peer.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/pairing_session.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/trust_event.dart';
+import 'package:dry_devil/modules/trusted_devices/entities/trust_provisioning_data.dart';
+import 'package:dry_devil/modules/trusted_devices/entities/trust_provisioning_views.dart';
+import 'package:dry_devil/modules/trusted_devices/entities/trust_transport_info.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/trusted_device.dart';
 import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pairing_domains.dart';
 import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pairing_role.dart';
+import 'package:dry_devil/modules/trusted_devices/services/trust_protocol/trust_provisioning_payloads.dart';
+import 'package:dry_devil/modules/wifi_client/domain/usecases/load_wifi_status/i_load_wifi_status_use_case.dart';
+import 'package:dry_devil/modules/wifi_client/domain/usecases/load_wifi_status/input_output/load_wifi_status/load_wifi_status_input.dart';
+import 'package:dry_devil/modules/wifi_client/domain/usecases/load_wifi_status/input_output/load_wifi_status/load_wifi_status_output.dart';
+import 'package:dry_devil/modules/wifi_client/domain/usecases/read_wifi_profile_secret/i_read_wifi_profile_secret_use_case.dart';
+import 'package:dry_devil/modules/wifi_client/domain/usecases/read_wifi_profile_secret/input_output/read_wifi_profile_secret/read_wifi_profile_secret_input.dart';
+import 'package:dry_devil/modules/wifi_client/domain/usecases/read_wifi_profile_secret/input_output/read_wifi_profile_secret/read_wifi_profile_secret_output.dart';
+import 'package:dry_devil/modules/wifi_client/entities/wifi_profile_secret.dart';
+import 'package:dry_devil/modules/wifi_client/entities/wifi_status.dart';
 
 /// Coordina la UI de dispositivos de confianza contra la API local del daemon.
 ///
@@ -20,23 +34,36 @@ import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pair
 final class TrustedDevicesCubit extends Cubit<TrustedDevicesState> {
   TrustedDevicesCubit({
     required TrustedDevicesClient client,
+    ILoadWifiStatusUseCase? loadWifiStatus,
+    IReadWifiProfileSecretUseCase? readWifiProfileSecret,
     Duration pollInterval = const Duration(seconds: 1),
   }) : _client = client,
+       _loadWifiStatus = loadWifiStatus,
+       _readWifiProfileSecret = readWifiProfileSecret,
        _pollInterval = pollInterval,
        super(const TrustedDevicesState());
 
   final TrustedDevicesClient _client;
+  final ILoadWifiStatusUseCase? _loadWifiStatus;
+  final IReadWifiProfileSecretUseCase? _readWifiProfileSecret;
   final Duration _pollInterval;
 
   Timer? _pollTimer;
   Timer? _bannerTimer;
   bool _started = false;
   bool _polling = false;
+  bool _provisioningPolling = false;
 
   static const String _unavailable =
       'El motor de confianza no está disponible.';
   static const String _pairedNotice = 'Dispositivo vinculado.';
   static const String _waitingPeerNotice = 'Esperando al otro dispositivo…';
+  static const String _provisioningRequestedNotice =
+      'Pedido de aprovisionamiento enviado.';
+  static const String _provisioningAppliedNotice =
+      'Aprovisionamiento aplicado; el pareo quedó completo.';
+  static const String _provisioningRejectedNotice =
+      'El otro dispositivo rechazó el aprovisionamiento.';
 
   static const Set<TrustEventKind> _bannerKinds = <TrustEventKind>{
     TrustEventKind.pingReceived,
@@ -47,12 +74,17 @@ final class TrustedDevicesCubit extends Cubit<TrustedDevicesState> {
   };
 
   /// Carga inicial idempotente y arranque del sondeo periódico.
+  ///
+  /// Se puede volver a llamar para reintentar cuando el daemon no responde:
+  /// el timer se crea una sola vez y el estado ocupado evita solapamientos.
   Future<void> load() async {
-    if (isClosed || _started) {
+    if (isClosed || state.busy) {
       return;
     }
-    _started = true;
-    _pollTimer = Timer.periodic(_pollInterval, (_) => unawaited(_poll()));
+    if (!_started) {
+      _started = true;
+      _pollTimer = Timer.periodic(_pollInterval, (_) => unawaited(_poll()));
+    }
 
     emit(state.copyWith(busy: true, error: null, notice: null));
 
@@ -94,6 +126,244 @@ final class TrustedDevicesCubit extends Cubit<TrustedDevicesState> {
       return;
     }
     emit(state.copyWith(peerPort: port, error: null, notice: null));
+  }
+
+  /// Carga los pares que ya conoce BlueZ; con [scan] hace un escaneo corto.
+  Future<void> loadBluetoothPeers({bool scan = false}) async {
+    if (isClosed || state.bluetoothPeersLoading) {
+      return;
+    }
+
+    emit(
+      state.copyWith(bluetoothPeersLoading: true, bluetoothPeersError: null),
+    );
+
+    final result = scan
+        ? await _client.scanBluetoothPeers()
+        : await _client.listBluetoothPeers();
+    if (isClosed) {
+      return;
+    }
+
+    final peers = result.valueOrNull;
+    if (peers == null) {
+      emit(
+        state.copyWith(
+          bluetoothPeersLoading: false,
+          bluetoothPeersError: trustedDevicesErrorMessage(
+            result.errorOrNull,
+            fallback: 'No se pudo listar Bluetooth.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    emit(
+      state.copyWith(
+        bluetoothPeers: peers,
+        bluetoothPeersLoading: false,
+        bluetoothPeersError: null,
+      ),
+    );
+  }
+
+  /// Elige un par Bluetooth y completa el formulario con su MAC.
+  void selectBluetoothPeer(BtPeer peer) {
+    if (isClosed) {
+      return;
+    }
+    emit(
+      state.copyWith(
+        transport: TrustTransport.bluetooth,
+        peerAddress: peer.address,
+        error: null,
+        notice: null,
+      ),
+    );
+  }
+
+  /// Pide WiFi y Bluetooth al peer y arranca la consulta automática.
+  Future<void> completeDevice(TrustedDevice device) => requestProvisioning(
+    device,
+    kinds: const <ProvisioningKind>[
+      ProvisioningKind.wifi,
+      ProvisioningKind.bluetooth,
+    ],
+  );
+
+  /// Pide los [kinds] indicados al dispositivo. El peer debe aprobarlo.
+  Future<void> requestProvisioning(
+    TrustedDevice device, {
+    required List<ProvisioningKind> kinds,
+    PairingTransport? transport,
+  }) async {
+    if (isClosed || state.busy || kinds.isEmpty) return;
+
+    emit(
+      state.copyWith(
+        busy: true,
+        error: null,
+        notice: null,
+        provisioningApply: null,
+        provisioningPaused: false,
+      ),
+    );
+    final result = await _client.requestProvisioning(
+      deviceId: device.deviceId,
+      kinds: kinds,
+      transport: transport,
+    );
+    if (isClosed) return;
+
+    final view = result.valueOrNull;
+    if (view == null) {
+      emit(
+        state.copyWith(
+          busy: false,
+          error: trustedDevicesErrorMessage(
+            result.errorOrNull,
+            fallback: 'No se pudo pedir el aprovisionamiento.',
+          ),
+        ),
+      );
+      return;
+    }
+    emit(
+      state.copyWith(
+        busy: false,
+        provisioningOutgoing: view,
+        notice: _provisioningRequestedNotice,
+        error: null,
+      ),
+    );
+  }
+
+  /// Aprueba un pedido entrante y envía los datos cifrados al solicitante.
+  Future<bool> approveProvisioning(
+    ProvisioningPendingView pending,
+    TrustProvisioningData data,
+  ) async {
+    if (isClosed || state.busy) return false;
+
+    emit(state.copyWith(busy: true, error: null, notice: null));
+    final result = await _client.confirmProvisioning(
+      provisioningId: pending.provisioningId,
+      data: data,
+    );
+    if (isClosed) return false;
+
+    if (result.valueOrNull == null) {
+      emit(
+        state.copyWith(
+          busy: false,
+          error: trustedDevicesErrorMessage(
+            result.errorOrNull,
+            fallback: 'No se pudo aprobar el aprovisionamiento.',
+          ),
+        ),
+      );
+      return false;
+    }
+    emit(
+      state.copyWith(
+        busy: false,
+        provisioningPending: state.provisioningPending
+            .where((item) => item.provisioningId != pending.provisioningId)
+            .toList(growable: false),
+        notice: 'Aprovisionamiento aprobado y enviado.',
+        error: null,
+      ),
+    );
+    return true;
+  }
+
+  /// Rechaza un pedido entrante sin compartir datos.
+  Future<bool> rejectProvisioning(ProvisioningPendingView pending) async {
+    if (isClosed || state.busy) return false;
+
+    emit(state.copyWith(busy: true, error: null, notice: null));
+    final result = await _client.rejectProvisioning(pending.provisioningId);
+    if (isClosed) return false;
+
+    if (result.valueOrNull == null) {
+      emit(
+        state.copyWith(
+          busy: false,
+          error: trustedDevicesErrorMessage(
+            result.errorOrNull,
+            fallback: 'No se pudo rechazar el aprovisionamiento.',
+          ),
+        ),
+      );
+      return false;
+    }
+    emit(
+      state.copyWith(
+        busy: false,
+        provisioningPending: state.provisioningPending
+            .where((item) => item.provisioningId != pending.provisioningId)
+            .toList(growable: false),
+        notice: 'Pedido de aprovisionamiento rechazado.',
+        error: null,
+      ),
+    );
+    return true;
+  }
+
+  /// Reintenta aplicar el resultado listo después de un fallo local.
+  Future<void> retryProvisioning() async {
+    if (isClosed || state.provisioningOutgoing == null) return;
+    emit(state.copyWith(provisioningPaused: false, error: null, notice: null));
+    await _pollProvisioning();
+  }
+
+  /// Lee los perfiles guardados para que el operador elija cuál compartir.
+  Future<WifiStatus?> loadWifiProfiles() async {
+    final useCase = _loadWifiStatus;
+    if (useCase == null) return null;
+    final output = await useCase.execute(const LoadWifiStatusInput());
+    if (isClosed) return null;
+    return switch (output) {
+      LoadWifiStatusSuccess(:final status) => status,
+      LoadWifiStatusFailed(:final error) => () {
+        emit(
+          state.copyWith(
+            error: trustedDevicesErrorMessage(
+              error,
+              fallback: 'No se pudieron leer los perfiles WiFi.',
+            ),
+          ),
+        );
+        return null;
+      }(),
+    };
+  }
+
+  /// Lee la PSK de un perfil solo para cifrarla en la respuesta al peer.
+  Future<WifiProfileSecret?> readWifiProfileSecret(
+    String connectionName,
+  ) async {
+    final useCase = _readWifiProfileSecret;
+    if (useCase == null) return null;
+    final output = await useCase.execute(
+      ReadWifiProfileSecretInput(connectionName: connectionName),
+    );
+    if (isClosed) return null;
+    return switch (output) {
+      ReadWifiProfileSecretSuccess(:final secret) => secret,
+      ReadWifiProfileSecretFailed(:final error) => () {
+        emit(
+          state.copyWith(
+            error: trustedDevicesErrorMessage(
+              error,
+              fallback: 'No se pudo leer la clave del perfil WiFi.',
+            ),
+          ),
+        );
+        return null;
+      }(),
+    };
   }
 
   void selectPending(String? id) {
@@ -138,7 +408,10 @@ final class TrustedDevicesCubit extends Cubit<TrustedDevicesState> {
       emit(
         state.copyWith(
           busy: false,
-          error: result.errorOrNull?.message ?? 'No se pudo iniciar el pareo.',
+          error: trustedDevicesErrorMessage(
+            result.errorOrNull,
+            fallback: 'No se pudo iniciar el pareo.',
+          ),
         ),
       );
       return;
@@ -179,8 +452,10 @@ final class TrustedDevicesCubit extends Cubit<TrustedDevicesState> {
       emit(
         state.copyWith(
           busy: false,
-          error:
-              result.errorOrNull?.message ?? 'No se pudo confirmar el pareo.',
+          error: trustedDevicesErrorMessage(
+            result.errorOrNull,
+            fallback: 'No se pudo confirmar el pareo.',
+          ),
         ),
       );
       return;
@@ -233,7 +508,10 @@ final class TrustedDevicesCubit extends Cubit<TrustedDevicesState> {
     );
     if (view == null) {
       next = next.copyWith(
-        error: result.errorOrNull?.message ?? 'No se pudo cancelar el pareo.',
+        error: trustedDevicesErrorMessage(
+          result.errorOrNull,
+          fallback: 'No se pudo cancelar el pareo.',
+        ),
         notice: null,
       );
     }
@@ -258,9 +536,10 @@ final class TrustedDevicesCubit extends Cubit<TrustedDevicesState> {
       emit(
         state.copyWith(
           busy: false,
-          error:
-              result.errorOrNull?.message ??
-              'No se pudo desparejar el dispositivo.',
+          error: trustedDevicesErrorMessage(
+            result.errorOrNull,
+            fallback: 'No se pudo desvincular el dispositivo.',
+          ),
         ),
       );
       return;
@@ -274,8 +553,8 @@ final class TrustedDevicesCubit extends Cubit<TrustedDevicesState> {
             .toList(growable: false),
         error: null,
         notice: receipt.peerNotified
-            ? 'Dispositivo desparejado.'
-            : 'Desparejado localmente; el par no respondió.',
+            ? 'Dispositivo desvinculado.'
+            : 'Desvinculado localmente; el par no respondió.',
       ),
     );
   }
@@ -308,12 +587,19 @@ final class TrustedDevicesCubit extends Cubit<TrustedDevicesState> {
 
     final receipt = result.valueOrNull;
     if (receipt == null) {
-      emit(
-        state.copyWith(
-          pingingDeviceId: null,
-          error: result.errorOrNull?.message ?? 'El ping no obtuvo respuesta.',
-        ),
-      );
+      // Los fallos de transporte llegan por el banner de eventos del engine;
+      // no se copia el error crudo al DdAlert de la sección.
+      final error = result.errorOrNull;
+      final code = error?.code;
+      final localError =
+          code == 'trusted_device_not_found' ||
+              code == 'trusted_endpoint_missing'
+          ? trustedDevicesErrorMessage(
+              error,
+              fallback: 'El ping no obtuvo respuesta.',
+            )
+          : null;
+      emit(state.copyWith(pingingDeviceId: null, error: localError));
       return;
     }
 
@@ -382,8 +668,92 @@ final class TrustedDevicesCubit extends Cubit<TrustedDevicesState> {
       }
 
       await _pollEvents();
+      await _pollProvisioning();
     } finally {
       _polling = false;
+    }
+  }
+
+  Future<void> _pollProvisioning() async {
+    if (_provisioningPolling || isClosed || state.provisioningPaused) return;
+    final outgoing = state.provisioningOutgoing;
+    if (outgoing == null) return;
+
+    _provisioningPolling = true;
+    try {
+      final result = await _client.applyProvisioning(
+        provisioningId: outgoing.provisioningId,
+        deviceId: outgoing.deviceId,
+      );
+      if (isClosed) return;
+
+      final view = result.valueOrNull;
+      if (view == null) {
+        final code = result.errorOrNull?.code;
+        if (code == 'trust_provisioning_not_found' ||
+            code == 'trust_provisioning_expired') {
+          emit(
+            state.copyWith(
+              provisioningOutgoing: null,
+              provisioningPaused: false,
+              error: trustedDevicesErrorMessage(
+                result.errorOrNull,
+                fallback: 'El pedido de aprovisionamiento ya no está vigente.',
+              ),
+            ),
+          );
+        } else {
+          // No se reintenta en loop: el operador ve el fallo y decide.
+          emit(
+            state.copyWith(
+              provisioningPaused: true,
+              error: trustedDevicesErrorMessage(
+                result.errorOrNull,
+                fallback: 'No se pudo aplicar el aprovisionamiento.',
+              ),
+            ),
+          );
+        }
+        return;
+      }
+
+      switch (view.state) {
+        case ProvisioningApplyState.pending:
+          emit(
+            state.copyWith(provisioningApply: view, provisioningPaused: false),
+          );
+        case ProvisioningApplyState.applied:
+          final devices = await _client.listDevices();
+          if (isClosed) return;
+          emit(
+            state.copyWith(
+              provisioningOutgoing: null,
+              provisioningApply: view,
+              devices: devices.valueOrNull ?? state.devices,
+              notice: _provisioningAppliedNotice,
+              error: null,
+            ),
+          );
+        case ProvisioningApplyState.rejected:
+          emit(
+            state.copyWith(
+              provisioningOutgoing: null,
+              provisioningApply: view,
+              notice: _provisioningRejectedNotice,
+              error: null,
+            ),
+          );
+        case ProvisioningApplyState.expired:
+          emit(
+            state.copyWith(
+              provisioningOutgoing: null,
+              provisioningApply: view,
+              error: 'El pedido de aprovisionamiento expiró.',
+            ),
+          );
+      }
+    } finally {
+      _provisioningPolling = false;
     }
   }
 
@@ -402,7 +772,10 @@ final class TrustedDevicesCubit extends Cubit<TrustedDevicesState> {
               busy: false,
               daemonAvailable: true,
               loaded: true,
-              error: result.errorOrNull?.message ?? _unavailable,
+              error: trustedDevicesErrorMessage(
+                result.errorOrNull,
+                fallback: _unavailable,
+              ),
             ),
           );
           return;
@@ -410,6 +783,11 @@ final class TrustedDevicesCubit extends Cubit<TrustedDevicesState> {
       } else {
         identity = fetched;
       }
+    }
+
+    final transportInfo = await _loadTransportInfo();
+    if (isClosed) {
+      return;
     }
 
     final devicesResult = await _client.listDevices();
@@ -425,7 +803,10 @@ final class TrustedDevicesCubit extends Cubit<TrustedDevicesState> {
           loaded: true,
           error: silent
               ? null
-              : devicesResult.errorOrNull?.message ?? _unavailable,
+              : trustedDevicesErrorMessage(
+                  devicesResult.errorOrNull,
+                  fallback: _unavailable,
+                ),
         ),
       );
       return;
@@ -444,7 +825,10 @@ final class TrustedDevicesCubit extends Cubit<TrustedDevicesState> {
           loaded: true,
           error: silent
               ? null
-              : pendingResult.errorOrNull?.message ?? _unavailable,
+              : trustedDevicesErrorMessage(
+                  pendingResult.errorOrNull,
+                  fallback: _unavailable,
+                ),
         ),
       );
       return;
@@ -455,13 +839,20 @@ final class TrustedDevicesCubit extends Cubit<TrustedDevicesState> {
       return;
     }
     final incoming = eventsResult.valueOrNull ?? const <TrustEvent>[];
+    final provisioningResult = await _client.pendingProvisionings();
+    if (isClosed) {
+      return;
+    }
 
     emit(
       state.copyWith(
         identity: identity,
+        transportInfo: transportInfo,
         devices: devices,
         pending: pending,
         selectedPendingId: _selectionFor(pending),
+        provisioningPending:
+            provisioningResult.valueOrNull ?? state.provisioningPending,
         events: _mergeEvents(state.events, incoming),
         eventCursor: _maxEventId(state.eventCursor, incoming),
         busy: false,
@@ -470,6 +861,12 @@ final class TrustedDevicesCubit extends Cubit<TrustedDevicesState> {
         error: null,
       ),
     );
+  }
+
+  /// Lee el transporte local una vez; si falla conserva el último conocido.
+  Future<TrustTransportInfo?> _loadTransportInfo() async {
+    final result = await _client.transportInfo();
+    return result.valueOrNull ?? state.transportInfo;
   }
 
   Future<void> _refreshCollections() async {
@@ -493,11 +890,23 @@ final class TrustedDevicesCubit extends Cubit<TrustedDevicesState> {
       return;
     }
 
+    final transportInfo = await _loadTransportInfo();
+    if (isClosed) {
+      return;
+    }
+    final provisioningResult = await _client.pendingProvisionings();
+    if (isClosed) {
+      return;
+    }
+
     emit(
       state.copyWith(
+        transportInfo: transportInfo,
         devices: devices,
         pending: pending,
         selectedPendingId: _selectionFor(pending),
+        provisioningPending:
+            provisioningResult.valueOrNull ?? state.provisioningPending,
       ),
     );
   }
@@ -529,11 +938,21 @@ final class TrustedDevicesCubit extends Cubit<TrustedDevicesState> {
     );
     if (banner != null) {
       next = next.copyWith(banner: banner);
+      // El aviso de desvinculación solo se escribe si el evento más reciente
+      // sigue siendo el `unpaired`; un banner posterior no se pisa.
+      if (banner.kind == TrustEventKind.unpaired) {
+        final name = banner.deviceName.trim();
+        next = next.copyWith(
+          notice: name.isEmpty
+              ? 'Un dispositivo se desvinculó.'
+              : '$name se desvinculó.',
+        );
+      }
     }
     emit(next);
 
     if (banner != null) {
-      _armBannerTimer();
+      _armBannerTimer(banner);
     }
   }
 
@@ -660,8 +1079,11 @@ final class TrustedDevicesCubit extends Cubit<TrustedDevicesState> {
     return max;
   }
 
-  void _armBannerTimer() {
+  /// Los errores quedan visibles hasta que el operador los cierre; el resto se
+  /// oculta solo para no tapar la pantalla.
+  void _armBannerTimer(TrustEvent event) {
     _bannerTimer?.cancel();
+    if (event.kind == TrustEventKind.error) return;
     _bannerTimer = Timer(const Duration(seconds: 5), () {
       if (!isClosed) {
         emit(state.copyWith(banner: null));

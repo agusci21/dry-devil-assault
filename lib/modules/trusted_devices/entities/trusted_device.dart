@@ -125,13 +125,7 @@ final class TrustedDevice extends Equatable {
     final rawPort = map['port'];
     if (rawPort != null && !_isPort(rawPort)) return null;
 
-    TrustedEndpoint? httpEndpoint;
-    for (final endpoint in endpoints) {
-      if (endpoint.transport == PairingTransport.http) {
-        httpEndpoint = endpoint;
-        break;
-      }
-    }
+    final fallbackEndpoint = _preferredHttpEndpoint(endpoints);
 
     return TrustedDevice(
       id: id,
@@ -141,12 +135,61 @@ final class TrustedDevice extends Equatable {
       transport: transport,
       pairedAt: pairedAt,
       lastSeenAt: lastSeenAt,
-      address: address ?? httpEndpoint?.host,
-      port: rawPort == null ? httpEndpoint?.port : rawPort as int,
+      address: address ?? fallbackEndpoint?.host,
+      port: rawPort == null ? fallbackEndpoint?.port : rawPort as int,
       publicKey: publicKey,
       endpoints: endpoints,
       lastTransport: lastTransport,
     );
+  }
+
+  /// Elige un endpoint HTTP de forma determinista cuando faltan `address`/`port`.
+  ///
+  /// Prefiere el puerto documentado del servidor de confianza; si no hay,
+  /// ordena por menor `priority`, luego `lastOkAt` más reciente y finalmente
+  /// host/puerto. Nunca toma el primero de la lista por azar.
+  static TrustedEndpoint? _preferredHttpEndpoint(
+    List<TrustedEndpoint> endpoints,
+  ) {
+    final http = <TrustedEndpoint>[
+      for (final endpoint in endpoints)
+        if (endpoint.transport == PairingTransport.http) endpoint,
+    ];
+    if (http.isEmpty) return null;
+    final trustPort = <TrustedEndpoint>[
+      for (final endpoint in http)
+        if (endpoint.port == TrustedEndpoint.defaultTrustPort) endpoint,
+    ];
+    final pool = trustPort.isEmpty ? http : trustPort;
+    pool.sort(_compareFallbackEndpoints);
+    return pool.first;
+  }
+
+  static int _compareFallbackEndpoints(
+    TrustedEndpoint left,
+    TrustedEndpoint right,
+  ) {
+    final leftPriority = left.priority;
+    final rightPriority = right.priority;
+    if (leftPriority != rightPriority) {
+      if (leftPriority == null) return 1;
+      if (rightPriority == null) return -1;
+      final byPriority = leftPriority.compareTo(rightPriority);
+      if (byPriority != 0) return byPriority;
+    }
+
+    final leftOk = left.lastOkAt;
+    final rightOk = right.lastOkAt;
+    if (leftOk != rightOk) {
+      if (leftOk == null) return 1;
+      if (rightOk == null) return -1;
+      final byOk = rightOk.compareTo(leftOk);
+      if (byOk != 0) return byOk;
+    }
+
+    final byHost = left.host.compareTo(right.host);
+    if (byHost != 0) return byHost;
+    return (left.port ?? 0).compareTo(right.port ?? 0);
   }
 
   static String? _readNonEmpty(Object? raw) {

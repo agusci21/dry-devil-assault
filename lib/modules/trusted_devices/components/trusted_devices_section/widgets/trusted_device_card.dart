@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:dry_devil/application/theme/app_theme.dart';
+import 'package:dry_devil/core/constants/app_constants.dart';
 import 'package:dry_devil/core/formatters/format.dart';
 import 'package:dry_devil/core/widgets/dd_icon_button.dart';
 import 'package:dry_devil/core/widgets/dd_info_row.dart';
@@ -12,20 +13,32 @@ import 'package:dry_devil/modules/trusted_devices/entities/trusted_device.dart';
 
 /// Tarjeta compacta de un dispositivo de confianza.
 ///
-/// Tocar la tarjeta abre los detalles; el botón de ping vive en la cabecera y
-/// se deshabilita mientras hay una medición en curso. No tiene footer.
+/// Tocar la tarjeta abre los detalles; ping y desvincular viven en la cabecera.
+/// El ping se deshabilita mientras hay una medición en curso. No tiene footer.
 final class TrustedDeviceCard extends StatelessWidget {
   const TrustedDeviceCard({
     super.key,
     required this.device,
     required this.onDetails,
     required this.onPing,
+    required this.onUnpair,
+    this.onComplete,
+    this.completeEnabled = true,
     this.pinging = false,
   });
 
   final TrustedDevice device;
   final VoidCallback onDetails;
   final VoidCallback onPing;
+
+  /// Abre la confirmación de desvinculación existente.
+  final VoidCallback onUnpair;
+
+  /// Pide al peer completar WiFi/Bluetooth sobre el canal de confianza.
+  final VoidCallback? onComplete;
+
+  /// Mantiene visible el icono mientras el cubit está ocupado.
+  final bool completeEnabled;
   final bool pinging;
 
   @override
@@ -59,13 +72,35 @@ final class TrustedDeviceCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: DdSpacing.sm),
+                  if (onComplete != null)
+                    Semantics(
+                      button: true,
+                      label: 'Completar pareo de ${device.label}',
+                      child: DdIconButton(
+                        icon: Icons.sync_alt,
+                        size: AppConstants.minTouchTarget,
+                        onPressed: completeEnabled ? onComplete : null,
+                      ),
+                    ),
+                  if (onComplete != null) const SizedBox(width: DdSpacing.xs),
                   Semantics(
                     button: true,
                     label: 'Ping a ${device.label}',
                     child: DdIconButton(
                       icon: Icons.network_check,
-                      size: 40,
+                      size: AppConstants.minTouchTarget,
                       onPressed: pinging ? null : onPing,
+                    ),
+                  ),
+                  const SizedBox(width: DdSpacing.xs),
+                  Semantics(
+                    button: true,
+                    label: 'Desvincular ${device.label}',
+                    child: DdIconButton(
+                      icon: Icons.link_off,
+                      size: AppConstants.minTouchTarget,
+                      danger: true,
+                      onPressed: onUnpair,
                     ),
                   ),
                 ],

@@ -12,7 +12,6 @@ Environment=BTSHELL_USER=faci
 Environment=BTSHELL_CHANNEL=1
 EnvironmentFile=-/etc/default/dry-devil-btshell
 ExecStartPre=-/usr/bin/bluetoothctl power on
-ExecStartPre=-/usr/bin/sdptool add SP
 ExecStart=/usr/local/sbin/dry-devil-btshell --user=${BTSHELL_USER} --channel=${BTSHELL_CHANNEL}
 Restart=on-failure
 RestartSec=3

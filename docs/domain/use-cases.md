@@ -112,6 +112,8 @@ flujo. «Pendiente» = orquesta el cubit.
 | `field_control` | `LoadFieldServices`, `SetFieldService` | `FieldControlCubit` → `FieldControlService` | Pendiente |
 | `debug_http` | `StartDebugHttp`, `StopDebugHttp` | `DebugHttpService` iniciado desde el bootstrap y configurado por `SettingsCubit` | Pendiente |
 | `remote_ui` | `OpenRemoteScreen`, `ApplyRemoteUiEvent` | `UiScreenRegistry` + handlers del servidor de control | Pendiente |
+| `wifi_client` | `ScanWifiNetworks`, `LoadWifiStatus`, `ConnectWifiNetwork`, `ReadWifiProfileSecret`, `DisconnectWifi`, `ForgetWifiNetwork` | `domain/usecases/` + `WifiClientService`/`WifiClientRepository` | Extraído |
+| `trusted_devices` | `PairingRegistry` (start/confirm/refresh), `TrustProvisioningService` (request/receive/confirm/reject/status), `ApplyTrustProvisioningUseCase` | `services/` + `domain/usecases/apply_trust_provisioning/` | Extraído (el `TrustedDevicesClient` es el adaptador compartido por UI/catálogo/SDUI) |
 | `shell` | — (navegación) | `AppShellCubit` | No aplica |
 
 Ningún módulo tiene hoy `domain/usecases/`. La tabla es el destino, no el

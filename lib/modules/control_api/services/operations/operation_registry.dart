@@ -16,6 +16,7 @@ final class OperationRegistry implements IOperationRegistry {
     'dos': 'DoS',
     'sharing': 'Compartir',
     'wifi': 'Redes WiFi',
+    'trusted_devices': 'Dispositivos de confianza',
   };
 
   @override

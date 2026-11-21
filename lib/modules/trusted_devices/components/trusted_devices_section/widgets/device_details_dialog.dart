@@ -9,7 +9,6 @@ import 'package:dry_devil/core/widgets/dd_info_row.dart';
 import 'package:dry_devil/core/widgets/dd_panel.dart';
 import 'package:dry_devil/core/widgets/dd_scroll_area.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
-import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/widgets/revoke_device_dialog.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/trusted_endpoint.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/trusted_device.dart';
 import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pairing_domains.dart';
@@ -17,19 +16,17 @@ import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pair
 /// Diálogo con los datos completos de un dispositivo de confianza.
 ///
 /// Muestra la identidad completa (nunca la clave pública), los endpoints y las
-/// fechas. Las acciones delegan en [onPing] y [onUnpair]; la confirmación de
-/// desvinculación se abre desde acá.
+/// fechas. Las acciones de ping delegan en [onPing]; desvincular vive en la
+/// tarjeta del dispositivo.
 final class DeviceDetailsDialog extends StatelessWidget {
   const DeviceDetailsDialog({
     super.key,
     required this.device,
     required this.onPing,
-    required this.onUnpair,
   });
 
   final TrustedDevice device;
   final void Function(PairingTransport) onPing;
-  final VoidCallback onUnpair;
 
   /// Espacio fijo que ocupan el título y el padding del panel en compacto.
   static const double _compactPanelChrome = 56;
@@ -76,39 +73,41 @@ final class DeviceDetailsDialog extends StatelessWidget {
           label: 'Último visto',
           value: Format.dateTime(device.lastSeenAt),
         ),
-        const SizedBox(height: DdSpacing.md),
-        Row(
-          children: [
-            Expanded(
-              child: DdButton(
-                label: 'Ping HTTP',
-                icon: Icons.language,
-                dense: true,
-                onPressed: httpEndpoint == null
-                    ? null
-                    : () => onPing(PairingTransport.http),
-              ),
-            ),
-            const SizedBox(width: DdSpacing.sm),
-            Expanded(
-              child: DdButton(
-                label: 'Ping BT',
-                icon: Icons.bluetooth,
-                dense: true,
-                onPressed: btEndpoint == null
-                    ? null
-                    : () => onPing(PairingTransport.bt),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: DdSpacing.sm),
-        DdButton(
-          label: 'Desparejar',
-          icon: Icons.link_off,
-          danger: true,
-          onPressed: () => _confirmUnpair(context),
-        ),
+        if (httpEndpoint != null || btEndpoint != null) ...[
+          const SizedBox(height: DdSpacing.md),
+          Row(
+            children: [
+              if (httpEndpoint != null)
+                Expanded(
+                  child: DdButton(
+                    label: 'Ping HTTP',
+                    icon: Icons.language,
+                    dense: true,
+                    onPressed: () => onPing(PairingTransport.http),
+                  ),
+                ),
+              if (httpEndpoint != null && btEndpoint != null)
+                const SizedBox(width: DdSpacing.sm),
+              if (btEndpoint != null)
+                Expanded(
+                  child: Row(
+                    children: [
+                      const _TransportBullet(color: AppColors.trustBluetooth),
+                      const SizedBox(width: DdSpacing.xs),
+                      Expanded(
+                        child: DdButton(
+                          label: 'Ping BT',
+                          icon: Icons.bluetooth,
+                          dense: true,
+                          onPressed: () => onPing(PairingTransport.bt),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ],
         const SizedBox(height: DdSpacing.sm),
         DdButton(label: 'Cerrar', onPressed: () => Navigator.of(context).pop()),
       ],
@@ -148,17 +147,18 @@ final class DeviceDetailsDialog extends StatelessWidget {
     }
     return null;
   }
+}
 
-  Future<void> _confirmUnpair(BuildContext context) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => UnpairDeviceDialog(
-        label: device.label,
-        onConfirm: () => Navigator.of(dialogContext).pop(true),
-      ),
-    );
-    if (confirmed == true) {
-      onUnpair();
-    }
-  }
+/// Bullet circular del transporte para los botones de ping.
+final class _TransportBullet extends StatelessWidget {
+  const _TransportBullet({required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 10,
+    height: 10,
+    decoration: BoxDecoration(shape: BoxShape.circle, color: color),
+  );
 }

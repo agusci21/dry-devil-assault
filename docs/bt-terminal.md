@@ -187,11 +187,12 @@ versión del protocolo (hoy `1`). Mensajes (`hello`, `catalog`, `execute`,
 ## Instalación y operación
 
 En una **Pi de campo** la terminal ya viene en el `.deb`:
-`/usr/local/sbin/dry-devil-btshell`, `/lib/systemd/system/dry-devil-btshell.service`,
-el drop-in `bluetooth.service.d/compat.conf` y el conffile
-`/etc/default/dry-devil-btshell` (`BTSHELL_USER`, `BTSHELL_CHANNEL`). El
-`postinst` habilita la unit; se enciende con `sudo dry-devil-terminal on` o
-**Ajustes → Control remoto → Terminal**.
+`/usr/local/sbin/dry-devil-btshell`, `/lib/systemd/system/dry-devil-btshell.service`
+y el conffile `/etc/default/dry-devil-btshell` (`BTSHELL_USER`,
+`BTSHELL_CHANNEL`). El `.deb` **no** instala el drop-in `--compat` ni habilita
+la unit: usa RFCOMM raw en el canal 1 y queda como opción individual. Se
+enciende con `sudo dry-devil-terminal on` o **Ajustes → Control remoto →
+Terminal**.
 
 `scripts/bt/install.sh` queda **solo para desarrollo** (compilar/probar el
 daemon sin reinstalar el paquete):
@@ -205,8 +206,9 @@ sudo ./scripts/bt/install.sh --uninstall
 
 Deja `/usr/local/sbin/dry-devil-btshell` y
 `/etc/systemd/system/dry-devil-btshell.service`, más el drop-in
-`bluetooth.service.d/compat.conf` (necesario para `sdptool add SP` en BlueZ
-≥ 5.66). No es necesario en una Pi de campo; ver
+`bluetooth.service.d/compat.conf` **solo para el modo SDP genérico de
+desarrollo** (`sdptool add SP` en BlueZ ≥ 5.66). No es necesario en una Pi de
+campo: el `.deb` usa RFCOMM raw y no toca BlueZ globalmente. Ver
 [`deployment.md`](deployment.md).
 
 ```bash
@@ -251,7 +253,7 @@ alternativo desde la app. Detalle de capas y estados en
 | Síntoma | Causa probable | Acción |
 |---|---|---|
 | La app conecta pero no hay salida | la app envía `\n` en vez de `\r` | configurar *line ending* = CR |
-| `connection refused` / no aparece el perfil | falta el registro SDP | `sdptool add SP`; verificar `--compat` |
+| `connection refused` / no aparece el perfil | el cliente busca SDP en vez del canal raw | conectar al **canal RFCOMM 1**; `sdptool add SP` + `--compat` es solo para el instalador de desarrollo |
 | `no se pudo escuchar en el canal 1` | canal ocupado (p. ej. `bt-console.service`) | `systemctl disable --now bt-console` |
 | `Permission denied` al hacer `bind` | el daemon no corre como root | `systemctl cat dry-devil-btshell` |
 | La sesión muere al apagar la pantalla | *doze* de Android | mantener la app en primer plano / wakelock |

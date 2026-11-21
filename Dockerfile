@@ -110,8 +110,8 @@ COPY --from=build /app/build/dry_devil_control /pkg/opt/dry_devil/dry_devil_cont
 COPY --from=build /app/build/dry_devil_provision /pkg/opt/dry_devil/dry_devil_provision
 
 # Terminal por Bluetooth: el daemon se empaqueta como binario ejecutable en
-# /usr/local/sbin. El .deb incluye además la unit, el drop-in --compat y los
-# scripts de campo (empaquetados desde packaging/).
+# /usr/local/sbin. El .deb incluye la unit opcional (RFCOMM raw, sin --compat
+# global) y los scripts de campo (empaquetados desde packaging/).
 COPY scripts/bt/btshell.py /pkg/usr/local/sbin/dry-devil-btshell
 RUN chmod 0755 /pkg/usr/local/sbin/dry-devil-btshell \
       /pkg/usr/local/sbin/dry-devil-*

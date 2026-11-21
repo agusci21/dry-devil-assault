@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -7,9 +9,11 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:dry_devil/application/theme/app_theme.dart';
 import 'package:dry_devil/core/widgets/dd_alert.dart';
 import 'package:dry_devil/core/widgets/dd_button.dart';
+import 'package:dry_devil/core/widgets/dd_icon_button.dart';
 import 'package:dry_devil/core/widgets/dd_info_row.dart';
 import 'package:dry_devil/core/widgets/dd_panel.dart';
 import 'package:dry_devil/core/widgets/dd_progress.dart';
+import 'package:dry_devil/core/widgets/dd_scroll_area.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
 import 'package:dry_devil/core/widgets/dd_text_field.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
@@ -17,10 +21,14 @@ import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_sec
 import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/cubit/trusted_devices_state.dart';
 import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/widgets/device_details_dialog.dart';
 import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/widgets/pairing_panel.dart';
+import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/widgets/provisioning_panel.dart';
+import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/widgets/revoke_device_dialog.dart';
 import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/widgets/trusted_device_card.dart';
+import 'package:dry_devil/modules/trusted_devices/entities/bt_peer.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/pairing_session.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/public_identity.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/trust_event.dart';
+import 'package:dry_devil/modules/trusted_devices/entities/trust_transport_info.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/trusted_device.dart';
 import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pairing_domains.dart';
 
@@ -66,12 +74,22 @@ class _TrustedDevicesSectionState extends State<TrustedDevicesSection> {
           Navigator.of(dialogContext).pop();
           _cubit.ping(device, transport: transport);
         },
-        onUnpair: () {
-          Navigator.of(dialogContext).pop();
-          _cubit.unpair(device);
-        },
       ),
     );
+  }
+
+  /// Pide confirmación y desvincula desde la tarjeta o desde la sección.
+  Future<void> _confirmUnpair(TrustedDevice device) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => UnpairDeviceDialog(
+        label: device.label,
+        onConfirm: () => Navigator.of(dialogContext).pop(true),
+      ),
+    );
+    if (confirmed == true && mounted) {
+      await _cubit.unpair(device);
+    }
   }
 
   @override
@@ -105,6 +123,9 @@ class _TrustedDevicesSectionState extends State<TrustedDevicesSection> {
                 device: device,
                 onDetails: () => _showDetails(device),
                 onPing: () => _cubit.ping(device),
+                onUnpair: () => _confirmUnpair(device),
+                onComplete: () => _cubit.completeDevice(device),
+                completeEnabled: !state.busy,
                 pinging: state.pingingDeviceId == device.id,
               ),
             );
@@ -123,10 +144,13 @@ class _TrustedDevicesSectionState extends State<TrustedDevicesSection> {
               DdText(state.notice!, color: AppColors.success),
               const SizedBox(height: DdSpacing.sm),
             ],
-            if (state.identity != null) ...[
-              _IdentityPanel(identity: state.identity!),
-              const SizedBox(height: DdSpacing.sm),
-            ],
+            _IdentityPanel(
+              identity: state.identity,
+              transportInfo: state.transportInfo,
+              daemonAvailable: state.daemonAvailable,
+              onRetry: _cubit.load,
+            ),
+            const SizedBox(height: DdSpacing.sm),
             if (active != null) ...[
               if (state.pending.length > 1) ...[
                 _PendingList(
@@ -139,6 +163,7 @@ class _TrustedDevicesSectionState extends State<TrustedDevicesSection> {
               PairingPanel(session: active, identity: state.identity),
             ] else
               _PairingForm(state: state, cubit: _cubit),
+            ProvisioningPanel(state: state, cubit: _cubit),
             const SizedBox(height: DdSpacing.sm),
             ...deviceWidgets,
             if (state.events.isNotEmpty) ...[
@@ -154,24 +179,60 @@ class _TrustedDevicesSectionState extends State<TrustedDevicesSection> {
 
 /// Identidad pública del equipo local.
 final class _IdentityPanel extends StatelessWidget {
-  const _IdentityPanel({required this.identity});
+  const _IdentityPanel({
+    required this.identity,
+    required this.transportInfo,
+    required this.daemonAvailable,
+    required this.onRetry,
+  });
 
-  final PublicIdentity identity;
+  final PublicIdentity? identity;
+  final TrustTransportInfo? transportInfo;
+  final bool daemonAvailable;
+  final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
+    final local = identity;
+    final mac = transportInfo?.bluetoothAddress?.trim();
+    final hasMac = mac != null && mac.isNotEmpty;
+    final port = transportInfo?.httpPort ?? 8768;
+
     return DdPanel(
       title: 'Este dispositivo',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          DdInfoRow(label: 'Nombre', value: identity.name),
-          DdInfoRow(label: 'GUID', value: identity.deviceId, mono: true),
+          if (local != null) ...[
+            DdInfoRow(label: 'Nombre', value: local.name),
+            DdInfoRow(label: 'GUID', value: local.deviceId, mono: true),
+            DdInfoRow(
+              label: 'Huella',
+              value: _shortFingerprint(local.fingerprint),
+              mono: true,
+            ),
+          ],
           DdInfoRow(
-            label: 'Huella',
-            value: _shortFingerprint(identity.fingerprint),
-            mono: true,
+            label: 'Mi MAC BT',
+            value: hasMac ? mac : 'No detectada',
+            mono: hasMac,
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: DdText(
+                  daemonAvailable
+                      ? 'Servidor local: activo ($port)'
+                      : 'Servidor local: no disponible',
+                  color: daemonAvailable ? AppColors.success : AppColors.danger,
+                ),
+              ),
+              if (!daemonAvailable) ...[
+                const SizedBox(width: DdSpacing.sm),
+                DdIconButton(icon: Icons.refresh, onPressed: onRetry),
+              ],
+            ],
           ),
         ],
       ),
@@ -189,6 +250,8 @@ final class _PairingForm extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final http = state.transport == TrustTransport.http;
+    final hasBluetoothAdapter = state.hasBluetoothAdapter;
+    final reason = _bluetoothUnavailableReason;
 
     return DdPanel(
       title: 'Vincular dispositivo',
@@ -212,23 +275,70 @@ final class _PairingForm extends StatelessWidget {
                   label: 'Bluetooth',
                   icon: Icons.bluetooth,
                   selected: !http,
-                  onPressed: null,
+                  onPressed: () {
+                    cubit.setTransport(TrustTransport.bluetooth);
+                    if (hasBluetoothAdapter) {
+                      unawaited(cubit.loadBluetoothPeers());
+                    }
+                  },
                 ),
               ),
             ],
           ),
-          if (http) ...[
+          if (!http && hasBluetoothAdapter) ...[
+            const SizedBox(height: DdSpacing.sm),
+            Row(
+              children: [
+                const Expanded(
+                  child: DdText(
+                    'Dispositivos Bluetooth',
+                    variant: DdTextVariant.label,
+                  ),
+                ),
+                const SizedBox(width: DdSpacing.sm),
+                DdButton(
+                  label: 'Buscar',
+                  icon: Icons.bluetooth_searching,
+                  dense: true,
+                  onPressed: state.bluetoothPeersLoading
+                      ? null
+                      : () => cubit.loadBluetoothPeers(scan: true),
+                ),
+              ],
+            ),
+            const SizedBox(height: DdSpacing.xs),
+            if (state.bluetoothPeersLoading)
+              const DdProgress(label: 'Buscando dispositivos…')
+            else if (state.bluetoothPeersError != null)
+              DdAlert(
+                message: state.bluetoothPeersError!,
+                onRetry: () => cubit.loadBluetoothPeers(scan: true),
+              )
+            else if (state.bluetoothPeers.isEmpty)
+              const DdText(
+                'No hay dispositivos conocidos. Usá Buscar para escanear.',
+                variant: DdTextVariant.caption,
+                color: AppColors.textSecondary,
+              )
+            else
+              _BluetoothPeerList(
+                peers: state.bluetoothPeers,
+                selectedAddress: state.peerAddress,
+                onSelect: cubit.selectBluetoothPeer,
+              ),
+          ],
+          if (!http && reason != null) ...[
             const SizedBox(height: DdSpacing.xs),
             DdText(
-              'Bluetooth se habilitará en el próximo paso.',
+              reason,
               variant: DdTextVariant.caption,
-              color: AppColors.textSecondary,
+              color: AppColors.warning,
             ),
           ],
           const SizedBox(height: DdSpacing.sm),
           DdTextField(
-            label: 'Dirección del par',
-            hint: http ? 'IP o host' : 'MAC Bluetooth',
+            label: http ? 'Dirección del par' : 'MAC Bluetooth',
+            hint: http ? 'IP o host' : 'AA:BB:CC:DD:EE:FF',
             initialValue: state.peerAddress,
             selectAllOnFocus: true,
             onChanged: cubit.setPeerAddress,
@@ -250,13 +360,83 @@ final class _PairingForm extends StatelessWidget {
           DdText(
             http
                 ? 'El otro equipo debe escuchar en esa IP y puerto.'
-                : 'Usá la MAC del adaptador Bluetooth del otro equipo.',
+                : 'Vinculá primero el equipo desde Bluetooth del sistema.',
             variant: DdTextVariant.caption,
             color: AppColors.textSecondary,
           ),
         ],
       ),
     );
+  }
+
+  /// Estado del Bluetooth local para avisar, sin bloquear el pareo.
+  ///
+  /// El bridge es necesario para recibir por BT, no para iniciar el pareo. Por
+  /// eso el formulario permite intentar BT aunque falte: el daemon devuelve el
+  /// error real al ejecutar la acción.
+  String? get _bluetoothUnavailableReason {
+    if (state.bluetoothAvailable) {
+      return null;
+    }
+    if (!state.hasBluetoothAdapter) {
+      return 'Bluetooth local no detectado. Podés escribir la MAC e intentar '
+          'el pareo por BT: si falta algo, verás el error. HTTP sigue '
+          'disponible.';
+    }
+    return 'Adaptador listo; bridge de recepción inactivo. El pareo por BT '
+        'saliente puede funcionar; la recepción por BT no.';
+  }
+}
+
+/// Lista táctil de pares Bluetooth conocidos/descubiertos.
+///
+/// La fila entera es el control: no agrega un botón “Elegir” redundante. El
+/// scroll vertical usa [DdScrollArea] para conservar los botones de la LCD.
+final class _BluetoothPeerList extends StatelessWidget {
+  const _BluetoothPeerList({
+    required this.peers,
+    required this.selectedAddress,
+    required this.onSelect,
+  });
+
+  final List<BtPeer> peers;
+  final String selectedAddress;
+  final ValueChanged<BtPeer> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 176,
+      child: DdScrollArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var index = 0; index < peers.length; index++) ...[
+              if (index > 0) const SizedBox(height: DdSpacing.xs),
+              DdButton(
+                label: _label(peers[index]),
+                icon: peers[index].connected
+                    ? Icons.bluetooth_connected
+                    : Icons.bluetooth,
+                selected: peers[index].address == selectedAddress,
+                dense: true,
+                onPressed: () => onSelect(peers[index]),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  static String _label(BtPeer peer) {
+    final status = peer.connected
+        ? 'conectado'
+        : peer.paired
+        ? 'emparejado'
+        : 'disponible';
+    return '${peer.displayName} · ${peer.address} · $status';
   }
 }
 
@@ -393,7 +573,11 @@ String _kindLabel(TrustEventKind kind) => switch (kind) {
   TrustEventKind.pingReceived => 'Ping recibido',
   TrustEventKind.pongSent => 'Pong enviado',
   TrustEventKind.paired => 'Vinculado',
-  TrustEventKind.unpaired => 'Desparejado',
+  TrustEventKind.unpaired => 'Desvinculado',
+  TrustEventKind.provisioningRequested => 'Aprovisionamiento pedido',
+  TrustEventKind.provisioningPrepared => 'Aprovisionamiento preparado',
+  TrustEventKind.provisioningRejected => 'Aprovisionamiento rechazado',
+  TrustEventKind.provisioningReceived => 'Aprovisionamiento recibido',
   TrustEventKind.error => 'Error',
 };
 

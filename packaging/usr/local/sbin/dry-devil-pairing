@@ -90,6 +90,11 @@ start_pairing() {
   bluetoothctl power on >/dev/null 2>&1 || true
   bluetoothctl pairable on >/dev/null 2>&1 || true
   bluetoothctl discoverable on >/dev/null 2>&1 || true
+  # discoverable ya enciende connectable; lo reafirmamos por si el adaptador
+  # venía de un estado raro.
+  if command -v btmgmt >/dev/null 2>&1; then
+    btmgmt connectable on >/dev/null 2>&1 || true
+  fi
 
   if ! agent_running; then
     "$AGENT" --seconds="$DURATION" >/dev/null 2>&1 &
@@ -145,7 +150,13 @@ stop_pairing() {
 
   if command -v bluetoothctl >/dev/null 2>&1; then
     bluetoothctl discoverable off >/dev/null 2>&1 || true
-    bluetoothctl pairable off >/dev/null 2>&1 || true
+    # Cerrar la ventana no debe apagar la opción Bluetooth del operador:
+    # `dry-devil-bluetooth` es quien decide power/pairable. BlueZ apaga
+    # connectable junto con discoverable, así que lo restauramos para que el
+    # puente RFCOMM siga aceptando al par ya emparejado.
+    if command -v btmgmt >/dev/null 2>&1; then
+      btmgmt connectable on >/dev/null 2>&1 || true
+    fi
   fi
 
   print_action off

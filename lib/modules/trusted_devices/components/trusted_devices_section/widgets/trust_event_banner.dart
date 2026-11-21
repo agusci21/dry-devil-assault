@@ -9,7 +9,7 @@ import 'package:dry_devil/core/widgets/dd_text.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/trust_event.dart';
 import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pairing_domains.dart';
 
-/// Aviso global de actividad de confianza (ping/pong, pareo, despareo).
+/// Aviso global de actividad de confianza (ping/pong, pareo, desvinculación).
 ///
 /// Se muestra sobre cualquier pantalla del shell y se cierra solo o con el
 /// botón. El color y el bullet identifican el transporte: HTTP verde, BT azul.
@@ -27,11 +27,12 @@ final class TrustEventBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final bluetooth = event.transport == PairingTransport.bt;
     final color = bluetooth ? AppColors.trustBluetooth : AppColors.trustHttp;
+    final isError = event.kind == TrustEventKind.error;
     final title = switch (event.kind) {
       TrustEventKind.pingReceived => 'Ping!',
       TrustEventKind.pongReceived => 'Pong!',
       TrustEventKind.paired => 'Dispositivo vinculado',
-      TrustEventKind.unpaired => 'Dispositivo desparejado',
+      TrustEventKind.unpaired => 'Dispositivo desvinculado',
       TrustEventKind.error => event.message,
       _ => event.message,
     };
@@ -65,7 +66,11 @@ final class TrustEventBanner extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  DdText(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  DdText(
+                    title,
+                    maxLines: isError ? 2 : 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                   DdText(
                     detail,
                     variant: DdTextVariant.caption,

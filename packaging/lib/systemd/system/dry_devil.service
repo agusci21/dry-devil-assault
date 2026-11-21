@@ -28,7 +28,10 @@ ExecStart=/opt/dry_devil/dry_devil
 # un motor huérfano; SIGINT permite restaurar ARP y cerrar la API ordenadamente.
 ExecStop=-/usr/bin/pkill -INT -x bettercap
 ExecStopPost=-/usr/bin/pkill -INT -x bettercap
-Restart=always
+# Salir desde la app es una acción explícita del operador: con exit(0) el
+# servicio debe quedar detenido, no relanzarse. systemd sigue reiniciando la
+# UI si el proceso cae por un fallo real.
+Restart=on-failure
 RestartSec=2
 
 [Install]

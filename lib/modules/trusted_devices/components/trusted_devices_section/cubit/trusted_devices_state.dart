@@ -2,9 +2,12 @@
 
 import 'package:equatable/equatable.dart';
 
+import 'package:dry_devil/modules/trusted_devices/entities/bt_peer.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/pairing_session.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/public_identity.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/trust_event.dart';
+import 'package:dry_devil/modules/trusted_devices/entities/trust_provisioning_views.dart';
+import 'package:dry_devil/modules/trusted_devices/entities/trust_transport_info.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/trusted_device.dart';
 
 /// Estado inmutable de `TrustedDevicesCubit`.
@@ -21,6 +24,7 @@ final class TrustedDevicesState extends Equatable {
     this.pairing,
     this.selectedPendingId,
     this.transport = TrustTransport.http,
+    this.transportInfo,
     this.peerAddress = '',
     this.peerPort = 8768,
     this.busy = false,
@@ -32,6 +36,13 @@ final class TrustedDevicesState extends Equatable {
     this.banner,
     this.eventCursor,
     this.pingingDeviceId,
+    this.bluetoothPeers = const <BtPeer>[],
+    this.bluetoothPeersLoading = false,
+    this.bluetoothPeersError,
+    this.provisioningPending = const <ProvisioningPendingView>[],
+    this.provisioningOutgoing,
+    this.provisioningApply,
+    this.provisioningPaused = false,
   });
 
   static const Object _unset = Object();
@@ -52,6 +63,10 @@ final class TrustedDevicesState extends Equatable {
   final String? selectedPendingId;
 
   final TrustTransport transport;
+
+  /// Estado del servidor/transporte local; `null` si aún no se pudo leer.
+  final TrustTransportInfo? transportInfo;
+
   final String peerAddress;
   final int peerPort;
 
@@ -79,6 +94,31 @@ final class TrustedDevicesState extends Equatable {
 
   /// Dispositivo con un ping en curso, para deshabilitar su botón.
   final String? pingingDeviceId;
+
+  /// Pares Bluetooth conocidos/descubiertos por BlueZ.
+  final List<BtPeer> bluetoothPeers;
+
+  /// Verdadero mientras se lista o escanea Bluetooth.
+  final bool bluetoothPeersLoading;
+
+  /// Fallo legible del listado BT; `null` si no hay.
+  final String? bluetoothPeersError;
+
+  /// Pedidos de aprovisionamiento que esperan decisión local.
+  final List<ProvisioningPendingView> provisioningPending;
+
+  /// Pedido saliente que se está consultando/aplicando.
+  final ProvisioningRequestView? provisioningOutgoing;
+
+  /// Último resultado local del pedido saliente.
+  final ProvisioningApplyView? provisioningApply;
+
+  /// El último intento de aplicar falló; el operador debe reintentar.
+  final bool provisioningPaused;
+
+  /// `true` mientras se pide o aprueba un aprovisionamiento.
+  bool get provisioningActive =>
+      provisioningOutgoing != null || provisioningPending.isNotEmpty;
 
   /// Sesión activa: la local iniciada o la solicitud pendiente elegida.
   PairingSessionView? get activeSession {
@@ -110,7 +150,23 @@ final class TrustedDevicesState extends Equatable {
   /// Compatibilidad con el shell actual: hay una sesión en curso.
   bool get pairingActive => activeSession != null;
 
+  /// Hay adaptador Bluetooth local con dirección válida.
+  bool get hasBluetoothAdapter =>
+      (transportInfo?.bluetoothAddress?.isNotEmpty ?? false);
+
+  /// El puente RFCOMM está corriendo.
+  bool get bluetoothBridgeRunning => transportInfo?.bluetoothBridge ?? false;
+
+  /// El formulario puede ofrecer Bluetooth: MAC local y puente activos.
+  bool get bluetoothAvailable => hasBluetoothAdapter && bluetoothBridgeRunning;
+
   /// Formulario mínimo para iniciar un pareo.
+  ///
+  /// Bluetooth no se valida acá: el adaptador/bridge local es un requisito de
+  /// ejecución, no del formulario. El pareo se puede iniciar y, si falta algo,
+  /// el daemon devuelve el error tipado en ese momento. Así el operador puede
+  /// seguir usando HTTP o intentar BT sin quedar bloqueado por la detección
+  /// local.
   bool get formValid {
     if (peerAddress.trim().isEmpty) {
       return false;
@@ -139,6 +195,7 @@ final class TrustedDevicesState extends Equatable {
     Object? pairing = _unset,
     Object? selectedPendingId = _unset,
     TrustTransport? transport,
+    Object? transportInfo = _unset,
     String? peerAddress,
     int? peerPort,
     bool? busy,
@@ -150,6 +207,13 @@ final class TrustedDevicesState extends Equatable {
     Object? banner = _unset,
     Object? eventCursor = _unset,
     Object? pingingDeviceId = _unset,
+    List<BtPeer>? bluetoothPeers,
+    bool? bluetoothPeersLoading,
+    Object? bluetoothPeersError = _unset,
+    List<ProvisioningPendingView>? provisioningPending,
+    Object? provisioningOutgoing = _unset,
+    Object? provisioningApply = _unset,
+    bool? provisioningPaused,
   }) {
     return TrustedDevicesState(
       identity: identical(identity, _unset)
@@ -164,6 +228,9 @@ final class TrustedDevicesState extends Equatable {
           ? this.selectedPendingId
           : selectedPendingId as String?,
       transport: transport ?? this.transport,
+      transportInfo: identical(transportInfo, _unset)
+          ? this.transportInfo
+          : transportInfo as TrustTransportInfo?,
       peerAddress: peerAddress ?? this.peerAddress,
       peerPort: peerPort ?? this.peerPort,
       busy: busy ?? this.busy,
@@ -179,6 +246,20 @@ final class TrustedDevicesState extends Equatable {
       pingingDeviceId: identical(pingingDeviceId, _unset)
           ? this.pingingDeviceId
           : pingingDeviceId as String?,
+      bluetoothPeers: bluetoothPeers ?? this.bluetoothPeers,
+      bluetoothPeersLoading:
+          bluetoothPeersLoading ?? this.bluetoothPeersLoading,
+      bluetoothPeersError: identical(bluetoothPeersError, _unset)
+          ? this.bluetoothPeersError
+          : bluetoothPeersError as String?,
+      provisioningPending: provisioningPending ?? this.provisioningPending,
+      provisioningOutgoing: identical(provisioningOutgoing, _unset)
+          ? this.provisioningOutgoing
+          : provisioningOutgoing as ProvisioningRequestView?,
+      provisioningApply: identical(provisioningApply, _unset)
+          ? this.provisioningApply
+          : provisioningApply as ProvisioningApplyView?,
+      provisioningPaused: provisioningPaused ?? this.provisioningPaused,
     );
   }
 
@@ -190,6 +271,7 @@ final class TrustedDevicesState extends Equatable {
     pairing,
     selectedPendingId,
     transport,
+    transportInfo,
     peerAddress,
     peerPort,
     busy,
@@ -201,5 +283,12 @@ final class TrustedDevicesState extends Equatable {
     banner,
     eventCursor,
     pingingDeviceId,
+    Object.hashAll(bluetoothPeers),
+    bluetoothPeersLoading,
+    bluetoothPeersError,
+    Object.hashAll(provisioningPending),
+    provisioningOutgoing,
+    provisioningApply,
+    provisioningPaused,
   ];
 }

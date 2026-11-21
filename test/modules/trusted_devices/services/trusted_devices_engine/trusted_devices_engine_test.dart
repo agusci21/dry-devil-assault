@@ -345,9 +345,11 @@ void main() {
     expect(updated.single.deviceId, harness.localB.deviceId);
     expect(updated.single.pairedAt, firstPairedAt);
     expect(updated.single.lastSeenAt, clock);
-    expect(updated.single.endpoints, <TrustedEndpoint>[endpointB2]);
-    expect(updated.single.address, endpointB2.host);
-    expect(updated.single.port, endpointB2.port);
+    // El host usado por el operador para iniciar el pareo queda primero como
+    // endpoint directo, seguido de los que anunció el accept.
+    expect(updated.single.endpoints, <TrustedEndpoint>[endpointB, endpointB2]);
+    expect(updated.single.address, endpointB.host);
+    expect(updated.single.port, endpointB.port);
 
     // Un evento `paired` por sesión de pareo, sin duplicados por status.
     expect(harness.eventsA.since(null), hasLength(2));
@@ -547,9 +549,10 @@ void main() {
     final after = devices(await harness.a.listDevices()).single;
     expect(after.lastSeenAt, before.lastSeenAt);
     expect(after.lastTransport, before.lastTransport);
+    // `pingSent` solo se publica cuando el pong valida; un pong adulterado
+    // deja únicamente el error.
     expect(_kinds(harness.eventsA), [
       TrustEventKind.paired,
-      TrustEventKind.pingSent,
       TrustEventKind.error,
     ]);
     expect(
@@ -654,6 +657,209 @@ void main() {
       'trusted_endpoint_missing',
     );
   });
+
+  test(
+    'ping falls back to the next endpoint if the first is unreachable',
+    () async {
+      final harness = await makeHarness();
+      await confirmPairing(harness, await startPairing(harness));
+
+      final original = devices(await harness.a.listDevices()).single;
+      final updated = TrustedDevice(
+        id: original.id,
+        deviceId: original.deviceId,
+        label: original.label,
+        fingerprint: original.fingerprint,
+        transport: original.transport,
+        pairedAt: original.pairedAt,
+        lastSeenAt: original.lastSeenAt,
+        address: original.address,
+        port: original.port,
+        publicKey: original.publicKey,
+        endpoints: <TrustedEndpoint>[endpointB, endpointB2],
+        lastTransport: PairingTransport.bt,
+      );
+      harness.storeA.documents[updated.deviceId] = updated.toMap();
+      harness.peerA.unreachableHosts = <String>{endpointB.host};
+
+      clock = clock.add(const Duration(minutes: 2));
+      final result = await harness.a.ping(harness.localB.deviceId);
+
+      expect(result, isA<Success<TrustPingResult>>());
+      final ping = (result as Success<TrustPingResult>).value;
+      expect(harness.peerA.lastPingEndpoint, endpointB2);
+      expect(ping.device.lastTransport, PairingTransport.http);
+      expect(ping.device.lastSeenAt, clock);
+
+      // Un solo `pingSent`, con el transporte que respondió.
+      expect(
+        _kinds(harness.eventsA)
+            .where((kind) => kind == TrustEventKind.pingSent),
+        hasLength(1),
+      );
+      expect(_kinds(harness.eventsA), [
+        TrustEventKind.paired,
+        TrustEventKind.pingSent,
+        TrustEventKind.pongReceived,
+      ]);
+    },
+  );
+
+  test(
+    'ping usa primero la dirección de pareo y no encadena doce timeouts',
+    () async {
+      final harness = await makeHarness();
+      await confirmPairing(harness, await startPairing(harness));
+
+      final original = devices(await harness.a.listDevices()).single;
+      final unreachable = <TrustedEndpoint>[
+        for (var i = 0; i < 12; i++)
+          TrustedEndpoint(
+            transport: PairingTransport.http,
+            host: '172.17.0.${i + 1}',
+            port: 8765,
+            priority: i,
+          ),
+      ];
+      final updated = TrustedDevice(
+        id: original.id,
+        deviceId: original.deviceId,
+        label: original.label,
+        fingerprint: original.fingerprint,
+        transport: TrustTransport.http,
+        pairedAt: original.pairedAt,
+        lastSeenAt: original.lastSeenAt,
+        address: '192.0.2.99',
+        port: 8765,
+        publicKey: original.publicKey,
+        endpoints: unreachable,
+        lastTransport: PairingTransport.http,
+      );
+      harness.storeA.documents[updated.deviceId] = updated.toMap();
+      harness.peerA.unreachableHosts = <String>{
+        for (final endpoint in unreachable) endpoint.host,
+      };
+
+      final result = await harness.a.ping(harness.localB.deviceId);
+
+      expect(result, isA<Success<TrustPingResult>>());
+      expect(harness.peerA.attemptedPingEndpoints, hasLength(1));
+      expect(harness.peerA.attemptedPingEndpoints.single.host, '192.0.2.99');
+    },
+  );
+
+  test('un ping HTTP explícito no intenta Bluetooth', () async {
+    final harness = await makeHarness();
+    await confirmPairing(harness, await startPairing(harness));
+
+    final original = devices(await harness.a.listDevices()).single;
+    const btEndpoint = TrustedEndpoint(
+      transport: PairingTransport.bt,
+      host: 'AA:BB:CC:DD:EE:FF',
+    );
+    final updated = TrustedDevice(
+      id: original.id,
+      deviceId: original.deviceId,
+      label: original.label,
+      fingerprint: original.fingerprint,
+      transport: TrustTransport.http,
+      pairedAt: original.pairedAt,
+      lastSeenAt: original.lastSeenAt,
+      address: '192.0.2.98',
+      port: 8765,
+      publicKey: original.publicKey,
+      endpoints: <TrustedEndpoint>[btEndpoint, endpointB2],
+      lastTransport: PairingTransport.bt,
+    );
+    harness.storeA.documents[updated.deviceId] = updated.toMap();
+
+    final result = await harness.a.ping(
+      harness.localB.deviceId,
+      transport: PairingTransport.http,
+    );
+
+    expect(result, isA<Success<TrustPingResult>>());
+    expect(
+      harness.peerA.attemptedPingEndpoints.where(
+        (endpoint) => endpoint.transport == PairingTransport.bt,
+      ),
+      isEmpty,
+    );
+  });
+
+  test(
+    'unpair intenta HTTP cuando el último transporte era Bluetooth',
+    () async {
+      final harness = await makeHarness();
+      await confirmPairing(harness, await startPairing(harness));
+
+      final original = devices(await harness.a.listDevices()).single;
+      const btEndpoint = TrustedEndpoint(
+        transport: PairingTransport.bt,
+        host: 'AA:BB:CC:DD:EE:FF',
+      );
+      final updated = TrustedDevice(
+        id: original.id,
+        deviceId: original.deviceId,
+        label: original.label,
+        fingerprint: original.fingerprint,
+        transport: TrustTransport.http,
+        pairedAt: original.pairedAt,
+        lastSeenAt: original.lastSeenAt,
+        address: '192.0.2.97',
+        port: 8765,
+        publicKey: original.publicKey,
+        endpoints: <TrustedEndpoint>[btEndpoint, endpointB2],
+        lastTransport: PairingTransport.bt,
+      );
+      harness.storeA.documents[updated.deviceId] = updated.toMap();
+      harness.peerA.unreachableHosts = <String>{btEndpoint.host};
+
+      final result = await harness.a.unpair(harness.localB.deviceId);
+
+      expect(result, isA<Success<TrustUnpairResult>>());
+      expect((result as Success<TrustUnpairResult>).value.peerNotified, isTrue);
+      expect(
+        harness.peerA.lastUnpairEndpoint?.transport,
+        PairingTransport.http,
+      );
+    },
+  );
+
+  test(
+    'unpair notifies the peer through a reachable fallback endpoint',
+    () async {
+      final harness = await makeHarness();
+      await confirmPairing(harness, await startPairing(harness));
+
+      final original = devices(await harness.a.listDevices()).single;
+      final updated = TrustedDevice(
+        id: original.id,
+        deviceId: original.deviceId,
+        label: original.label,
+        fingerprint: original.fingerprint,
+        transport: original.transport,
+        pairedAt: original.pairedAt,
+        lastSeenAt: original.lastSeenAt,
+        address: original.address,
+        port: original.port,
+        publicKey: original.publicKey,
+        endpoints: <TrustedEndpoint>[endpointB, endpointB2],
+        lastTransport: PairingTransport.http,
+      );
+      harness.storeA.documents[updated.deviceId] = updated.toMap();
+      harness.peerA.unreachableHosts = <String>{endpointB.host};
+
+      final result = await harness.a.unpair(harness.localB.deviceId);
+
+      expect(result, isA<Success<TrustUnpairResult>>());
+      expect((result as Success<TrustUnpairResult>).value.peerNotified, isTrue);
+      expect(harness.peerA.lastUnpairEndpoint, endpointB2);
+      expect(devices(await harness.a.listDevices()), isEmpty);
+      expect(harness.storeA.documents, isEmpty);
+      expect(harness.storeB.documents, isEmpty);
+    },
+  );
 }
 
 List<TrustEventKind> _kinds(TrustEventBus bus) => [
@@ -727,8 +933,17 @@ final class _EngineLoopbackPeerClient implements ITrustPeerClient {
   /// Altera la firma del `pong` para probar el rechazo del emisor.
   bool tamperPong = false;
 
+  /// Hosts que simulan un endpoint sin ruta: fallan como transporte.
+  Set<String> unreachableHosts = <String>{};
+
   TrustPingPayload? lastPing;
   TrustUnpairPayload? lastUnpair;
+  TrustedEndpoint? lastPingEndpoint;
+  TrustedEndpoint? lastUnpairEndpoint;
+
+  /// Todos los endpoints probados, en orden, para verificar selección y tope.
+  final List<TrustedEndpoint> attemptedPingEndpoints = <TrustedEndpoint>[];
+  final List<TrustedEndpoint> attemptedUnpairEndpoints = <TrustedEndpoint>[];
 
   @override
   Future<Result<TrustPongPayload>> sendPing({
@@ -736,6 +951,13 @@ final class _EngineLoopbackPeerClient implements ITrustPeerClient {
     required TrustPingPayload ping,
   }) async {
     lastPing = ping;
+    lastPingEndpoint = endpoint;
+    attemptedPingEndpoints.add(endpoint);
+    if (unreachableHosts.contains(endpoint.host)) {
+      return const Failure<TrustPongPayload>(
+        CouldNotExecute('trust_http_unreachable'),
+      );
+    }
     final output = await target().receivePing(ping);
     if (output is Failure<TrustPongPayload>) return output;
     final pong = (output as Success<TrustPongPayload>).value;
@@ -748,6 +970,11 @@ final class _EngineLoopbackPeerClient implements ITrustPeerClient {
     required TrustUnpairPayload unpair,
   }) async {
     lastUnpair = unpair;
+    lastUnpairEndpoint = endpoint;
+    attemptedUnpairEndpoints.add(endpoint);
+    if (unreachableHosts.contains(endpoint.host)) {
+      return const Failure<bool>(CouldNotExecute('trust_http_unreachable'));
+    }
     return target().receiveUnpair(unpair);
   }
 

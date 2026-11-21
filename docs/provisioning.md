@@ -184,9 +184,9 @@ El `.deb` instala:
 | `/lib/systemd/system/dry-devil-control.service` | daemon headless `:8765` + API por WiFi |
 | `/opt/dry_devil/dry_devil_control` | binario del daemon de control |
 | `/opt/dry_devil/dry_devil_provision` | CLI headless para activar API/token |
-| `/lib/systemd/system/dry-devil-btshell.service` | terminal Bluetooth (RFCOMM canal 1) |
+| `/lib/systemd/system/dry-devil-btshell.service` | terminal Bluetooth opcional (RFCOMM raw canal 1); no se activa al instalar |
 | `/usr/local/sbin/dry-devil-btshell` | daemon `btshell.py` empaquetado |
-| `/lib/systemd/system/bluetooth.service.d/compat.conf` | `bluetoothd --compat` para SPP |
+| `/usr/local/sbin/dry-devil-bt-reset` | reset de fábrica de BlueZ con backup y sin overrides globales |
 | `/usr/local/sbin/dry-devil-{bluetooth,terminal,control,autostart,pairing,btagent,display,screen,poweroff}` | scripts idempotentes de servicios del equipo |
 | `/usr/local/sbin/dry-devil-data-port` | selección gadget/host del único puerto USB de datos (Pi Zero), con `status --json` |
 | `/etc/default/dry-devil-btshell` | conffile: `BTSHELL_USER`, `BTSHELL_CHANNEL` |
@@ -199,10 +199,10 @@ El `.deb` instala:
 > sin UDC informa `supported=false`. Detalle:
 > [`features/data-port/overview.md`](features/data-port/overview.md).
 
-**Instalar no activa ninguna opción.** El `postinst` deja activos
-`dry-devil-control` y `dry-devil-btshell` para que el equipo sea accesible sin
-UI, pero no habilita el arranque automático de la app ni la pantalla. Cada
-opción es independiente:
+**Instalar no activa ninguna opción.** El `postinst` deja activo solo
+`dry-devil-control` (el engine headless); la terminal Bluetooth, el arranque
+automático, la pantalla y el resto son toggles independientes. Cada opción es
+independiente:
 
 ```bash
 sudo dry-devil-autostart on    # iniciar la app con el sistema

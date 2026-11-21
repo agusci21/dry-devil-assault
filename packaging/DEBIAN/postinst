@@ -39,12 +39,11 @@ if command -v systemctl >/dev/null 2>&1; then
   # el binario nuevo después de una actualización.
   systemctl enable dry-devil-control || true
   systemctl restart dry-devil-control || true
-  # Terminal Bluetooth: reiniciar evita que una actualización/reinstalación
-  # deje el servicio detenido y el celular sin poder conectarse. La unidad
-  # tiene ConditionPathExists=/sys/class/bluetooth/hci0, así que en equipos sin
-  # Bluetooth simplemente no arranca.
-  systemctl enable dry-devil-btshell || true
-  systemctl restart dry-devil-btshell || true
+  # La terminal Bluetooth es una opción individual: instalar/actualizar no la
+  # habilita ni la reinicia. El operador la activa desde Ajustes → Servicios
+  # del equipo (dry-devil-terminal on). La unit tiene
+  # ConditionPathExists=/sys/class/bluetooth/hci0, así que en equipos sin
+  # Bluetooth simplemente no arranca cuando se habilita.
 fi
 
 # Instalar NO activa el arranque automático ni la pantalla. Son opciones

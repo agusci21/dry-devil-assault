@@ -54,11 +54,30 @@ class _SettingsPanelState extends State<SettingsPanel> {
   late final SettingsCubit _cubit =
       widget.cubit ?? IoCManager.get<SettingsCubit>();
 
-  /// Lazy: only created when no shared cubit is injected (tests).
+  /// Lazy: only created when no shared cubit is injected.
   TrustedDevicesCubit? _ownedTrustedDevices;
-  TrustedDevicesCubit get _trustedDevices =>
-      widget.trustedDevicesCubit ??
-      (_ownedTrustedDevices ??= IoCManager.get<TrustedDevicesCubit>());
+  TrustedDevicesCubit? get _trustedDevicesOrNull {
+    final injected = widget.trustedDevicesCubit;
+    if (injected != null) return injected;
+    final owned = _ownedTrustedDevices;
+    if (owned != null) return owned;
+    if (!IoCManager.isRegistered<TrustedDevicesCubit>()) return null;
+    try {
+      return _ownedTrustedDevices = IoCManager.get<TrustedDevicesCubit>();
+    } on Object {
+      return null;
+    }
+  }
+
+  Widget _buildTrustedDevicesSection() {
+    final cubit = _trustedDevicesOrNull;
+    if (cubit == null) {
+      return const DdAlert(
+        message: 'Dispositivos de confianza no disponibles.',
+      );
+    }
+    return TrustedDevicesSection(cubit: cubit);
+  }
 
   @override
   void initState() {
@@ -154,9 +173,8 @@ class _SettingsPanelState extends State<SettingsPanel> {
                     ],
                   ),
                   // La sección comparte el cubit con las acciones del app bar.
-                  SettingsSection.trustedDevices => TrustedDevicesSection(
-                    cubit: _trustedDevices,
-                  ),
+                  SettingsSection.trustedDevices =>
+                    _buildTrustedDevicesSection(),
                   SettingsSection.bettercap => BettercapModuleSection(
                     level: state.settings.bettercapNmapAssistLevel,
                     onChanged: _cubit.setNmapAssistLevel,

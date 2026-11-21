@@ -3,6 +3,7 @@ import 'package:dry_devil/modules/wifi_client/repositories/wifi_client/i_wifi_cl
 import 'package:dry_devil/modules/wifi_client/repositories/wifi_client/query/connect_wifi_network_query.dart';
 import 'package:dry_devil/modules/wifi_client/repositories/wifi_client/query/disconnect_wifi_query.dart';
 import 'package:dry_devil/modules/wifi_client/repositories/wifi_client/query/forget_wifi_connection_query.dart';
+import 'package:dry_devil/modules/wifi_client/repositories/wifi_client/query/read_wifi_profile_secret_query.dart';
 import 'package:dry_devil/modules/wifi_client/repositories/wifi_client/query/read_wifi_status_query.dart';
 import 'package:dry_devil/modules/wifi_client/repositories/wifi_client/query/scan_wifi_networks_query.dart';
 import 'package:dry_devil/modules/wifi_client/services/wifi_client/i_wifi_client_service.dart';
@@ -12,6 +13,8 @@ import 'package:dry_devil/modules/wifi_client/services/wifi_client/input_output/
 import 'package:dry_devil/modules/wifi_client/services/wifi_client/input_output/disconnect_wifi/disconnect_wifi_output.dart';
 import 'package:dry_devil/modules/wifi_client/services/wifi_client/input_output/forget_wifi_network/forget_wifi_network_input.dart';
 import 'package:dry_devil/modules/wifi_client/services/wifi_client/input_output/forget_wifi_network/forget_wifi_network_output.dart';
+import 'package:dry_devil/modules/wifi_client/services/wifi_client/input_output/read_wifi_profile_secret/read_wifi_profile_secret_input.dart';
+import 'package:dry_devil/modules/wifi_client/services/wifi_client/input_output/read_wifi_profile_secret/read_wifi_profile_secret_output.dart';
 import 'package:dry_devil/modules/wifi_client/services/wifi_client/input_output/read_wifi_status/read_wifi_status_input.dart';
 import 'package:dry_devil/modules/wifi_client/services/wifi_client/input_output/read_wifi_status/read_wifi_status_output.dart';
 import 'package:dry_devil/modules/wifi_client/services/wifi_client/input_output/scan_wifi_networks/scan_wifi_networks_input.dart';
@@ -56,6 +59,25 @@ final class WifiClientService implements IWifiClientService {
     return result.fold(
       onSuccess: ReadWifiStatusSuccess.new,
       onFailure: ReadWifiStatusFailed.new,
+    );
+  }
+
+  @override
+  Future<ReadWifiProfileSecretOutput> readProfileSecret(
+    ReadWifiProfileSecretInput input,
+  ) async {
+    final connectionName = input.connectionName.trim();
+    if (connectionName.isEmpty) {
+      return const ReadWifiProfileSecretFailed(
+        InvalidOperation(connectionNameRequiredCode),
+      );
+    }
+    final result = await _repository.readWifiProfileSecret(
+      ReadWifiProfileSecretQuery(connectionName: connectionName),
+    );
+    return result.fold(
+      onSuccess: ReadWifiProfileSecretSuccess.new,
+      onFailure: ReadWifiProfileSecretFailed.new,
     );
   }
 

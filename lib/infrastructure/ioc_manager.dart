@@ -145,6 +145,7 @@ import 'package:dry_devil/modules/control_api/services/operations/nmap_scan_oper
 import 'package:dry_devil/modules/control_api/services/operations/operation_registry.dart';
 import 'package:dry_devil/modules/control_api/services/operations/operation_ui_bus.dart';
 import 'package:dry_devil/modules/control_api/services/operations/system_ping_operation.dart';
+import 'package:dry_devil/modules/control_api/services/operations/trusted_devices/trusted_devices_operations.dart';
 import 'package:dry_devil/modules/control_api/services/operations/wifi/wifi_connect_operation.dart';
 import 'package:dry_devil/modules/control_api/services/operations/wifi/wifi_disconnect_operation.dart';
 import 'package:dry_devil/modules/control_api/services/operations/wifi/wifi_forget_operation.dart';
@@ -240,6 +241,7 @@ import 'package:dry_devil/modules/remote_ui/screens/history_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/nmap_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/settings_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/sharing_ui_screen.dart';
+import 'package:dry_devil/modules/remote_ui/screens/trusted_devices_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/screens/wifi_ui_screen.dart';
 import 'package:dry_devil/modules/remote_ui/services/i_remote_ui_service.dart';
 import 'package:dry_devil/modules/remote_ui/services/remote_ui_service.dart';
@@ -271,7 +273,10 @@ import 'package:dry_devil/modules/software/repositories/software/software_reposi
 import 'package:dry_devil/modules/software/services/software/i_software_service.dart';
 import 'package:dry_devil/modules/software/services/software/software_service.dart';
 import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/cubit/trusted_devices_cubit.dart';
+import 'package:dry_devil/modules/trusted_devices/domain/usecases/apply_trust_provisioning/apply_trust_provisioning_use_case.dart';
 import 'package:dry_devil/modules/trusted_devices/domain/usecases/trusted_devices_client/trusted_devices_client.dart';
+import 'package:dry_devil/modules/trusted_devices/repositories/trusted_devices/i_trusted_devices_repository.dart';
+import 'package:dry_devil/modules/trusted_devices/repositories/trusted_devices/trusted_devices_repository.dart';
 import 'package:dry_devil/modules/trusted_devices/services/trust_http/trust_http_api.dart';
 import 'package:dry_devil/modules/trusted_devices/services/trusted_identity/i_trusted_identity_service.dart';
 import 'package:dry_devil/modules/vulnerabilities/components/vulnerabilities_panel/cubit/vulnerabilities_cubit.dart';
@@ -304,6 +309,8 @@ import 'package:dry_devil/modules/wifi_client/domain/usecases/forget_wifi_networ
 import 'package:dry_devil/modules/wifi_client/domain/usecases/forget_wifi_network/i_forget_wifi_network_use_case.dart';
 import 'package:dry_devil/modules/wifi_client/domain/usecases/load_wifi_status/i_load_wifi_status_use_case.dart';
 import 'package:dry_devil/modules/wifi_client/domain/usecases/load_wifi_status/load_wifi_status_use_case.dart';
+import 'package:dry_devil/modules/wifi_client/domain/usecases/read_wifi_profile_secret/i_read_wifi_profile_secret_use_case.dart';
+import 'package:dry_devil/modules/wifi_client/domain/usecases/read_wifi_profile_secret/read_wifi_profile_secret_use_case.dart';
 import 'package:dry_devil/modules/wifi_client/domain/usecases/scan_wifi_networks/i_scan_wifi_networks_use_case.dart';
 import 'package:dry_devil/modules/wifi_client/domain/usecases/scan_wifi_networks/scan_wifi_networks_use_case.dart';
 import 'package:dry_devil/modules/wifi_client/repositories/wifi_client/i_wifi_client_repository.dart';
@@ -465,6 +472,11 @@ abstract final class IoCManager {
             disconnect: i.resolve<IDisconnectWifiUseCase>(),
             forget: i.resolve<IForgetWifiNetworkUseCase>(),
           ),
+          trustedDevices: TrustedDevicesUiScreen(
+            client: i.resolve<TrustedDevicesClient>(),
+            loadStatus: i.resolve<ILoadWifiStatusUseCase>(),
+            readProfileSecret: i.resolve<IReadWifiProfileSecretUseCase>(),
+          ),
         ),
       )
       ..registerLazySingleton<IRemoteUiService>(
@@ -495,6 +507,7 @@ abstract final class IoCManager {
           DosStopOperation(i.resolve<IDosService>()),
           DosHistoryOperation(i.resolve<IDosService>()),
           ...i.resolve<SharingGraph>().operations,
+          ...trustedDevicesOperations(i.resolve<TrustedDevicesClient>()),
         ]),
       )
       ..registerLazySingleton<IControlServer>(
@@ -689,6 +702,11 @@ abstract final class IoCManager {
       )
       ..registerLazySingleton<ILoadWifiStatusUseCase>(
         () => LoadWifiStatusUseCase(service: i.resolve<IWifiClientService>()),
+      )
+      ..registerLazySingleton<IReadWifiProfileSecretUseCase>(
+        () => ReadWifiProfileSecretUseCase(
+          service: i.resolve<IWifiClientService>(),
+        ),
       )
       ..registerLazySingleton<IConnectWifiNetworkUseCase>(
         () => ConnectWifiNetworkUseCase(
@@ -1164,7 +1182,11 @@ abstract final class IoCManager {
         () => i.resolve<TrustedIdentityBundle>().service,
       )
       ..registerFactory<TrustedDevicesCubit>(
-        () => TrustedDevicesCubit(client: i.resolve<TrustedDevicesClient>()),
+        () => TrustedDevicesCubit(
+          client: i.resolve<TrustedDevicesClient>(),
+          loadWifiStatus: i.resolve<ILoadWifiStatusUseCase>(),
+          readWifiProfileSecret: i.resolve<IReadWifiProfileSecretUseCase>(),
+        ),
       );
 
     // La raíz real depende de `path_provider`, así que se resuelve después de
@@ -1173,11 +1195,22 @@ abstract final class IoCManager {
     const trustedDevicesPort = 8768;
     final appDataRoot = await DeviceIdentity.appDataRootPath();
     i
+      ..registerLazySingleton<ITrustedDevicesRepository>(
+        () => TrustedDevicesRepository(
+          store: const HiveTrustedDevicesStore(),
+          logger: appLogger,
+        ),
+      )
       ..registerLazySingleton<TrustedDevicesBundle>(
         () => buildTrustedDevicesBundle(
           identity: i.resolve<ITrustedIdentityService>(),
           crypto: i.resolve<ICryptoEngine>(),
           store: const HiveTrustedDevicesStore(),
+          repository: i.resolve<ITrustedDevicesRepository>(),
+          provisioningApplier: ApplyTrustProvisioningUseCase(
+            connectWifi: i.resolve<IConnectWifiNetworkUseCase>(),
+            devices: i.resolve<ITrustedDevicesRepository>(),
+          ),
           rootPath: appDataRoot,
           port: trustedDevicesPort,
           logger: appLogger,
@@ -1186,6 +1219,10 @@ abstract final class IoCManager {
       ..registerLazySingleton<TrustedDevicesClient>(
         () => TrustedDevicesClient(
           api: TrustHttpApi(logger: appLogger),
+          longRunningApi: TrustHttpApi(
+            timeout: const Duration(seconds: 30),
+            logger: appLogger,
+          ),
           adminTokens: i.resolve<TrustedDevicesBundle>().adminTokens,
           baseUri: Uri.parse('http://127.0.0.1:$trustedDevicesPort'),
           logger: appLogger,

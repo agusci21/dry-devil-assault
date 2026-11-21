@@ -75,8 +75,17 @@ final class TrustedDevicesEngine {
   static const String pongSentMessage = 'Pong enviado';
   static const String pingFailedMessage = 'No se pudo enviar el ping';
   static const String pongInvalidMessage = 'El pong del par no es válido';
-  static const String unpairedMessage = 'Dispositivo desparejado';
-  static const String peerUnpairedMessage = 'El par te desparejó';
+  static const String unpairedMessage = 'Dispositivo desvinculado';
+  static const String peerUnpairedMessage = 'El par te desvinculó';
+
+  /// Tope de endpoints que se prueban por operación.
+  static const int _maxCandidates = 4;
+
+  /// Techo cuando hay más de [_maxCandidates] endpoints con `lastOkAt`.
+  static const int _maxCandidatesCeiling = 6;
+
+  /// Segunda pasada acotada para no dejar afuera un endpoint de confianza.
+  static const int _maxTrustPortFallbacks = 3;
 
   final IPairingRegistry _registry;
   final ITrustedDevicesRepository _repository;
@@ -218,21 +227,27 @@ final class TrustedDevicesEngine {
     );
 
     var peerNotified = false;
-    final endpoint = _pickEndpoint(device, device.lastTransport);
-    if (endpoint != null) {
+    // Best-effort: se prueban todos los transportes hasta que uno acuse
+    // recibo, empezando por el último usado. El borrado local ya está hecho y
+    // no depende de esta notificación.
+    for (final endpoint in _candidateEndpoints(device, null)) {
       final notified = await _peerClient.sendUnpair(
         endpoint: endpoint,
         unpair: unpairPayload,
       );
       if (notified case Success<bool>(:final value)) {
-        peerNotified = value;
-      } else {
-        _logger.warning(
-          'trusted_devices.unpair_notify_failed',
-          'No se pudo avisar el unpair al par.',
-          data: <String, Object?>{'deviceId': device.deviceId},
-        );
+        if (value) {
+          peerNotified = true;
+          break;
+        }
       }
+    }
+    if (!peerNotified) {
+      _logger.warning(
+        'trusted_devices.unpair_notify_failed',
+        'No se pudo avisar el unpair al par.',
+        data: <String, Object?>{'deviceId': device.deviceId},
+      );
     }
 
     return Success(
@@ -332,106 +347,153 @@ final class TrustedDevicesEngine {
       );
     }
 
-    final endpoint = _pickEndpoint(device, transport);
-    if (endpoint == null) {
+    final candidates = _candidateEndpoints(device, transport);
+    if (candidates.isEmpty) {
       return const Failure<TrustPingResult>(
         InvalidOperation('trusted_endpoint_missing'),
       );
     }
 
-    final pingId = _crypto.guidV4();
-    final unsigned = TrustPingPayload(
-      pingId: pingId,
-      senderDeviceId: local.deviceId,
-      senderName: local.name,
-      senderNonce: _crypto.randomBytes(32),
-      transport: endpoint.transport,
-    );
-    final List<int> signature;
-    switch (await _sign(
-      TrustSignedCodec.signingBytes(
-        TrustOperationDomain.ping,
-        unsigned.toUnsignedMap(),
-      ),
-    )) {
-      case Failure<List<int>>(:final error):
-        return Failure<TrustPingResult>(error);
-      case Success<List<int>>(:final value):
-        signature = value;
-    }
-    final pingPayload = unsigned.copyWith(signature: signature);
+    AppError? lastError;
+    TrustPingAttempt? lastAttempt;
+    for (final endpoint in candidates) {
+      // Cada intento lleva su propio pingId/nonce: un pong de un intento
+      // anterior no puede validar este.
+      final pingId = _crypto.guidV4();
+      final unsigned = TrustPingPayload(
+        pingId: pingId,
+        senderDeviceId: local.deviceId,
+        senderName: local.name,
+        senderNonce: _crypto.randomBytes(32),
+        transport: endpoint.transport,
+      );
+      final signed = await _sign(
+        TrustSignedCodec.signingBytes(
+          TrustOperationDomain.ping,
+          unsigned.toUnsignedMap(),
+        ),
+      );
+      if (signed case Failure<List<int>>(:final error)) {
+        lastError = error;
+        lastAttempt = _pingAttempt(endpoint, error);
+        break;
+      }
+      final signature = (signed as Success<List<int>>).value;
 
-    _events.publish(
-      kind: TrustEventKind.pingSent,
-      deviceId: device.deviceId,
-      deviceName: device.label,
-      transport: endpoint.transport,
-      message: pingMessage,
-    );
+      final pingPayload = unsigned.copyWith(signature: signature);
+      final stopwatch = Stopwatch()..start();
+      final sent = await _peerClient.sendPing(
+        endpoint: endpoint,
+        ping: pingPayload,
+      );
 
-    final stopwatch = Stopwatch()..start();
-    final sent = await _peerClient.sendPing(
-      endpoint: endpoint,
-      ping: pingPayload,
-    );
-    final TrustPongPayload pong;
-    switch (sent) {
-      case Failure<TrustPongPayload>(:final error):
+      if (sent case Failure<TrustPongPayload>(:final error)) {
+        lastError = error;
+        lastAttempt = _pingAttempt(endpoint, error);
+        if (_isTransportFailure(error)) {
+          // El endpoint no es alcanzable: probar el siguiente candidato.
+          continue;
+        }
         _events.publish(
           kind: TrustEventKind.error,
           deviceId: device.deviceId,
           deviceName: device.label,
           transport: endpoint.transport,
-          message: pingFailedMessage,
+          message: _pingFailureMessage(lastAttempt),
         );
         return Failure<TrustPingResult>(error);
-      case Success<TrustPongPayload>(:final value):
-        pong = value;
-    }
+      }
+      final pong = (sent as Success<TrustPongPayload>).value;
 
-    final invalid = await _validatePong(device, endpoint, pingId, pong);
-    if (invalid != null) {
+      final invalid = await _validatePong(device, endpoint, pingId, pong);
+      if (invalid != null) {
+        _events.publish(
+          kind: TrustEventKind.error,
+          deviceId: device.deviceId,
+          deviceName: device.label,
+          transport: endpoint.transport,
+          message: pongInvalidMessage,
+        );
+        return Failure<TrustPingResult>(invalid);
+      }
+      stopwatch.stop();
+
+      // `pingSent` se publica una sola vez, con el transporte que respondió.
       _events.publish(
-        kind: TrustEventKind.error,
+        kind: TrustEventKind.pingSent,
         deviceId: device.deviceId,
         deviceName: device.label,
         transport: endpoint.transport,
-        message: pongInvalidMessage,
+        message: pingMessage,
       );
-      return Failure<TrustPingResult>(invalid);
-    }
-    stopwatch.stop();
 
-    final updated = _touch(device, at: _now(), transport: endpoint.transport);
-    final saved = await _repository.save(
-      SaveTrustedDeviceCommand(device: updated),
-    );
-    if (saved is Failure<bool>) {
-      _logger.error(
-        'trusted_devices.ping_save_failed',
-        'No se pudo actualizar el último contacto del dispositivo.',
-        data: <String, Object?>{
-          'deviceId': device.deviceId,
-          'code': saved.error.code,
-        },
+      final updated = _touch(
+        device,
+        at: _now(),
+        transport: endpoint.transport,
+        endpoint: endpoint,
+      );
+      final saved = await _repository.save(
+        SaveTrustedDeviceCommand(device: updated),
+      );
+      if (saved is Failure<bool>) {
+        _logger.error(
+          'trusted_devices.ping_save_failed',
+          'No se pudo actualizar el último contacto del dispositivo.',
+          data: <String, Object?>{
+            'deviceId': device.deviceId,
+            'code': saved.error.code,
+          },
+        );
+      }
+
+      _events.publish(
+        kind: TrustEventKind.pongReceived,
+        deviceId: updated.deviceId,
+        deviceName: updated.label,
+        transport: endpoint.transport,
+        message: pongMessage,
+      );
+      return Success(
+        TrustPingResult(
+          pingId: pingId,
+          pong: pong,
+          latency: stopwatch.elapsed,
+          device: updated,
+          lastAttempt: _pingAttempt(endpoint, null),
+        ),
       );
     }
 
+    // Ningún candidato respondió: un solo evento de error, sin ruido por
+    // intento, con el último endpoint probado.
+    final attempt = lastAttempt;
     _events.publish(
-      kind: TrustEventKind.pongReceived,
-      deviceId: updated.deviceId,
-      deviceName: updated.label,
-      transport: endpoint.transport,
-      message: pongMessage,
+      kind: TrustEventKind.error,
+      deviceId: device.deviceId,
+      deviceName: device.label,
+      transport: attempt?.transport ?? PairingTransport.http,
+      message: _pingFailureMessage(attempt),
     );
-    return Success(
-      TrustPingResult(
-        pingId: pingId,
-        pong: pong,
-        latency: stopwatch.elapsed,
-        device: updated,
-      ),
+    return Failure<TrustPingResult>(
+      lastError ?? const CouldNotExecute('trusted_ping_failed'),
     );
+  }
+
+  static TrustPingAttempt _pingAttempt(
+    TrustedEndpoint endpoint,
+    AppError? error,
+  ) => TrustPingAttempt(
+    transport: endpoint.transport,
+    host: endpoint.host,
+    port: endpoint.port,
+    errorCode: error?.code,
+  );
+
+  static String _pingFailureMessage(TrustPingAttempt? attempt) {
+    if (attempt == null) return pingFailedMessage;
+    final code = attempt.errorCode;
+    return code == null ? attempt.describe() : '${attempt.describe()} ($code)';
   }
 
   /// Responde a un `ping` firmado del par con un `pong` firmado.
@@ -564,8 +626,8 @@ final class TrustedDevicesEngine {
     final existing = (found as Success<TrustedDevice?>).value;
 
     final seenAt = _now();
-    final endpoints = view.peerEndpoints;
-    final preferred = _addressEndpoint(endpoints);
+    final preferred = _pairingEndpoint(view);
+    final endpoints = _endpointsWithPreferred(view.peerEndpoints, preferred);
     final label = _labelFor(view.peerName);
     final device = TrustedDevice(
       id: view.peerDeviceId,
@@ -677,71 +739,260 @@ final class TrustedDevicesEngine {
     };
   }
 
-  /// Elige el endpoint a usar desde [preferred], el último transporte, HTTP o
-  /// el primero disponible; cae a `address`/`port` si la lista está vacía.
-  TrustedEndpoint? _pickEndpoint(
+  /// Candidatos ordenados y deduplicados para llegar al par.
+  ///
+  /// Con [preferred] explícito solo se proponen endpoints de ese transporte: un
+  /// ping HTTP no intenta Bluetooth ni al revés. El orden es: directo de pareo,
+  /// `lastOkAt` más reciente, puerto de confianza y resto. Se reservan el
+  /// directo y los `lastOkAt`; si el cupo dejó afuera endpoints del puerto de
+  /// confianza, se agregan hasta [_maxTrustPortFallbacks] para no fallar sin
+  /// probar el 8768.
+  List<TrustedEndpoint> _candidateEndpoints(
     TrustedDevice device,
     PairingTransport? preferred,
   ) {
-    final endpoints = device.endpoints;
-    if (preferred != null) {
-      for (final endpoint in endpoints) {
-        if (endpoint.transport == preferred && _isUsable(endpoint)) {
-          return endpoint;
+    final transports = _transportOrder(device, preferred);
+    final directs = <TrustedEndpoint>[];
+    final saved = <TrustedEndpoint>[];
+    for (final transport in transports) {
+      final direct = _directEndpoint(device, transport);
+      if (direct != null) directs.add(direct);
+      for (final endpoint in device.endpoints) {
+        if (endpoint.transport == transport && _isUsable(endpoint)) {
+          saved.add(endpoint);
         }
       }
     }
 
-    final lastTransport = device.lastTransport;
-    if (lastTransport != null && lastTransport != preferred) {
-      for (final endpoint in endpoints) {
-        if (endpoint.transport == lastTransport && _isUsable(endpoint)) {
-          return endpoint;
-        }
-      }
+    final directKeys = <String>{
+      for (final endpoint in directs) _endpointKey(endpoint),
+    };
+    final unique = _dedupeEndpoints(<TrustedEndpoint>[...directs, ...saved]);
+    final savedOnly = <TrustedEndpoint>[
+      for (final endpoint in unique)
+        if (!directKeys.contains(_endpointKey(endpoint))) endpoint,
+    ]..sort(_compareEndpoints);
+
+    final lastOk = <TrustedEndpoint>[
+      for (final endpoint in savedOnly)
+        if (endpoint.lastOkAt != null) endpoint,
+    ];
+    final trustPort = <TrustedEndpoint>[
+      for (final endpoint in savedOnly)
+        if (endpoint.lastOkAt == null && _hasTrustPort(endpoint)) endpoint,
+    ];
+    final rest = <TrustedEndpoint>[];
+    for (final transport in transports) {
+      final group = <TrustedEndpoint>[
+        for (final endpoint in savedOnly)
+          if (endpoint.transport == transport &&
+              endpoint.lastOkAt == null &&
+              !_hasTrustPort(endpoint))
+            endpoint,
+      ]..sort(_compareEndpoints);
+      rest.addAll(group);
     }
 
-    for (final endpoint in endpoints) {
-      if (endpoint.transport == PairingTransport.http &&
-          endpoint.port != null) {
-        return endpoint;
-      }
-    }
-    if (endpoints.isNotEmpty) return endpoints.first;
+    final ordered = <TrustedEndpoint>[
+      ...directs,
+      ...lastOk,
+      ...trustPort,
+      ...rest,
+    ];
+    if (ordered.isEmpty) return _fallbackEndpoints(device, preferred);
 
-    final address = device.address;
+    final required = directs.length + lastOk.length;
+    final cap = required <= _maxCandidates
+        ? _maxCandidates
+        : (required > _maxCandidatesCeiling ? _maxCandidatesCeiling : required);
+    final candidates = ordered.take(cap).toList(growable: true);
+
+    final seen = <String>{
+      for (final endpoint in candidates) _endpointKey(endpoint),
+    };
+    var extra = 0;
+    for (final endpoint in trustPort) {
+      if (extra >= _maxTrustPortFallbacks) break;
+      if (!seen.add(_endpointKey(endpoint))) continue;
+      candidates.add(endpoint);
+      extra++;
+    }
+    return candidates;
+  }
+
+  /// Orden de transportes a probar; con [preferred] explícito, solo ese.
+  List<PairingTransport> _transportOrder(
+    TrustedDevice device,
+    PairingTransport? preferred,
+  ) {
+    if (preferred != null) return <PairingTransport>[preferred];
+    final last = device.lastTransport;
+    return <PairingTransport>[
+      ?last,
+      for (final transport in PairingTransport.values)
+        if (transport != last) transport,
+    ];
+  }
+
+  /// Endpoint directo de pareo para [transport], si `address`/`port` lo
+  /// permiten y el dispositivo se vinculó por ese transporte.
+  TrustedEndpoint? _directEndpoint(
+    TrustedDevice device,
+    PairingTransport transport,
+  ) {
+    final address = device.address?.trim();
     if (address == null || address.isEmpty) return null;
-    final transport = device.lastTransport ?? PairingTransport.http;
+    switch (transport) {
+      case PairingTransport.http:
+        if (device.transport != TrustTransport.http) return null;
+        final port = device.port;
+        if (port == null || port < 1 || port > 65535) return null;
+        return TrustedEndpoint(
+          transport: transport,
+          host: address,
+          port: port,
+          priority: -1,
+        );
+      case PairingTransport.bt:
+        if (device.transport != TrustTransport.bluetooth) return null;
+        return TrustedEndpoint(
+          transport: transport,
+          host: address,
+          priority: -1,
+        );
+    }
+  }
+
+  /// Fallback por `address`/`port` con el transporte pedido o el último usado.
+  List<TrustedEndpoint> _fallbackEndpoints(
+    TrustedDevice device,
+    PairingTransport? preferred,
+  ) {
+    final address = device.address?.trim();
+    if (address == null || address.isEmpty) return const <TrustedEndpoint>[];
+    final transport =
+        preferred ?? device.lastTransport ?? PairingTransport.http;
     if (transport == PairingTransport.http) {
       final port = device.port;
-      if (port == null) return null;
-      return TrustedEndpoint(transport: transport, host: address, port: port);
+      if (port == null || port < 1 || port > 65535) {
+        return const <TrustedEndpoint>[];
+      }
+      return <TrustedEndpoint>[
+        TrustedEndpoint(transport: transport, host: address, port: port),
+      ];
     }
-    return TrustedEndpoint(transport: transport, host: address);
+    return <TrustedEndpoint>[
+      TrustedEndpoint(transport: transport, host: address),
+    ];
+  }
+
+  /// `lastOkAt` más reciente primero, luego puerto de confianza, después
+  /// `priority` y por último host/puerto.
+  static int _compareEndpoints(TrustedEndpoint left, TrustedEndpoint right) {
+    final leftOk = left.lastOkAt;
+    final rightOk = right.lastOkAt;
+    if ((leftOk != null) != (rightOk != null)) {
+      return leftOk != null ? -1 : 1;
+    }
+    if (leftOk != null && rightOk != null) {
+      final byOk = rightOk.compareTo(leftOk);
+      if (byOk != 0) return byOk;
+    }
+
+    final leftTrust = _hasTrustPort(left);
+    final rightTrust = _hasTrustPort(right);
+    if (leftTrust != rightTrust) return leftTrust ? -1 : 1;
+
+    final leftPriority = left.priority;
+    final rightPriority = right.priority;
+    if (leftPriority != rightPriority) {
+      if (leftPriority == null) return 1;
+      if (rightPriority == null) return -1;
+      final byPriority = leftPriority.compareTo(rightPriority);
+      if (byPriority != 0) return byPriority;
+    }
+
+    final byHost = left.host.compareTo(right.host);
+    if (byHost != 0) return byHost;
+    return (left.port ?? 0).compareTo(right.port ?? 0);
+  }
+
+  static bool _hasTrustPort(TrustedEndpoint endpoint) =>
+      endpoint.transport == PairingTransport.http &&
+      endpoint.port == TrustedEndpoint.defaultTrustPort;
+
+  static List<TrustedEndpoint> _dedupeEndpoints(
+    List<TrustedEndpoint> endpoints,
+  ) {
+    final seen = <String>{};
+    final unique = <TrustedEndpoint>[];
+    for (final endpoint in endpoints) {
+      if (seen.add(_endpointKey(endpoint))) unique.add(endpoint);
+    }
+    return unique;
+  }
+
+  static String _endpointKey(TrustedEndpoint endpoint) =>
+      endpoint.transport == PairingTransport.http
+      ? 'http|${endpoint.host}:${endpoint.port}'
+      : 'bt|${endpoint.host}';
+
+  static bool _isTransportFailure(AppError error) {
+    if (error is CouldNotExecute) return true;
+    final code = error.code;
+    return code == 'trust_http_unreachable' ||
+        code.contains('timeout') ||
+        code.contains('socket');
   }
 
   bool _isUsable(TrustedEndpoint endpoint) =>
       endpoint.transport != PairingTransport.http || endpoint.port != null;
 
   /// Devuelve [device] con el último contacto y transporte actualizados.
+  ///
+  /// Cuando [endpoint] responde, marca su `lastOkAt` y lo deja primero en
+  /// `endpoints`; también mueve `address`/`port` para que el próximo ping vaya
+  /// directo a ese endpoint.
   TrustedDevice _touch(
     TrustedDevice device, {
     required DateTime at,
     required PairingTransport transport,
-  }) => TrustedDevice(
-    id: device.id,
-    deviceId: device.deviceId,
-    label: device.label,
-    fingerprint: device.fingerprint,
-    transport: device.transport,
-    pairedAt: device.pairedAt,
-    lastSeenAt: at,
-    address: device.address,
-    port: device.port,
-    publicKey: device.publicKey,
-    endpoints: device.endpoints,
-    lastTransport: transport,
-  );
+    TrustedEndpoint? endpoint,
+  }) {
+    var endpoints = device.endpoints;
+    var address = device.address;
+    var port = device.port;
+    if (endpoint != null) {
+      final updated = <TrustedEndpoint>[];
+      var found = false;
+      for (final item in device.endpoints) {
+        if (_sameEndpoint(item, endpoint)) {
+          updated.add(item.markOk(at));
+          found = true;
+        } else {
+          updated.add(item);
+        }
+      }
+      if (!found) updated.insert(0, endpoint.markOk(at));
+      endpoints = updated;
+      address = endpoint.host;
+      port = endpoint.transport == PairingTransport.http ? endpoint.port : null;
+    }
+    return TrustedDevice(
+      id: device.id,
+      deviceId: device.deviceId,
+      label: device.label,
+      fingerprint: device.fingerprint,
+      transport: device.transport,
+      pairedAt: device.pairedAt,
+      lastSeenAt: at,
+      address: address,
+      port: port,
+      publicKey: device.publicKey,
+      endpoints: endpoints,
+      lastTransport: transport,
+    );
+  }
 
   String _labelFor(String name) {
     final trimmed = name.trim();
@@ -752,6 +1003,49 @@ final class TrustedDevicesEngine {
       transport == PairingTransport.http
       ? TrustTransport.http
       : TrustTransport.bluetooth;
+
+  /// Endpoint preferido para guardar `address`/`port` tras un pareo.
+  ///
+  /// Usa el host que el operador eligió para iniciar la sesión
+  /// ([PairingSessionView.requestEndpoint]). Si no está disponible, prefiere
+  /// el endpoint del peer en el puerto de confianza y, si tampoco hay, el
+  /// orden determinista de [_compareEndpoints].
+  TrustedEndpoint? _pairingEndpoint(PairingSessionView view) {
+    final request = view.requestEndpoint;
+    if (request != null && request.transport == view.transport) return request;
+
+    final sameTransport = <TrustedEndpoint>[
+      for (final endpoint in view.peerEndpoints)
+        if (endpoint.transport == view.transport) endpoint,
+    ];
+    if (sameTransport.isEmpty) return _addressEndpoint(view.peerEndpoints);
+
+    final trustPort = <TrustedEndpoint>[
+      for (final endpoint in sameTransport)
+        if (_hasTrustPort(endpoint)) endpoint,
+    ];
+    final pool = trustPort.isEmpty ? sameTransport : trustPort;
+    pool.sort(_compareEndpoints);
+    return pool.first;
+  }
+
+  /// Coloca [preferred] primero y deduplica el resto de los endpoints.
+  static List<TrustedEndpoint> _endpointsWithPreferred(
+    List<TrustedEndpoint> endpoints,
+    TrustedEndpoint? preferred,
+  ) {
+    if (preferred == null) return endpoints;
+    final ordered = <TrustedEndpoint>[preferred];
+    for (final endpoint in endpoints) {
+      if (!_sameEndpoint(endpoint, preferred)) ordered.add(endpoint);
+    }
+    return _dedupeEndpoints(ordered);
+  }
+
+  static bool _sameEndpoint(TrustedEndpoint left, TrustedEndpoint right) =>
+      left.transport == right.transport &&
+      left.host == right.host &&
+      left.port == right.port;
 
   /// Primer endpoint HTTP si existe; si no, el primero disponible.
   TrustedEndpoint? _addressEndpoint(List<TrustedEndpoint> endpoints) {

@@ -3,9 +3,11 @@
 #
 # Uso: dry-devil-bluetooth {on|off|status} [--json]
 #
-# `on` enciende el adaptador y lo deja pareable, pero NO lo hace discoverable:
-# el modo discoverable solo lo enciende `dry-devil-pairing` durante su ventana.
-# Es idempotente y nunca toca display-autostart.timer.
+# `on` enciende el adaptador y lo deja pareable y connectable, pero NO lo hace
+# discoverable: el modo discoverable solo lo enciende `dry-devil-pairing`
+# durante su ventana. Connectable permite que un par que ya conoce la MAC
+# (por ejemplo el portátil con Dry Devil) abra RFCOMM sin exponer el equipo a
+# un escaneo general. Es idempotente y nunca toca display-autostart.timer.
 
 set -eu
 
@@ -42,10 +44,18 @@ case "$ACTION" in
     # comando es idempotente desde el punto de vista del operador.
     bluetoothctl power on >/dev/null 2>&1 || true
     bluetoothctl pairable on >/dev/null 2>&1 || true
+    # En BlueZ, apagar discoverable también apaga connectable. Lo reafirmamos
+    # para que el puente RFCOMM del canal 2 acepte conexiones de un par ya
+    # conocido sin dejar el adaptador discoverable.
+    if command -v btmgmt >/dev/null 2>&1; then
+      btmgmt connectable on >/dev/null 2>&1 || true
+    elif command -v hciconfig >/dev/null 2>&1; then
+      hciconfig hci0 pscan >/dev/null 2>&1 || true
+    fi
     if [ "$JSON" -eq 1 ]; then
-      printf '{"ok":true,"action":"on","discoverable":false}\n'
+      printf '{"ok":true,"action":"on","discoverable":false,"connectable":true}\n'
     else
-      echo "bluetooth: encendido y pareable (discoverable apagado)"
+      echo "bluetooth: encendido, pareable y connectable (discoverable apagado)"
     fi
     ;;
   off)
@@ -61,6 +71,7 @@ case "$ACTION" in
   status)
     powered=false
     pairable=false
+    connectable=false
     detail="bluetoothctl no disponible"
     if [ "$installed" = true ]; then
       show="$(bluetoothctl show 2>/dev/null || true)"
@@ -70,13 +81,17 @@ case "$ACTION" in
       case "$show" in
         *"Pairable: yes"*) pairable=true ;;
       esac
-      detail="powered=$powered pairable=$pairable"
+      mgmt="$(btmgmt info 2>/dev/null || true)"
+      case "$mgmt" in
+        *"current settings:"*"connectable"*) connectable=true ;;
+      esac
+      detail="powered=$powered pairable=$pairable connectable=$connectable"
     fi
     if [ "$JSON" -eq 1 ]; then
-      printf '{"installed":%s,"enabled":%s,"active":%s,"powered":%s,"pairable":%s,"detail":"%s"}\n' \
-        "$installed" "$installed" "$powered" "$powered" "$pairable" "$detail"
+      printf '{"installed":%s,"enabled":%s,"active":%s,"powered":%s,"pairable":%s,"connectable":%s,"detail":"%s"}\n' \
+        "$installed" "$installed" "$powered" "$powered" "$pairable" "$connectable" "$detail"
     else
-      echo "bluetooth: powered=$powered pairable=$pairable"
+      echo "bluetooth: powered=$powered pairable=$pairable connectable=$connectable"
       [ "$installed" = true ] || echo "bluetooth: bluetoothctl no disponible" >&2
     fi
     [ "$installed" = true ] || exit 3

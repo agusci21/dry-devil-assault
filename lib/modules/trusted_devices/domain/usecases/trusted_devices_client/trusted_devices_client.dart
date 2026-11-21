@@ -4,12 +4,17 @@ import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/core/logging/i_app_logger.dart';
 import 'package:dry_devil/core/logging/noop_app_logger.dart';
 import 'package:dry_devil/core/result/result.dart';
+import 'package:dry_devil/modules/trusted_devices/entities/bt_peer.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/pairing_session.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/public_identity.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/trust_event.dart';
+import 'package:dry_devil/modules/trusted_devices/entities/trust_provisioning_data.dart';
+import 'package:dry_devil/modules/trusted_devices/entities/trust_provisioning_views.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/trust_receipts.dart';
+import 'package:dry_devil/modules/trusted_devices/entities/trust_transport_info.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/trusted_device.dart';
 import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pairing_domains.dart';
+import 'package:dry_devil/modules/trusted_devices/services/trust_protocol/trust_provisioning_payloads.dart';
 import 'package:dry_devil/modules/trusted_devices/services/trust_admin_token/trust_admin_token_store.dart';
 import 'package:dry_devil/modules/trusted_devices/services/trust_http/trust_http_api.dart';
 
@@ -22,10 +27,12 @@ import 'package:dry_devil/modules/trusted_devices/services/trust_http/trust_http
 final class TrustedDevicesClient {
   TrustedDevicesClient({
     required TrustHttpApi api,
+    TrustHttpApi? longRunningApi,
     required TrustAdminTokenStore adminTokens,
     required Uri baseUri,
     IAppLogger logger = const NoopAppLogger(),
   }) : _api = api,
+       _longApi = longRunningApi ?? api,
        _adminTokens = adminTokens,
        _baseUri = baseUri,
        _logger = logger;
@@ -37,6 +44,11 @@ final class TrustedDevicesClient {
   static const String _corruptItemEvent = 'trust_client_corrupt_item';
 
   final TrustHttpApi _api;
+
+  /// API con timeout amplio para operaciones que pueden encadenar transporte
+  /// directo, fallback y Bluetooth.
+  final TrustHttpApi _longApi;
+
   final TrustAdminTokenStore _adminTokens;
   final Uri _baseUri;
   final IAppLogger _logger;
@@ -52,6 +64,15 @@ final class TrustedDevicesClient {
             : _invalid<bool>('health'),
     };
   }
+
+  /// `GET /trust/transport`: puerto HTTP y estado del transporte Bluetooth.
+  Future<Result<TrustTransportInfo>> transportInfo() => _withBearer(
+    (bearer) async => _single(
+      await _api.getJson(_uri('/trust/transport'), bearer: bearer),
+      TrustTransportInfo.fromMap,
+      'transport',
+    ),
+  );
 
   /// `GET /trust/identity`.
   Future<Result<PublicIdentity>> identity() => _withBearer(
@@ -71,6 +92,134 @@ final class TrustedDevicesClient {
     ),
   );
 
+  /// `GET /trust/bluetooth/devices`: pares Bluetooth que ya conoce BlueZ.
+  Future<Result<List<BtPeer>>> listBluetoothPeers() => _withBearer(
+    (bearer) async => _list(
+      await _api.getJson(_uri('/trust/bluetooth/devices'), bearer: bearer),
+      'devices',
+      BtPeer.fromMap,
+    ),
+  );
+
+  /// `POST /trust/bluetooth/scan`: escaneo corto y listado actualizado.
+  Future<Result<List<BtPeer>>> scanBluetoothPeers() => _withBearer(
+    (bearer) async => _list(
+      await _longApi.postJson(
+        _uri('/trust/bluetooth/scan'),
+        const <String, dynamic>{},
+        bearer: bearer,
+      ),
+      'devices',
+      BtPeer.fromMap,
+    ),
+  );
+
+  /// `POST /trust/provisioning/start`: pide WiFi/BT al dispositivo.
+  Future<Result<ProvisioningRequestView>> requestProvisioning({
+    required String deviceId,
+    required List<ProvisioningKind> kinds,
+    PairingTransport? transport,
+  }) => _withBearer(
+    (bearer) async => _single(
+      await _longApi.postJson(
+        _uri('/trust/provisioning/start'),
+        <String, dynamic>{
+          'device_id': deviceId,
+          'kinds': <String>[for (final kind in kinds) kind.wireName],
+          if (transport != null) 'transport': transport.wireName,
+        },
+        bearer: bearer,
+      ),
+      ProvisioningRequestView.fromMap,
+      'provisioning',
+    ),
+  );
+
+  /// `POST /trust/provisioning/poll`: consulta y descifra el resultado.
+  Future<Result<ProvisioningStatusView>> provisioningStatus(
+    String provisioningId,
+  ) => _withBearer(
+    (bearer) async => _single(
+      await _longApi.postJson(
+        _uri('/trust/provisioning/poll'),
+        <String, dynamic>{'provisioning_id': provisioningId},
+        bearer: bearer,
+      ),
+      ProvisioningStatusView.fromMap,
+      'provisioning',
+    ),
+  );
+
+  /// `POST /trust/provisioning/apply`: descifra y aplica WiFi/BT localmente.
+  ///
+  /// La respuesta no contiene la PSK; el servidor la usa en memoria y la
+  /// descarta. Si WiFi falla, el servidor conserva el estado listo para que
+  /// este método se pueda reintentar.
+  Future<Result<ProvisioningApplyView>> applyProvisioning({
+    required String provisioningId,
+    required String deviceId,
+  }) => _withBearer(
+    (bearer) async => _single(
+      await _longApi.postJson(
+        _uri('/trust/provisioning/apply'),
+        <String, dynamic>{
+          'provisioning_id': provisioningId,
+          'device_id': deviceId,
+        },
+        bearer: bearer,
+      ),
+      ProvisioningApplyView.fromMap,
+      'provisioning',
+    ),
+  );
+
+  /// `GET /trust/provisioning/pending`: pedidos entrantes por aprobar.
+  Future<Result<List<ProvisioningPendingView>>> pendingProvisionings() =>
+      _withBearer(
+        (bearer) async => _list(
+          await _api.getJson(
+            _uri('/trust/provisioning/pending'),
+            bearer: bearer,
+          ),
+          'pending',
+          ProvisioningPendingView.fromMap,
+        ),
+      );
+
+  /// `POST /trust/provisioning/confirm`: aprueba y cifra los datos.
+  Future<Result<ProvisioningResponseView>> confirmProvisioning({
+    required String provisioningId,
+    required TrustProvisioningData data,
+  }) => _withBearer(
+    (bearer) async => _single(
+      await _longApi.postJson(
+        _uri('/trust/provisioning/confirm'),
+        <String, dynamic>{
+          'provisioning_id': provisioningId,
+          'data': data.toMap(),
+        },
+        bearer: bearer,
+      ),
+      ProvisioningResponseView.fromMap,
+      'provisioning',
+    ),
+  );
+
+  /// `POST /trust/provisioning/reject`: rechaza el pedido sin datos.
+  Future<Result<ProvisioningResponseView>> rejectProvisioning(
+    String provisioningId,
+  ) => _withBearer(
+    (bearer) async => _single(
+      await _longApi.postJson(
+        _uri('/trust/provisioning/reject'),
+        <String, dynamic>{'provisioning_id': provisioningId},
+        bearer: bearer,
+      ),
+      ProvisioningResponseView.fromMap,
+      'provisioning',
+    ),
+  );
+
   /// `GET /trust/pairing/pending`. Las sesiones corruptas se descartan.
   Future<Result<List<PairingSessionView>>> pending() => _withBearer(
     (bearer) async => _list(
@@ -87,7 +236,7 @@ final class TrustedDevicesClient {
     int? port,
   }) => _withBearer(
     (bearer) async => _session(
-      await _api.postJson(_uri('/trust/pairing/start'), <String, dynamic>{
+      await _longApi.postJson(_uri('/trust/pairing/start'), <String, dynamic>{
         'transport': transport.wireName,
         'host': host,
         'port': ?port,
@@ -119,7 +268,7 @@ final class TrustedDevicesClient {
       _withBearer((bearer) async {
         final trimmed = sas?.trim();
         return _session(
-          await _api.postJson(
+          await _longApi.postJson(
             _uri('/trust/pairing/local-confirm'),
             <String, dynamic>{
               'pairing_id': pairingId,
@@ -156,7 +305,7 @@ final class TrustedDevicesClient {
   Future<Result<TrustUnpairReceipt>> unpair(String deviceId) => _withBearer((
     bearer,
   ) async {
-    final response = await _api.deleteJson(
+    final response = await _longApi.deleteJson(
       _uri('/trust/devices/${Uri.encodeComponent(deviceId)}'),
       bearer: bearer,
     );
@@ -177,7 +326,7 @@ final class TrustedDevicesClient {
     String deviceId, {
     PairingTransport? transport,
   }) => _withBearer((bearer) async {
-    final response = await _api.postJson(
+    final response = await _longApi.postJson(
       _uri('/trust/ping/start'),
       <String, dynamic>{
         'device_id': deviceId,

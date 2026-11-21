@@ -85,7 +85,7 @@ class _FieldControlView extends StatelessWidget {
           DdSwitch(
             key: const ValueKey<String>('field-control-bluetooth'),
             label: 'Bluetooth',
-            subtitle: 'Adaptador encendido y pareable.',
+            subtitle: 'Encendido, pareable y connectable.',
             value: state.statusOf(FieldService.bluetooth)?.active ?? false,
             onChanged: _canToggle(FieldService.bluetooth)
                 ? (value) => cubit.toggle(FieldService.bluetooth, value)

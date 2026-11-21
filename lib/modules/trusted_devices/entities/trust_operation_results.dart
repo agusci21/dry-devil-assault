@@ -3,7 +3,53 @@
 import 'package:equatable/equatable.dart';
 
 import 'package:dry_devil/modules/trusted_devices/entities/trusted_device.dart';
+import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pairing_domains.dart';
 import 'package:dry_devil/modules/trusted_devices/services/trust_protocol/trust_ping_payloads.dart';
+
+/// Último endpoint usado por un `ping`, con su diagnóstico.
+///
+/// No contiene secretos: solo transporte, host, puerto/MAC y el código estable
+/// del error (o `null` si respondió). Alimenta el banner y el detalle del fallo
+/// sin exponer excepciones de red crudas.
+final class TrustPingAttempt extends Equatable {
+  const TrustPingAttempt({
+    required this.transport,
+    required this.host,
+    this.port,
+    this.errorCode,
+  });
+
+  /// Canal RFCOMM del transporte de confianza (el 1 es de `btshell`).
+  static const int bluetoothChannel = 2;
+
+  final PairingTransport transport;
+  final String host;
+
+  /// Puerto TCP para HTTP; `null` para Bluetooth.
+  final int? port;
+
+  /// Código estable del fallo; `null` cuando el endpoint respondió.
+  final String? errorCode;
+
+  bool get succeeded => errorCode == null;
+
+  /// Texto humano para el banner; nunca incluye detalles de socket.
+  String describe() => switch (transport) {
+    PairingTransport.http =>
+      'HTTP $host:${port ?? '—'} ${succeeded ? 'respondió' : 'sin respuesta'}',
+    PairingTransport.bt =>
+      'BT $host canal $bluetoothChannel '
+          '${succeeded ? 'respondió' : 'sin respuesta'}',
+  };
+
+  @override
+  List<Object?> get props => [transport, host, port, errorCode];
+
+  @override
+  String toString() =>
+      'TrustPingAttempt(transport: ${transport.wireName}, host: $host, '
+      'port: ${port ?? '-'}, error: ${errorCode ?? 'ok'})';
+}
 
 /// Resultado exitoso de un `ping` a un dispositivo de confianza.
 ///
@@ -15,6 +61,7 @@ final class TrustPingResult extends Equatable {
     required this.pong,
     required this.latency,
     required this.device,
+    this.lastAttempt,
   });
 
   final String pingId;
@@ -26,8 +73,11 @@ final class TrustPingResult extends Equatable {
   /// Dispositivo local que respondió, con su último estado conocido.
   final TrustedDevice device;
 
+  /// Endpoint que respondió; `null` en construcciones antiguas.
+  final TrustPingAttempt? lastAttempt;
+
   @override
-  List<Object?> get props => [pingId, pong, latency, device];
+  List<Object?> get props => [pingId, pong, latency, device, lastAttempt];
 
   @override
   String toString() =>

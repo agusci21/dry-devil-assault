@@ -5,11 +5,13 @@ import 'package:dry_devil/core/result/result.dart';
 import 'package:dry_devil/integrations/process/i_process_runner.dart';
 import 'package:dry_devil/modules/wifi_client/entities/wifi_error_codes.dart';
 import 'package:dry_devil/modules/wifi_client/entities/wifi_network.dart';
+import 'package:dry_devil/modules/wifi_client/entities/wifi_profile_secret.dart';
 import 'package:dry_devil/modules/wifi_client/entities/wifi_status.dart';
 import 'package:dry_devil/modules/wifi_client/repositories/wifi_client/i_wifi_client_repository.dart';
 import 'package:dry_devil/modules/wifi_client/repositories/wifi_client/query/connect_wifi_network_query.dart';
 import 'package:dry_devil/modules/wifi_client/repositories/wifi_client/query/disconnect_wifi_query.dart';
 import 'package:dry_devil/modules/wifi_client/repositories/wifi_client/query/forget_wifi_connection_query.dart';
+import 'package:dry_devil/modules/wifi_client/repositories/wifi_client/query/read_wifi_profile_secret_query.dart';
 import 'package:dry_devil/modules/wifi_client/repositories/wifi_client/query/read_wifi_status_query.dart';
 import 'package:dry_devil/modules/wifi_client/repositories/wifi_client/query/scan_wifi_networks_query.dart';
 
@@ -33,6 +35,7 @@ final class WifiClientRepository implements IWifiClientRepository {
   static const String connectErrorCode = 'wifi_connect_failed';
   static const String disconnectErrorCode = 'wifi_disconnect_failed';
   static const String forgetErrorCode = 'wifi_forget_failed';
+  static const String profileSecretErrorCode = 'wifi_profile_secret_failed';
 
   /// Device type reported by `nmcli` for WiFi adapters.
   static const String wifiDeviceType = 'wifi';
@@ -164,6 +167,65 @@ final class WifiClientRepository implements IWifiClientRepository {
         connected: connectedInterface != null,
         ipAddress: ipAddress,
         savedConnections: savedResult.valueOrNull!.toList(growable: false),
+      ),
+    );
+  }
+
+  @override
+  Future<Result<WifiProfileSecret>> readWifiProfileSecret(
+    ReadWifiProfileSecretQuery query,
+  ) async {
+    final connectionName = query.connectionName.trim();
+    if (connectionName.isEmpty) {
+      return const Failure<WifiProfileSecret>(
+        InvalidOperation(profileSecretErrorCode),
+      );
+    }
+
+    // `-g` prints one raw value per line, so a PSK containing `:` survives.
+    final result = await _runNmcli(<String>[
+      '-s',
+      '-t',
+      '-g',
+      '802-11-wireless.ssid,'
+          '802-11-wireless-security.key-mgmt,'
+          '802-11-wireless-security.psk,'
+          '802-11-wireless.hidden',
+      'connection',
+      'show',
+      connectionName,
+    ], profileSecretErrorCode);
+    if (result.isFailure) {
+      return Failure<WifiProfileSecret>(result.errorOrNull!);
+    }
+
+    final lines = result.valueOrNull!.stdout.split('\n');
+    if (lines.length < 3) {
+      return const Failure<WifiProfileSecret>(
+        InvalidOperation(profileSecretErrorCode),
+      );
+    }
+    final ssid = lines[0];
+    final rawSecurity = lines[1].trim();
+    final rawPsk = lines[2];
+    final hiddenValue = lines.length > 3 ? lines[3].trim() : '';
+    if (ssid.trim().isEmpty) {
+      return const Failure<WifiProfileSecret>(
+        InvalidOperation(profileSecretErrorCode),
+      );
+    }
+    final security = rawSecurity.isEmpty || rawSecurity == emptyValue
+        ? 'open'
+        : rawSecurity;
+    final psk = rawPsk == emptyValue ? '' : rawPsk;
+
+    return Success<WifiProfileSecret>(
+      WifiProfileSecret(
+        connectionName: connectionName,
+        ssid: ssid,
+        security: security,
+        psk: psk,
+        hidden: hiddenValue == 'yes' || hiddenValue == 'true',
       ),
     );
   }

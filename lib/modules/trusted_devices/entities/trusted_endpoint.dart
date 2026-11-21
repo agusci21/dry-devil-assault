@@ -25,6 +25,12 @@ final class TrustedEndpoint extends Equatable {
   /// Código estable para cualquier endpoint malformado.
   static const String invalidCode = 'trusted_endpoint_invalid';
 
+  /// Puerto TCP documentado del servidor de confianza.
+  ///
+  /// Se usa para desempatar endpoints HTTP cuando el dispositivo no guardó
+  /// `address`/`port`: el endpoint con este puerto es el más probable.
+  static const int defaultTrustPort = 8768;
+
   final PairingTransport transport;
 
   /// IP/hostname para HTTP o MAC para Bluetooth.
@@ -38,6 +44,15 @@ final class TrustedEndpoint extends Equatable {
 
   /// Última vez que el endpoint respondió correctamente.
   final DateTime? lastOkAt;
+
+  /// Devuelve una copia con [lastOkAt] actualizado tras una respuesta válida.
+  TrustedEndpoint markOk(DateTime at) => TrustedEndpoint(
+    transport: transport,
+    host: host,
+    port: port,
+    priority: priority,
+    lastOkAt: at,
+  );
 
   /// Serializa el endpoint a un mapa canónico (claves ordenadas, sin nulos).
   Map<String, Object?> toMap() {

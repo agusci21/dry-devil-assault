@@ -30,13 +30,13 @@ final class UnpairDeviceDialog extends StatelessWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 520),
         child: DdPanel(
-          title: 'Desparejar dispositivo',
+          title: 'Desvincular dispositivo',
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const DdText(
-                '¿Desparejar este dispositivo?',
+                '¿Desvincular este dispositivo?',
                 variant: DdTextVariant.body,
               ),
               const SizedBox(height: DdSpacing.xs),
@@ -59,7 +59,7 @@ final class UnpairDeviceDialog extends StatelessWidget {
               ),
               const SizedBox(height: DdSpacing.sm),
               DdButton(
-                label: 'Desparejar',
+                label: 'Desvincular',
                 icon: Icons.link_off,
                 danger: true,
                 onPressed: onConfirm,
