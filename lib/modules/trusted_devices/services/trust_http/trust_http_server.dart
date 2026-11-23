@@ -14,6 +14,7 @@ import 'package:dry_devil/modules/trusted_devices/domain/usecases/apply_trust_pr
 import 'package:dry_devil/modules/trusted_devices/entities/trusted_endpoint.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/trust_provisioning_data.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/trust_provisioning_views.dart';
+import 'package:dry_devil/modules/trusted_devices/integrations/bt/bt_adapter.dart';
 import 'package:dry_devil/modules/trusted_devices/integrations/bt/bt_peer_lister.dart';
 import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pairing_domains.dart';
 import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pairing_payload_codec.dart';
@@ -44,6 +45,8 @@ final class TrustHttpServer {
     IAppLogger logger = const NoopAppLogger(),
     bool Function()? bluetoothBridgeRunning,
     IBtPeerLister? bluetoothPeers,
+    IBtAdapter? bluetoothAdapter,
+    Future<bool> Function()? ensureBluetoothBridge,
   }) : _engine = engine,
        _adminTokens = adminTokens,
        _provisioning = provisioning,
@@ -52,7 +55,9 @@ final class TrustHttpServer {
        _bindAddress = bindAddress,
        _logger = logger,
        _bluetoothBridgeRunning = bluetoothBridgeRunning,
-       _bluetoothPeers = bluetoothPeers ?? const BtPeerLister();
+       _bluetoothPeers = bluetoothPeers ?? const BtPeerLister(),
+       _bluetoothAdapter = bluetoothAdapter,
+       _ensureBluetoothBridge = ensureBluetoothBridge;
 
   /// Tope del cuerpo de una petición: 64 KiB.
   static const int maxBodyBytes = 64 * 1024;
@@ -89,6 +94,12 @@ final class TrustHttpServer {
   final IAppLogger _logger;
   final bool Function()? _bluetoothBridgeRunning;
   final IBtPeerLister _bluetoothPeers;
+  final IBtAdapter? _bluetoothAdapter;
+  final Future<bool> Function()? _ensureBluetoothBridge;
+
+  DateTime? _lastBluetoothBridgeAttempt;
+
+  static const Duration _bluetoothBridgeRetryInterval = Duration(seconds: 20);
 
   HttpServer? _server;
   StreamSubscription<HttpRequest>? _subscription;
@@ -99,6 +110,15 @@ final class TrustHttpServer {
   /// Solo se cachea el éxito: un fallo se reintenta en la próxima llamada.
   String? _bluetoothAddress;
   DateTime? _bluetoothAddressResolvedAt;
+
+  /// Estado del adaptador Bluetooth cacheado por unos segundos.
+  ///
+  /// La UI consulta `/trust/transport` cada segundo; `bluetoothctl`/`btmgmt`
+  /// no deben ejecutarse en cada sondeo.
+  BtAdapterState? _bluetoothAdapterState;
+  DateTime? _bluetoothAdapterResolvedAt;
+
+  static const Duration _bluetoothAdapterTtl = Duration(seconds: 5);
 
   /// `true` mientras el socket está escuchando.
   bool get isRunning => _server != null;
@@ -723,13 +743,40 @@ final class TrustHttpServer {
     }
 
     if (method == 'GET' && path == '/trust/transport') {
-      await _sendJson(response, HttpStatus.ok, <String, Object?>{
+      final adapter = await _bluetoothAdapterSnapshot();
+      var bridge = _bluetoothBridgeRunning?.call() ?? false;
+      // Recuperación en caliente: si el adaptador ya está listo y el puente
+      // murió (por ejemplo, el operador encendió Bluetooth después de abrir
+      // la app), se reintenta el bind sin reiniciar la aplicación.
+      if (!bridge &&
+          _port != 0 &&
+          (adapter?.ready ?? false) &&
+          (_ensureBluetoothBridge != null)) {
+        final now = DateTime.now();
+        final last = _lastBluetoothBridgeAttempt;
+        if (last == null ||
+            now.difference(last) >= _bluetoothBridgeRetryInterval) {
+          _lastBluetoothBridgeAttempt = now;
+          if (await _ensureBluetoothBridge.call()) {
+            bridge = true;
+          } else {
+            bridge = _bluetoothBridgeRunning?.call() ?? false;
+          }
+        }
+      }
+      final payload = <String, Object?>{
         'ok': true,
         'http_port': port,
         'bluetooth_address': await _localBluetoothAddress(),
         'bluetooth_channel': 2,
-        'bluetooth_bridge': _bluetoothBridgeRunning?.call() ?? false,
-      });
+        'bluetooth_bridge': bridge,
+      };
+      if (adapter != null) {
+        payload['bluetooth_powered'] = adapter.powered;
+        payload['bluetooth_connectable'] = adapter.connectable;
+        payload['bluetooth_blocked'] = adapter.blocked;
+      }
+      await _sendJson(response, HttpStatus.ok, payload);
       return;
     }
 
@@ -1136,6 +1183,23 @@ final class TrustHttpServer {
       );
       return const <String>{};
     }
+  }
+
+  /// Estado del adaptador cacheado para no ejecutar BlueZ en cada sondeo.
+  Future<BtAdapterState?> _bluetoothAdapterSnapshot() async {
+    final adapter = _bluetoothAdapter;
+    if (adapter == null) return null;
+    final cached = _bluetoothAdapterState;
+    final resolvedAt = _bluetoothAdapterResolvedAt;
+    if (cached != null &&
+        resolvedAt != null &&
+        DateTime.now().difference(resolvedAt) < _bluetoothAdapterTtl) {
+      return cached;
+    }
+    final state = await adapter.read();
+    _bluetoothAdapterState = state;
+    _bluetoothAdapterResolvedAt = DateTime.now();
+    return state;
   }
 
   /// MAC del adaptador Bluetooth local, si existe y es válida.

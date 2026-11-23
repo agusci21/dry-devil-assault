@@ -32,6 +32,9 @@ void main() {
     expect(BtHelperScripts.bridge, contains('--port'));
     expect(BtHelperScripts.client, contains('--mac'));
     expect(BtHelperScripts.client, contains('socket.BTPROTO_RFCOMM'));
+    // El cierre RFCOMM puede llegar como RST después de la respuesta; el
+    // cliente debe conservar los bytes ya recibidos.
+    expect(BtHelperScripts.client, contains('if chunks:'));
   });
 
   test('start publica ambos scripts con permisos 0700 y 0600', () async {

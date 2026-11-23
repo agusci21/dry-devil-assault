@@ -20,15 +20,32 @@ void main() {
     expect(message, isNot(contains('trust_http_unreachable')));
   });
 
-  test('un fallo Bluetooth explica que hay que emparejar', () {
+  test('un fallo Bluetooth explica revisar el otro equipo', () {
     final message = trustedDevicesErrorMessage(
       const CouldNotExecute('trust_bt_unreachable', details: 'Host is down'),
       fallback: 'No se pudo conectar.',
     );
 
     expect(message, contains('Bluetooth'));
-    expect(message, contains('Emparejá'));
+    expect(message, contains('otro equipo'));
     expect(message, isNot(contains('Host is down')));
+  });
+
+  test('el adaptador apagado o bloqueado tiene un mensaje accionable', () {
+    expect(
+      trustedDevicesErrorMessage(
+        const CouldNotExecute('trust_bt_adapter_off'),
+        fallback: 'x',
+      ),
+      contains('apagado'),
+    );
+    expect(
+      trustedDevicesErrorMessage(
+        const CouldNotExecute('trust_bt_adapter_blocked'),
+        fallback: 'x',
+      ),
+      contains('rfkill'),
+    );
   });
 
   test('usa el fallback para códigos desconocidos', () {

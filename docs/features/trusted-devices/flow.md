@@ -123,6 +123,13 @@ sequenceDiagram
 - El peer debe aprobar; el pedido no se auto-acepta.
 - El header `X-Dry-Devil-Transport: bt` solo se acepta desde loopback (puente
   RFCOMM); un peer HTTP remoto no puede declararse BT.
+- El cierre de un socket RFCOMM puede llegar como `RST` después de una
+  respuesta HTTP completa. El cliente conserva los bytes ya leídos y deja que
+  el codec valide el sobre; sin eso, una respuesta válida se descartaba y se
+  reportaba `trust_bt_unreachable`.
+- El puente se reintenta cuando el adaptador queda listo; antes de abrir el
+  canal 2 se mata solo el puente anterior del mismo root path (nunca el de otra
+  instalación) para recuperar un hot restart con `Address already in use`.
 - El canal de control que transporta la PSK desde el operador remoto al daemon
   debe usar la autenticación/TLS de la control API; el secreto no se escribe en
   el journal.

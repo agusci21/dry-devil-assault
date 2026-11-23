@@ -1,7 +1,8 @@
 [Unit]
 Description=Dry Devil control API (headless, NDJSON en 127.0.0.1:8765)
 Documentation=file:/opt/dry_devil/docs/features/control-api/protocol.md
-After=local-fs.target
+Wants=bluetooth.service
+After=local-fs.target bluetooth.service
 
 [Service]
 Type=simple

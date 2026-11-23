@@ -55,7 +55,10 @@ import 'package:dry_devil/modules/shell/components/history_panel/history_panel.d
 import 'package:dry_devil/modules/shell/entities/feature_option.dart';
 import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/cubit/trusted_devices_cubit.dart';
 import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/cubit/trusted_devices_state.dart';
+import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/widgets/incoming_pairing_dialog.dart';
 import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/widgets/trust_event_banner.dart';
+import 'package:dry_devil/modules/trusted_devices/entities/pairing_session.dart';
+import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pairing_role.dart';
 import 'package:dry_devil/modules/vulnerabilities/components/vulnerabilities_panel/cubit/vulnerabilities_cubit.dart';
 import 'package:dry_devil/modules/vulnerabilities/components/vulnerabilities_panel/cubit/vulnerabilities_state.dart';
 import 'package:dry_devil/modules/vulnerabilities/components/vulnerabilities_panel/vulnerabilities_panel.dart';
@@ -98,6 +101,12 @@ class _AppShellState extends State<AppShell> {
   HistoryFeature _historyFeature = HistoryFeature.networkScans;
   bool _historyDetailOpen = false;
 
+  /// Sesiones entrantes ya anunciadas con el modal global.
+  final Set<String> _notifiedIncomingPairings = <String>{};
+
+  /// Evita apilar dos modales de vinculación a la vez.
+  bool _incomingPairingDialogOpen = false;
+
   @override
   void initState() {
     super.initState();
@@ -105,7 +114,12 @@ class _AppShellState extends State<AppShell> {
     // Ajustes no esté abierto. La sección reutiliza este mismo cubit.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final trusted = _trustedDevicesCubitOrNull();
-      if (mounted && trusted != null) unawaited(trusted.load());
+      if (!mounted || trusted == null) return;
+      unawaited(
+        trusted.load().whenComplete(() {
+          if (mounted) unawaited(_maybeShowIncoming(trusted));
+        }),
+      );
     });
   }
 
@@ -647,12 +661,13 @@ class _AppShellState extends State<AppShell> {
         state.selected == FeatureOption.routerAudit ||
         state.selected == FeatureOption.sharing;
 
+    final trustedCubit = _trustedDevicesCubitOrNull();
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_trustedDevicesCubitOrNull() case final trusted?)
+        if (trustedCubit != null)
           BlocBuilder<TrustedDevicesCubit, TrustedDevicesState>(
-            bloc: trusted,
+            bloc: trustedCubit,
             buildWhen: (previous, current) => previous.banner != current.banner,
             builder: (context, trustedState) {
               final banner = trustedState.banner;
@@ -666,7 +681,7 @@ class _AppShellState extends State<AppShell> {
                 ),
                 child: TrustEventBanner(
                   event: banner,
-                  onDismiss: trusted.dismissBanner,
+                  onDismiss: trustedCubit.dismissBanner,
                 ),
               );
             },
@@ -803,7 +818,9 @@ class _AppShellState extends State<AppShell> {
         ),
       ],
     );
-    if (handshakeCubit == null) return content;
+    if (handshakeCubit == null) {
+      return _withIncomingPairings(content, trustedCubit);
+    }
     return BlocListener<HandshakeCubit, HandshakeState>(
       bloc: handshakeCubit,
       listenWhen: (previous, current) =>
@@ -816,8 +833,90 @@ class _AppShellState extends State<AppShell> {
           _openHashcat(handshakeState);
         }
       },
-      child: content,
+      child: _withIncomingPairings(content, trustedCubit),
     );
+  }
+
+  /// Anuncia las solicitudes de pareo entrantes con un modal global.
+  Widget _withIncomingPairings(Widget child, TrustedDevicesCubit? trusted) {
+    if (trusted == null) return child;
+    return BlocListener<TrustedDevicesCubit, TrustedDevicesState>(
+      bloc: trusted,
+      listenWhen: (previous, current) =>
+          previous.pending != current.pending ||
+          (previous.busy && !current.busy),
+      listener: (context, _) => unawaited(_maybeShowIncoming(trusted)),
+      child: child,
+    );
+  }
+
+  Future<void> _maybeShowIncoming(TrustedDevicesCubit trusted) async {
+    if (!mounted || _incomingPairingDialogOpen) return;
+
+    // Poda IDs ya resueltos: evita crecer sin límite y permite reutilizar un
+    // pairingId si el backend lo reciclara.
+    final pendingIds = trusted.state.pending
+        .map((session) => session.pairingId)
+        .toSet();
+    _notifiedIncomingPairings.removeWhere((id) => !pendingIds.contains(id));
+
+    while (mounted && !_incomingPairingDialogOpen) {
+      // Si otra acción del cubit está en vuelo, no se marca la sesión: el
+      // listener vuelve a entrar cuando `busy` baja.
+      if (trusted.state.busy) return;
+      final session = _nextIncoming(trusted.state.pending);
+      if (session == null) return;
+
+      _notifiedIncomingPairings.add(session.pairingId);
+      _incomingPairingDialogOpen = true;
+      if (!mounted) {
+        _incomingPairingDialogOpen = false;
+        return;
+      }
+      final action = await showDialog<IncomingPairingAction>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => IncomingPairingDialog(session: session),
+      );
+      _incomingPairingDialogOpen = false;
+      if (!mounted) return;
+
+      switch (action) {
+        case IncomingPairingAction.review:
+          _openTrustedDevices(session.pairingId);
+          return;
+        case IncomingPairingAction.reject:
+          await trusted.rejectIncoming(session);
+          if (!mounted) return;
+          if (trusted.state.pending.any(
+            (item) => item.pairingId == session.pairingId,
+          )) {
+            // No se pudo rechazar (busy/red): dejar que se vuelva a anunciar.
+            _notifiedIncomingPairings.remove(session.pairingId);
+            return;
+          }
+        case null:
+          // El modal se cerró por navegación/desmontaje: la sesión sigue
+          // pendiente en Ajustes y ya no se vuelve a anunciar.
+          return;
+      }
+    }
+  }
+
+  PairingSessionView? _nextIncoming(List<PairingSessionView> pending) {
+    for (final session in pending) {
+      if (session.role != PairingRole.responder) continue;
+      if (session.phase.isTerminal) continue;
+      if (_notifiedIncomingPairings.contains(session.pairingId)) continue;
+      return session;
+    }
+    return null;
+  }
+
+  void _openTrustedDevices(String pairingId) {
+    _cubit.select(FeatureOption.settings);
+    _settingsCubitFor().selectSection(SettingsSection.trustedDevices);
+    _trustedDevicesCubitOrNull()?.selectPending(pairingId);
   }
 
   Widget _buildHandshakeHeader(

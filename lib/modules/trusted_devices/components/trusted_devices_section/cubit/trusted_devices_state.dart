@@ -157,8 +157,23 @@ final class TrustedDevicesState extends Equatable {
   /// El puente RFCOMM está corriendo.
   bool get bluetoothBridgeRunning => transportInfo?.bluetoothBridge ?? false;
 
-  /// El formulario puede ofrecer Bluetooth: MAC local y puente activos.
-  bool get bluetoothAvailable => hasBluetoothAdapter && bluetoothBridgeRunning;
+  /// Adaptador encendido según BlueZ.
+  bool get bluetoothPowered => transportInfo?.bluetoothPowered ?? true;
+
+  /// Adaptador acepta conexiones entrantes.
+  bool get bluetoothConnectable => transportInfo?.bluetoothConnectable ?? true;
+
+  /// `rfkill` bloquea Bluetooth en este equipo.
+  bool get bluetoothBlocked => transportInfo?.bluetoothBlocked ?? false;
+
+  /// El formulario puede ofrecer Bluetooth: MAC local, puente, adaptador
+  /// encendido, connectable y sin bloqueo de rfkill.
+  bool get bluetoothAvailable =>
+      hasBluetoothAdapter &&
+      bluetoothBridgeRunning &&
+      bluetoothPowered &&
+      bluetoothConnectable &&
+      !bluetoothBlocked;
 
   /// Formulario mínimo para iniciar un pareo.
   ///

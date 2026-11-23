@@ -13,18 +13,17 @@ import 'package:dry_devil/core/widgets/dd_icon_button.dart';
 import 'package:dry_devil/core/widgets/dd_info_row.dart';
 import 'package:dry_devil/core/widgets/dd_panel.dart';
 import 'package:dry_devil/core/widgets/dd_progress.dart';
-import 'package:dry_devil/core/widgets/dd_scroll_area.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
 import 'package:dry_devil/core/widgets/dd_text_field.dart';
 import 'package:dry_devil/infrastructure/ioc_manager.dart';
 import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/cubit/trusted_devices_cubit.dart';
 import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/cubit/trusted_devices_state.dart';
+import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/widgets/bt_peer_list.dart';
 import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/widgets/device_details_dialog.dart';
 import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/widgets/pairing_panel.dart';
 import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/widgets/provisioning_panel.dart';
 import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/widgets/revoke_device_dialog.dart';
 import 'package:dry_devil/modules/trusted_devices/components/trusted_devices_section/widgets/trusted_device_card.dart';
-import 'package:dry_devil/modules/trusted_devices/entities/bt_peer.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/pairing_session.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/public_identity.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/trust_event.dart';
@@ -218,6 +217,7 @@ final class _IdentityPanel extends StatelessWidget {
             value: hasMac ? mac : 'No detectada',
             mono: hasMac,
           ),
+          DdInfoRow(label: 'Estado BT', value: _bluetoothStatus(transportInfo)),
           Row(
             children: [
               Expanded(
@@ -296,13 +296,20 @@ final class _PairingForm extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: DdSpacing.sm),
-                DdButton(
-                  label: 'Buscar',
-                  icon: Icons.bluetooth_searching,
-                  dense: true,
-                  onPressed: state.bluetoothPeersLoading
-                      ? null
-                      : () => cubit.loadBluetoothPeers(scan: true),
+                // `DdButton` usa un `Expanded` interno: dentro de un `Row`
+                // necesita un ancho acotado o el layout aborta con
+                // «non-zero flex but incoming width constraints are
+                // unbounded» y deja el árbol de semántica corrupto.
+                SizedBox(
+                  width: 132,
+                  child: DdButton(
+                    label: 'Buscar',
+                    icon: Icons.bluetooth_searching,
+                    dense: true,
+                    onPressed: state.bluetoothPeersLoading
+                        ? null
+                        : () => cubit.loadBluetoothPeers(scan: true),
+                  ),
                 ),
               ],
             ),
@@ -321,7 +328,7 @@ final class _PairingForm extends StatelessWidget {
                 color: AppColors.textSecondary,
               )
             else
-              _BluetoothPeerList(
+              BtPeerList(
                 peers: state.bluetoothPeers,
                 selectedAddress: state.peerAddress,
                 onSelect: cubit.selectBluetoothPeer,
@@ -383,60 +390,20 @@ final class _PairingForm extends StatelessWidget {
           'el pareo por BT: si falta algo, verás el error. HTTP sigue '
           'disponible.';
     }
+    if (state.bluetoothBlocked) {
+      return 'Bluetooth está bloqueado en este equipo (rfkill). Desbloquealo '
+          'desde el sistema o usá HTTP.';
+    }
+    if (!state.bluetoothPowered) {
+      return 'Bluetooth está apagado en este equipo. Encendelo desde Ajustes '
+          'o usá HTTP.';
+    }
+    if (!state.bluetoothConnectable) {
+      return 'El adaptador Bluetooth no acepta conexiones entrantes. '
+          'Reactivá Bluetooth para habilitar el page scan.';
+    }
     return 'Adaptador listo; bridge de recepción inactivo. El pareo por BT '
         'saliente puede funcionar; la recepción por BT no.';
-  }
-}
-
-/// Lista táctil de pares Bluetooth conocidos/descubiertos.
-///
-/// La fila entera es el control: no agrega un botón “Elegir” redundante. El
-/// scroll vertical usa [DdScrollArea] para conservar los botones de la LCD.
-final class _BluetoothPeerList extends StatelessWidget {
-  const _BluetoothPeerList({
-    required this.peers,
-    required this.selectedAddress,
-    required this.onSelect,
-  });
-
-  final List<BtPeer> peers;
-  final String selectedAddress;
-  final ValueChanged<BtPeer> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 176,
-      child: DdScrollArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (var index = 0; index < peers.length; index++) ...[
-              if (index > 0) const SizedBox(height: DdSpacing.xs),
-              DdButton(
-                label: _label(peers[index]),
-                icon: peers[index].connected
-                    ? Icons.bluetooth_connected
-                    : Icons.bluetooth,
-                selected: peers[index].address == selectedAddress,
-                dense: true,
-                onPressed: () => onSelect(peers[index]),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  static String _label(BtPeer peer) {
-    final status = peer.connected
-        ? 'conectado'
-        : peer.paired
-        ? 'emparejado'
-        : 'disponible';
-    return '${peer.displayName} · ${peer.address} · $status';
   }
 }
 
@@ -600,4 +567,13 @@ String _shortFingerprint(String fingerprint) {
   }
   return '${fingerprint.substring(0, 16)}…'
       '${fingerprint.substring(fingerprint.length - 4)}';
+}
+
+String _bluetoothStatus(TrustTransportInfo? info) {
+  if (info == null) return 'Sin datos';
+  if (info.bluetoothBlocked) return 'Bloqueado (rfkill)';
+  if (!info.bluetoothPowered) return 'Apagado';
+  if (!info.bluetoothConnectable) return 'Sin page scan';
+  if (!info.bluetoothBridge) return 'Puente inactivo';
+  return 'Listo';
 }

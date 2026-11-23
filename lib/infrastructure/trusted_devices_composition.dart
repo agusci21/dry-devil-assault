@@ -12,6 +12,7 @@ import 'package:dry_devil/core/logging/noop_app_logger.dart';
 import 'package:dry_devil/core/result/result.dart';
 import 'package:dry_devil/integrations/crypto/i_crypto_engine.dart';
 import 'package:dry_devil/integrations/storage/i_trusted_devices_store.dart';
+import 'package:dry_devil/modules/trusted_devices/integrations/bt/bt_adapter.dart';
 import 'package:dry_devil/modules/trusted_devices/integrations/bt/bt_trust_bridge.dart';
 import 'package:dry_devil/modules/trusted_devices/integrations/bt/bt_trust_channel.dart';
 import 'package:dry_devil/modules/trusted_devices/repositories/trusted_devices/i_trusted_devices_repository.dart';
@@ -57,6 +58,7 @@ final class TrustedDevicesBundle {
     required this.peerClient,
     required this.provisioning,
     required this.btBridge,
+    required this.btAdapter,
     required this.rootPath,
   });
 
@@ -74,6 +76,9 @@ final class TrustedDevicesBundle {
 
   /// Puente RFCOMM que reenvía las conexiones Bluetooth al servidor local.
   final BtTrustBridge btBridge;
+
+  /// Estado/preparación del adaptador Bluetooth local.
+  final IBtAdapter btAdapter;
 
   /// Raíz donde vive el token de administración (`trust_admin_token`).
   final String rootPath;
@@ -119,7 +124,12 @@ TrustedDevicesBundle buildTrustedDevicesBundle({
   IApplyTrustProvisioningUseCase? provisioningApplier,
 }) {
   final api = TrustHttpApi(logger: logger);
-  final btBridge = BtTrustBridge(rootPath: rootPath, logger: logger);
+  final btAdapter = BtAdapter(logger: logger);
+  final btBridge = BtTrustBridge(
+    rootPath: rootPath,
+    adapter: btAdapter,
+    logger: logger,
+  );
   // Cada endpoint del engine debe fallar rápido; las operaciones de pareo
   // conservan el timeout normal del API.
   final peerApi = TrustHttpApi(
@@ -129,11 +139,14 @@ TrustedDevicesBundle buildTrustedDevicesBundle({
   final btPeerChannel = BtTrustChannel(
     clientScriptPath: btBridge.clientScriptPath,
     timeout: const Duration(seconds: 4),
+    adapter: btAdapter,
+    powerOnAdapter: false,
     logger: logger,
   );
   final btPairingChannel = BtTrustChannel(
     clientScriptPath: btBridge.clientScriptPath,
     timeout: const Duration(seconds: 15),
+    adapter: btAdapter,
     logger: logger,
   );
   final pairingTransport = PairingTransportRouter(
@@ -192,6 +205,11 @@ TrustedDevicesBundle buildTrustedDevicesBundle({
     provisioningApplier: provisioningApplier,
     port: port,
     logger: logger,
+    bluetoothAdapter: btAdapter,
+    ensureBluetoothBridge: () async {
+      final result = await btBridge.start(targetPort: port);
+      return result is Success<bool> && result.value;
+    },
     bluetoothBridgeRunning: () => btBridge.isRunning,
   );
 
@@ -206,6 +224,7 @@ TrustedDevicesBundle buildTrustedDevicesBundle({
     peerClient: peerClient,
     provisioning: provisioning,
     btBridge: btBridge,
+    btAdapter: btAdapter,
     rootPath: rootPath,
   );
 }

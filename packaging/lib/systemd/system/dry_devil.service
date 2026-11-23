@@ -6,8 +6,8 @@ Description=Dry Devil — interfaz de escritorio
 # Ordenar contra display-manager (no contra graphical.target) evita el ciclo
 # `multi-user -> dry_devil -> graphical -> multi-user` que hacía que systemd
 # eliminara el job en cada arranque.
-Wants=display-manager.service
-After=display-manager.service
+Wants=display-manager.service bluetooth.service
+After=display-manager.service bluetooth.service
 
 [Service]
 User=root

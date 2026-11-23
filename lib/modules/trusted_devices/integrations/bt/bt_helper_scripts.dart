@@ -28,6 +28,7 @@ import signal
 import socket
 import sys
 import threading
+import time
 
 CHUNK = 65536
 BDADDR_ANY = "00:00:00:00:00:00"
@@ -119,6 +120,16 @@ class Bridge:
         except OSError as exc:
             log("conexion terminada: " + repr(exc))
         finally:
+            # Half-close y una pausa corta: cerrar el RFCOMM inmediatamente
+            # despues de la ultima respuesta puede descartar el bloque final
+            # y el cliente lo ve como ConnectionResetError.
+            for sock in (client, server):
+                if sock is not None:
+                    try:
+                        sock.shutdown(socket.SHUT_WR)
+                    except OSError:
+                        pass
+            time.sleep(0.2)
             for sock in (client, server):
                 if sock is not None:
                     try:
@@ -142,6 +153,10 @@ class Bridge:
                 except OSError:
                     return
                 if not data:
+                    try:
+                        target.shutdown(socket.SHUT_WR)
+                    except OSError:
+                        pass
                     return
                 try:
                     target.sendall(data)
@@ -274,6 +289,11 @@ def main():
                 log("timeout esperando respuesta")
                 return 1
             except OSError as exc:
+                # RFCOMM puede cerrar con RST justo despues de entregar la
+                # respuesta completa. Si ya llegaron bytes, se conservan y el
+                # decodificador HTTP valida el sobre; sin bytes es un fallo.
+                if chunks:
+                    break
                 log("error leyendo respuesta: " + repr(exc))
                 return 1
             if not data:

@@ -17,8 +17,19 @@ String trustedDevicesErrorMessage(AppError? error, {required String fallback}) {
       'No se pudo alcanzar al equipo. Verificá que Dry Devil esté abierto, '
           'la red y el puerto 8768.',
     'trust_bt_unreachable' =>
-      'No se pudo conectar por Bluetooth. Emparejá el equipo en el sistema y '
-          'verificá que el adaptador esté encendido; si no, usá HTTP.',
+      'No se pudo conectar por Bluetooth. Verificá que el otro equipo esté '
+          'encendido y dentro del alcance; si sigue, usá HTTP.',
+    'trust_bt_adapter_missing' =>
+      'Este equipo no tiene adaptador Bluetooth. Usá HTTP para vincular.',
+    'trust_bt_adapter_off' =>
+      'Bluetooth está apagado en este equipo. Encendelo desde Ajustes y '
+          'reintentá, o usá HTTP.',
+    'trust_bt_adapter_blocked' =>
+      'Bluetooth está bloqueado en este equipo (rfkill). Desbloquealo desde '
+          'el sistema y reintentá, o usá HTTP.',
+    'trust_bt_adapter_not_connectable' =>
+      'El adaptador Bluetooth no acepta conexiones entrantes. Reactivá '
+          'Bluetooth (power/pairable/connectable) y reintentá.',
     'trust_bt_timeout' =>
       'Bluetooth no respondió. Revisá el emparejamiento y la distancia.',
     'trust_bt_invalid_mac' || 'trusted_endpoint_invalid' =>

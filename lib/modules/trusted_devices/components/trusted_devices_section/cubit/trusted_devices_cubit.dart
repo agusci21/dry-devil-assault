@@ -518,6 +518,50 @@ final class TrustedDevicesCubit extends Cubit<TrustedDevicesState> {
     emit(next);
   }
 
+  /// Rechaza una solicitud entrante concreta.
+  ///
+  /// El modal global puede rechazar sin cambiar antes la selección del
+  /// operador; por eso recibe la vista y no usa [state.activeSession].
+  Future<void> rejectIncoming(PairingSessionView session) async {
+    if (isClosed || state.busy || session.phase.isTerminal) {
+      return;
+    }
+
+    emit(state.copyWith(busy: true, error: null, notice: null));
+
+    final result = await _client.reject(session.pairingId);
+    if (isClosed) {
+      return;
+    }
+
+    final failed = result.errorOrNull != null;
+    final remaining = failed
+        ? state.pending
+        : state.pending
+              .where((item) => item.pairingId != session.pairingId)
+              .toList(growable: false);
+    final wasActive = state.pairing?.pairingId == session.pairingId;
+    var next = state.copyWith(
+      busy: false,
+      pairing: failed || !wasActive ? state.pairing : null,
+      pending: remaining,
+      selectedPendingId: failed
+          ? state.selectedPendingId
+          : _selectionAfter(remaining),
+      notice: failed ? null : 'Solicitud rechazada.',
+    );
+    if (failed) {
+      next = next.copyWith(
+        error: trustedDevicesErrorMessage(
+          result.errorOrNull,
+          fallback: 'No se pudo rechazar la solicitud.',
+        ),
+        notice: null,
+      );
+    }
+    emit(next);
+  }
+
   /// Desvincula un dispositivo y actualiza la lista local.
   Future<void> unpair(TrustedDevice device) async {
     if (isClosed || state.busy) {

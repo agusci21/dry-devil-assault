@@ -7,12 +7,19 @@ import 'package:equatable/equatable.dart';
 /// [httpPort] es el puerto real donde escucha el servidor, [bluetoothAddress]
 /// la MAC del adaptador local (o `null` si no hay), [bluetoothChannel] el canal
 /// RFCOMM publicado y [bluetoothBridge] indica si el puente está vivo.
+///
+/// [bluetoothPowered], [bluetoothConnectable] y [bluetoothBlocked] describen el
+/// adaptador en sí. Un bridge vivo con el adaptador apagado o sin page scan no
+/// puede aceptar conexiones: [bluetoothAvailable] exige las dos cosas.
 final class TrustTransportInfo extends Equatable {
   const TrustTransportInfo({
     required this.httpPort,
     required this.bluetoothAddress,
     required this.bluetoothChannel,
     required this.bluetoothBridge,
+    this.bluetoothPowered = true,
+    this.bluetoothConnectable = true,
+    this.bluetoothBlocked = false,
   });
 
   /// Canal RFCOMM reservado por el protocolo de confianza.
@@ -27,9 +34,22 @@ final class TrustTransportInfo extends Equatable {
   final int bluetoothChannel;
   final bool bluetoothBridge;
 
-  /// `true` cuando hay MAC local publicada y el puente está corriendo.
+  /// Adaptador encendido según BlueZ.
+  final bool bluetoothPowered;
+
+  /// Adaptador acepta conexiones entrantes (page scan / connectable).
+  final bool bluetoothConnectable;
+
+  /// `rfkill` bloquea Bluetooth en este equipo.
+  final bool bluetoothBlocked;
+
+  /// `true` cuando el canal Bluetooth puede usarse en ambos sentidos.
   bool get bluetoothAvailable =>
-      (bluetoothAddress?.isNotEmpty ?? false) && bluetoothBridge;
+      (bluetoothAddress?.isNotEmpty ?? false) &&
+      bluetoothBridge &&
+      bluetoothPowered &&
+      bluetoothConnectable &&
+      !bluetoothBlocked;
 
   /// Parsea la respuesta `GET /trust/transport`; `null` si es inconsistente.
   static TrustTransportInfo? fromMap(Map<String, dynamic>? map) {
@@ -55,11 +75,23 @@ final class TrustTransportInfo extends Equatable {
     final rawBridge = map['bluetooth_bridge'];
     if (rawBridge is! bool) return null;
 
+    final rawPowered = map['bluetooth_powered'];
+    if (rawPowered != null && rawPowered is! bool) return null;
+
+    final rawConnectable = map['bluetooth_connectable'];
+    if (rawConnectable != null && rawConnectable is! bool) return null;
+
+    final rawBlocked = map['bluetooth_blocked'];
+    if (rawBlocked != null && rawBlocked is! bool) return null;
+
     return TrustTransportInfo(
       httpPort: rawPort,
       bluetoothAddress: address,
       bluetoothChannel: rawChannel,
       bluetoothBridge: rawBridge,
+      bluetoothPowered: rawPowered as bool? ?? true,
+      bluetoothConnectable: rawConnectable as bool? ?? true,
+      bluetoothBlocked: rawBlocked as bool? ?? false,
     );
   }
 
@@ -69,6 +101,9 @@ final class TrustTransportInfo extends Equatable {
     'bluetooth_address': bluetoothAddress,
     'bluetooth_channel': bluetoothChannel,
     'bluetooth_bridge': bluetoothBridge,
+    'bluetooth_powered': bluetoothPowered,
+    'bluetooth_connectable': bluetoothConnectable,
+    'bluetooth_blocked': bluetoothBlocked,
   };
 
   @override
@@ -77,5 +112,8 @@ final class TrustTransportInfo extends Equatable {
     bluetoothAddress,
     bluetoothChannel,
     bluetoothBridge,
+    bluetoothPowered,
+    bluetoothConnectable,
+    bluetoothBlocked,
   ];
 }

@@ -178,6 +178,11 @@ final class TrustedDevicesUiScreen implements IUiScreenDefinition {
                 (info?.bluetoothBridge ?? false) ? 'Activo' : 'Inactivo',
               ),
               _info(
+                'trust.identity.bt.state',
+                'Estado BT',
+                _bluetoothStateLabel(info),
+              ),
+              _info(
                 'trust.http.port',
                 'Puerto HTTP',
                 '${info?.httpPort ?? 8768}',
@@ -544,6 +549,11 @@ final class TrustedDevicesUiScreen implements IUiScreenDefinition {
               'trust.prov.bt.bridge',
               'Puente',
               (info?.bluetoothBridge ?? false) ? 'Activo' : 'Inactivo',
+            ),
+            _info(
+              'trust.prov.bt.state',
+              'Estado BT',
+              _bluetoothStateLabel(info),
             ),
           ],
         ],
@@ -1261,5 +1271,14 @@ final class TrustedDevicesUiScreen implements IUiScreenDefinition {
               : 'BT ${endpoint.host}',
         )
         .join(' · ');
+  }
+
+  static String _bluetoothStateLabel(TrustTransportInfo? info) {
+    if (info == null) return 'Sin datos';
+    if (info.bluetoothBlocked) return 'Bloqueado (rfkill)';
+    if (!info.bluetoothPowered) return 'Apagado';
+    if (!info.bluetoothConnectable) return 'Sin page scan';
+    if (!info.bluetoothBridge) return 'Puente inactivo';
+    return 'Listo';
   }
 }

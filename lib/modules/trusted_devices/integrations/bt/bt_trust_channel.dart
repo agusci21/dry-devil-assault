@@ -9,6 +9,7 @@ import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/core/logging/i_app_logger.dart';
 import 'package:dry_devil/core/logging/noop_app_logger.dart';
 import 'package:dry_devil/core/result/result.dart';
+import 'package:dry_devil/modules/trusted_devices/integrations/bt/bt_adapter.dart';
 import 'package:dry_devil/modules/trusted_devices/integrations/bt/bt_helper_scripts.dart';
 import 'package:dry_devil/modules/trusted_devices/integrations/bt/i_bt_trust_channel.dart';
 
@@ -39,9 +40,13 @@ final class BtTrustChannel implements IBtTrustChannel {
     required String clientScriptPath,
     String pythonExecutable = 'python3',
     this.timeout = const Duration(seconds: 15),
+    IBtAdapter? adapter,
+    bool powerOnAdapter = true,
     IAppLogger logger = const NoopAppLogger(),
   }) : _clientScriptPath = clientScriptPath,
        _pythonExecutable = pythonExecutable,
+       _adapter = adapter,
+       _powerOnAdapter = powerOnAdapter,
        _logger = logger;
 
   static const String timeoutCode = 'trust_bt_timeout';
@@ -49,6 +54,11 @@ final class BtTrustChannel implements IBtTrustChannel {
   static const String invalidResponseCode = 'trust_bt_invalid_response';
   static const String invalidMacCode = 'trust_bt_invalid_mac';
   static const String invalidPathCode = 'trust_bt_invalid_path';
+  static const String adapterMissingCode = 'trust_bt_adapter_missing';
+  static const String adapterOffCode = 'trust_bt_adapter_off';
+  static const String adapterBlockedCode = 'trust_bt_adapter_blocked';
+  static const String adapterNotConnectableCode =
+      'trust_bt_adapter_not_connectable';
 
   static final RegExp _macPattern = RegExp(
     r'^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$',
@@ -56,10 +66,47 @@ final class BtTrustChannel implements IBtTrustChannel {
 
   final String _clientScriptPath;
   final String _pythonExecutable;
+  final IBtAdapter? _adapter;
+
+  /// `true` solo para acciones explícitas de pareo/aprovisionamiento.
+  ///
+  /// Los avisos best-effort (por ejemplo unpair al peer) no deben encender
+  /// Bluetooth si el operador lo tiene apagado.
+  final bool _powerOnAdapter;
   final IAppLogger _logger;
 
   /// Tiempo máximo de toda la operación (arranque, stdin, respuesta y salida).
   final Duration timeout;
+
+  /// Verifica el adaptador local antes de intentar la conexión.
+  ///
+  /// `ensureReady` intenta encenderlo y dejarlo connectable; si aun así no
+  /// puede, devuelve un error accionable en vez de un `EHOSTUNREACH` genérico.
+  Future<Failure<BtTrustResponse>?> _checkAdapter(String mac) async {
+    final adapter = _adapter;
+    if (adapter == null) return null;
+
+    final state = await adapter.ensureReady(powerOn: _powerOnAdapter);
+    final String? code;
+    if (!state.present) {
+      code = adapterMissingCode;
+    } else if (state.blocked) {
+      code = adapterBlockedCode;
+    } else if (!state.powered) {
+      code = adapterOffCode;
+    } else if (!state.connectable) {
+      code = adapterNotConnectableCode;
+    } else {
+      return null;
+    }
+
+    _logger.warning(
+      code,
+      'El adaptador Bluetooth local no está listo para el canal de confianza.',
+      data: <String, Object?>{'mac': mac, ...state.toMap()},
+    );
+    return Failure<BtTrustResponse>(CouldNotExecute(code, details: code));
+  }
 
   /// Envía un `POST <path>` con [body] al par [mac].
   ///
@@ -88,6 +135,9 @@ final class BtTrustChannel implements IBtTrustChannel {
       );
       return const Failure<BtTrustResponse>(InvalidOperation(invalidPathCode));
     }
+
+    final adapterFailure = await _checkAdapter(target);
+    if (adapterFailure != null) return adapterFailure;
 
     final request = BtHttpCodec.encodeRequest(path: path, body: body);
 
