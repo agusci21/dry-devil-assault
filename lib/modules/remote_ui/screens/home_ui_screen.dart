@@ -84,10 +84,7 @@ final class HomeUiScreen implements IUiScreenDefinition {
                   UiNode(
                     id: 'open-${module.id}',
                     type: 'button',
-                    props: {
-                      'label': module.label,
-                      'style': module.id == 'nmap' ? 'primary' : 'secondary',
-                    },
+                    props: {'label': module.label, 'style': 'secondary'},
                     action: UiAction.navigate(module.id),
                   ),
             ],
