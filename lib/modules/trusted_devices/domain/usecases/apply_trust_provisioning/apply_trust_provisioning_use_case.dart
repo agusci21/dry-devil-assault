@@ -65,6 +65,7 @@ final class ApplyTrustProvisioningUseCase
         publicKey: device.publicKey,
         endpoints: endpoints,
         lastTransport: PairingTransport.bt,
+        role: device.role,
       );
       final saved = await _devices.save(
         SaveTrustedDeviceCommand(device: updated),

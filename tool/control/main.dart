@@ -28,6 +28,7 @@ import 'package:dry_devil/modules/control_api/services/control_http/control_http
 import 'package:dry_devil/modules/control_api/services/control_server/control_server.dart';
 import 'package:dry_devil/modules/control_api/services/control_server/input_output/start_control_server_input.dart';
 import 'package:dry_devil/modules/control_api/services/control_server/input_output/start_control_server_output.dart';
+import 'package:dry_devil/modules/control_api/services/control_trust/control_trust_gate.dart';
 import 'package:dry_devil/modules/control_api/services/operations/operation_ui_bus.dart';
 import 'package:dry_devil/modules/remote_control/repositories/remote_access/remote_access_repository.dart';
 import 'package:dry_devil/modules/remote_control/services/remote_access/remote_access_service.dart';
@@ -57,6 +58,19 @@ Future<void> main(List<String> arguments) async {
   );
 
   final uiBus = OperationUiBus();
+  final trustedDevices = bundle.trustedDevices;
+  if (trustedDevices == null) {
+    // El daemon siempre provee el grafo de confianza; sin él no hay handshake
+    // firmado y las rutas NDJSON quedarían solo con el token legado.
+    throw StateError(
+      'dry_devil_control: falta el bundle de dispositivos de confianza.',
+    );
+  }
+  final trustGate = ControlTrustGate(
+    identity: bundle.trustedIdentity.service,
+    devices: trustedDevices.repository,
+    logger: logger,
+  );
   final server = ControlServer(
     codec: const NdjsonCodec(),
     registry: bundle.operations,
@@ -64,6 +78,7 @@ Future<void> main(List<String> arguments) async {
     input: StartControlServerInput(port: options.port),
     remoteUi: bundle.remoteUi,
     artifacts: bundle.artifacts,
+    trustGate: trustGate,
   );
   final httpServer = ControlHttpServer(
     codec: const NdjsonCodec(),
@@ -72,6 +87,7 @@ Future<void> main(List<String> arguments) async {
     tlsProvider: TlsCertificateProvider(processRunner: processRunner),
     remoteUi: bundle.remoteUi,
     artifacts: bundle.artifacts,
+    trustGate: trustGate,
   );
 
   final started = await server.start();

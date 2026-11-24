@@ -3,6 +3,7 @@
 import 'package:equatable/equatable.dart';
 
 import 'package:dry_devil/modules/trusted_devices/entities/trusted_endpoint.dart';
+import 'package:dry_devil/modules/trusted_devices/entities/trusted_device.dart';
 import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pairing_domains.dart';
 import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pairing_role.dart';
 
@@ -22,6 +23,7 @@ final class PairingRequestPayload extends Equatable {
     required List<int> initiatorNonce,
     required List<TrustedEndpoint> initiatorEndpoints,
     List<int>? signature,
+    this.initiatorRole,
   }) : initiatorPublicKey = List<int>.unmodifiable(initiatorPublicKey),
        initiatorNonce = List<int>.unmodifiable(initiatorNonce),
        initiatorEndpoints = List<TrustedEndpoint>.unmodifiable(
@@ -50,6 +52,10 @@ final class PairingRequestPayload extends Equatable {
   /// Firma Ed25519 de 64 bytes o `null` si el sobre aún no se firmó.
   final List<int>? signature;
 
+  /// Rol declarado por el iniciador. `null` cuando el peer es una build vieja
+  /// que no envía el campo: en ese caso el request firma igual que antes.
+  final TrustedDeviceRole? initiatorRole;
+
   /// Devuelve una copia con otra firma; el resto de los campos no cambia.
   PairingRequestPayload copyWith({List<int>? signature}) =>
       PairingRequestPayload(
@@ -62,6 +68,7 @@ final class PairingRequestPayload extends Equatable {
         initiatorNonce: initiatorNonce,
         initiatorEndpoints: initiatorEndpoints,
         signature: signature ?? this.signature,
+        initiatorRole: initiatorRole,
       );
 
   @override
@@ -75,12 +82,14 @@ final class PairingRequestPayload extends Equatable {
     initiatorNonce,
     initiatorEndpoints,
     signature,
+    initiatorRole,
   ];
 
   @override
   String toString() =>
       'PairingRequestPayload(pairingId: $pairingId, '
       'transport: ${transport.wireName}, initiator: $initiatorDeviceId, '
+      'initiatorRole: ${initiatorRole?.wireName ?? 'peer'}, '
       'signed: ${signature != null})';
 }
 

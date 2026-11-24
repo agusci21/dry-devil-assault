@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:dry_devil/core/errors/app_error.dart';
 import 'package:dry_devil/core/result/result.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/trusted_endpoint.dart';
+import 'package:dry_devil/modules/trusted_devices/entities/trusted_device.dart';
 import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pairing_domains.dart';
 import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pairing_payloads.dart';
 import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pairing_role.dart';
@@ -104,6 +105,14 @@ abstract final class PairingPayloadCodec {
     final signatureResult = _readOptionalSignature(parsed);
     if (signatureResult.isFailure) return _invalid();
 
+    final rawInitiatorRole = parsed['initiator_role'];
+    TrustedDeviceRole? initiatorRole;
+    if (rawInitiatorRole != null) {
+      if (rawInitiatorRole is! String) return _invalid();
+      initiatorRole = TrustedDeviceRole.tryParse(rawInitiatorRole.trim());
+      if (initiatorRole == null) return _invalid();
+    }
+
     return Success(
       PairingRequestPayload(
         schemaVersion: PairingRequestPayload.currentSchemaVersion,
@@ -115,6 +124,7 @@ abstract final class PairingPayloadCodec {
         initiatorNonce: initiatorNonce,
         initiatorEndpoints: initiatorEndpoints,
         signature: signatureResult.valueOrNull,
+        initiatorRole: initiatorRole,
       ),
     );
   }
@@ -240,6 +250,12 @@ abstract final class PairingPayloadCodec {
           .map((endpoint) => endpoint.toMap())
           .toList(growable: false),
     });
+    final initiatorRole = payload.initiatorRole;
+    // Un request viejo (rol desconocido) debe firmar/verificar exactamente
+    // igual que antes: la clave solo existe si el rol está declarado.
+    if (initiatorRole != null) {
+      map['initiator_role'] = initiatorRole.wireName;
+    }
     final signature = payload.signature;
     if (includeSignature && signature != null) {
       map['signature'] = base64Encode(signature);

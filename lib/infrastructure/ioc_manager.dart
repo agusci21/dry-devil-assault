@@ -134,6 +134,8 @@ import 'package:dry_devil/modules/control_api/services/control_http/i_control_ht
 import 'package:dry_devil/modules/control_api/services/control_server/control_server.dart';
 import 'package:dry_devil/modules/control_api/services/control_server/i_control_server.dart';
 import 'package:dry_devil/modules/control_api/services/control_server/input_output/start_control_server_input.dart';
+import 'package:dry_devil/modules/control_api/services/control_trust/control_trust_gate.dart';
+import 'package:dry_devil/modules/control_api/services/control_trust/i_control_trust_gate.dart';
 import 'package:dry_devil/modules/control_api/services/operations/dos/dos_capabilities_operation.dart';
 import 'package:dry_devil/modules/control_api/services/operations/dos/dos_history_operation.dart';
 import 'package:dry_devil/modules/control_api/services/operations/dos/dos_start_operation.dart';
@@ -518,6 +520,7 @@ abstract final class IoCManager {
           input: StartControlServerInput(),
           remoteUi: i.resolve<IRemoteUiService>(),
           artifacts: i.resolve<SharingGraph>().artifacts,
+          trustGate: i.resolve<IControlTrustGate>(),
         ),
       )
       ..registerLazySingleton<ITlsCertificateProvider>(
@@ -532,6 +535,7 @@ abstract final class IoCManager {
           tlsProvider: i.resolve<ITlsCertificateProvider>(),
           remoteUi: i.resolve<IRemoteUiService>(),
           artifacts: i.resolve<SharingGraph>().artifacts,
+          trustGate: i.resolve<IControlTrustGate>(),
         ),
       )
       ..registerFactory<NmapCubit>(
@@ -1199,6 +1203,13 @@ abstract final class IoCManager {
         () => TrustedDevicesRepository(
           store: const HiveTrustedDevicesStore(),
           logger: appLogger,
+        ),
+      )
+      ..registerLazySingleton<IControlTrustGate>(
+        () => ControlTrustGate(
+          identity: i.resolve<ITrustedIdentityService>(),
+          devices: i.resolve<ITrustedDevicesRepository>(),
+          logger: i.resolve<IAppLogger>(),
         ),
       )
       ..registerLazySingleton<TrustedDevicesBundle>(

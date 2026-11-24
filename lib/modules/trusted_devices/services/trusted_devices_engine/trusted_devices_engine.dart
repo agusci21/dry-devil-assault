@@ -642,6 +642,9 @@ final class TrustedDevicesEngine {
       publicKey: view.peerPublicKey,
       endpoints: endpoints,
       lastTransport: view.transport,
+      // El rol declarado por el peer en esta sesión manda, incluso si el
+      // registro ya existía.
+      role: view.peerRole,
     );
 
     final saved = await _repository.save(
@@ -991,6 +994,7 @@ final class TrustedDevicesEngine {
       publicKey: device.publicKey,
       endpoints: endpoints,
       lastTransport: transport,
+      role: device.role,
     );
   }
 

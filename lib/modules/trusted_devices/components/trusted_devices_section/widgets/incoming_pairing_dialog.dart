@@ -8,6 +8,7 @@ import 'package:dry_devil/core/widgets/dd_panel.dart';
 import 'package:dry_devil/core/widgets/dd_scroll_area.dart';
 import 'package:dry_devil/core/widgets/dd_text.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/pairing_session.dart';
+import 'package:dry_devil/modules/trusted_devices/entities/trusted_device.dart';
 import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pairing_domains.dart';
 
 /// Acción elegida en [IncomingPairingDialog].
@@ -42,6 +43,9 @@ final class IncomingPairingDialog extends StatelessWidget {
         ? '${endpoint.host}:${endpoint.port ?? 8768}'
         : endpoint.host;
     final transportLabel = bluetooth ? 'Bluetooth' : 'HTTP';
+    final roleLabel = session.peerRole == TrustedDeviceRole.client
+        ? 'Cliente'
+        : 'Dry Devil';
 
     final content = Column(
       mainAxisSize: MainAxisSize.min,
@@ -68,7 +72,7 @@ final class IncomingPairingDialog extends StatelessWidget {
         ),
         const SizedBox(height: DdSpacing.xs),
         DdText(
-          'Desde: $peer',
+          'Desde: $peer · $roleLabel',
           variant: DdTextVariant.body,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,

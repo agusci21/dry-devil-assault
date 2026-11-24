@@ -10,9 +10,9 @@ solo cambia el transporte.
 
 | Medio | Cómo llega | Estado |
 |---|---|---|
-| Bluetooth (SPP, canal 1) | el cliente manda el byte de modo `0x01` y luego NDJSON | v1 |
-| TCP local | `127.0.0.1:8765`, NDJSON directo (`dry-devil-control.service`) | v1 |
-| HTTP/WS (WiFi) | `0.0.0.0:8766` (HTTP) o `0.0.0.0:8767` (HTTPS), token obligatorio por defecto | v1, opt-in |
+| Bluetooth (SPP, canal 1) | el cliente manda el byte de modo `0x01` y luego NDJSON | v1 + handshake de dispositivo |
+| TCP local | `127.0.0.1:8765`, NDJSON directo (`dry-devil-control.service`) | v1 + handshake de dispositivo |
+| HTTP/WS (WiFi) | `0.0.0.0:8766` (HTTP) o `0.0.0.0:8767` (HTTPS), token opcional | v1, opt-in + handshake de dispositivo |
 
 El servidor HTTP/WS se activa desde **Ajustes → API por WiFi**; está apagado por
 defecto. Levanta **un solo listener**: si **HTTPS** está activo usa `8767`, si no
@@ -113,18 +113,85 @@ curl -N -sS --cacert /etc/dry-devil/tls/cert.pem https://10.42.0.1:8767/v1/contr
 
 ## Autenticación
 
+Hay **dos capas**:
+
+1. **Dispositivo de confianza (obligatoria en NDJSON).** Toda sesión de control
+   debe completar el handshake Ed25519 descripto abajo. Sin él, el servidor
+   responde `control_untrusted` y cierra la sesión tras tres fallos. Aplica a
+   TCP `8765`, WebSocket/POST y al puente Bluetooth.
+2. **Token compartido (HTTP/WS opcional).** Si **Exigir token** está activo, el
+   token sigue protegiendo las rutas que no son de control (por ejemplo
+   `artifacts`). En `/v1/control` y `/v1/control/ws`, un dispositivo ya
+   vinculado puede autenticarse con el handshake firmado sin token; el token
+   que venga en cabecera o query se sigue aceptando.
+
 - Cabecera preferida: `Authorization: Bearer <token>`.
 - Alternativa para navegador/WebSocket: `?token=<token>` en la query.
 - Solo `GET /v1/health` queda fuera de autenticación.
-- Token ausente o incorrecto: `401` con
+- Token ausente o incorrecto en una ruta que lo exige: `401` con
   `{"v":1,"type":"error","code":"unauthorized","message":"unauthorized"}`.
 - El token lo genera la app con CSPRNG (32 bytes → 43 caracteres base64url) y se
   puede **regenerar** desde Ajustes. El QR de pareo lo incluye.
-- **Exigir token** se puede desactivar en Ajustes. Si se desactiva, el listener
-  acepta cualquier petición de la red; hacelo solo en una LAN de laboratorio
-  controlada.
+- **Exigir token** se puede desactivar en Ajustes. El handshake de dispositivo
+  se aplica igual: desactivar el token no abre el control a equipos no
+  vinculados.
 - El token en query puede quedar en logs, historial o proxies. Preferí la
   cabecera cuando el cliente lo permita.
+
+### Autenticación por dispositivo
+
+El primer `hello` sin `auth` recibe un desafío:
+
+```json
+{"v":1,"id":"1","type":"auth.challenge","nonce":"<base64 32 B>","expires_in":120}
+```
+
+El cliente responde un `hello` con `auth`:
+
+```json
+{"v":1,"id":"2","type":"hello","client":"dry-devil-client/2.0",
+ "auth":{"schema_version":1,"device_id":"ddc-0123456789ab",
+         "client":"dry-devil-client/2.0","nonce":"<base64 32 B>",
+         "signature":"<base64 64 B>"}}
+```
+
+La firma Ed25519 cubre, con separador `0x0A` entre dominio y JSON canónico
+(claves ordenadas, sin espacios):
+
+```text
+DD-CONTROL-AUTH-v1\n
+{"challenge":"<nonce del servidor>","client":"dry-devil-client/2.0",
+ "device_id":"ddc-0123456789ab","nonce":"<nonce del cliente>",
+ "schema_version":1}
+```
+
+El servidor busca el `device_id` en `trusted_devices`, valida la firma con su
+`public_key` y responde:
+
+```json
+{"v":1,"id":"2","type":"hello","protocol":"dry-devil-control","version":1,
+ "device":"faci-pi-zero","modules":["nmap","system"],"trusted":true,
+ "role":"client",
+ "auth":{"schema_version":1,"device_id":"<servidor>",
+         "challenge":"<nonce del servidor>","client_nonce":"<nonce del cliente>",
+         "signature":"<base64 64 B>"}}
+```
+
+El ACK se firma con `DD-CONTROL-AUTH-ACK-v1` sobre
+`{schema_version, device_id, challenge, client_nonce}`. El cliente debe
+verificarlo con la clave pública que guardó al parear; si no coincide, no debe
+enviar operaciones. Cualquier mensaje distinto de `hello` antes del handshake recibe
+`control_untrusted`. La conexión que no completa el handshake se cierra a los
+**30 s** para no retener el único slot de control; el challenge emitido vale
+**120 s** para reintentos dentro de esa ventana.
+
+Un equipo con `role: client` no ve ni ejecuta `trusted_devices`: el módulo se
+omite del `hello`/`catalog`, `execute` y `ui.open`/`ui.navigate` responden
+`control_forbidden`, y la pantalla SDUI se descarta aunque el servidor intente
+empujarla.
+
+El pareo que crea el registro se describe en
+[`../trusted-devices/client-pairing.md`](../trusted-devices/client-pairing.md).
 
 ## TLS
 
@@ -195,11 +262,16 @@ Cliente → Pi, al conectar:
 {"v":1,"id":"1","type":"hello","client":"dry-devil-bt/1.0"}
 ```
 
-Pi → cliente:
+Si el servidor tiene gate de confianza (siempre en producción), responde
+`auth.challenge` y el cliente debe reintentar el `hello` con `auth` (ver
+[Autenticación por dispositivo](#autenticación-por-dispositivo)). El `hello`
+final incluye `trusted`, `role` y el ACK firmado:
 
 ```json
-{"v":1,"id":"1","type":"hello","protocol":"dry-devil-control","version":1,
- "device":"faci-pi-zero","modules":["nmap","system"]}
+{"v":1,"id":"2","type":"hello","protocol":"dry-devil-control","version":1,
+ "device":"faci-pi-zero","modules":["nmap","system"],"trusted":true,
+ "role":"client","auth":{"schema_version":1,"device_id":"...","challenge":"...",
+ "client_nonce":"...","signature":"..."}}
 ```
 
 ### `catalog`
@@ -402,13 +474,16 @@ En ambos casos el historial registra `origin: "remote"` y el resultado.
 ## Seguridad
 
 - El servicio headless escucha solo en `127.0.0.1:8765`; el acceso remoto por
-  Bluetooth requiere emparejamiento.
-- El listener HTTP/WS es **opt-in**, se bindea en `0.0.0.0` y exige token por
-  defecto. En la Pi lo sirve `dry-devil-control.service`; la app solo lo
-  configura/reinicia. Sin token, cualquier equipo de la red puede ejecutar el
-  catálogo.
+  Bluetooth requiere emparejamiento **y** el handshake de dispositivo. El
+  puente `btshell.py` no distingue el origen: quien llega al puerto local debe
+  firmar el `hello`.
+- El listener HTTP/WS es **opt-in** y se bindea en `0.0.0.0`. En la Pi lo sirve
+  `dry-devil-control.service`; la app solo lo configura/reinicia. El gate de
+  dispositivo se aplica aunque el token esté desactivado, así que un equipo no
+  vinculado no puede ejecutar el catálogo.
 - El token se genera con CSPRNG, se puede regenerar y se puede desactivar. No se
-  escribe en logs.
+  escribe en logs. El handshake no usa el token: usa la identidad Ed25519 del
+  dispositivo vinculado.
 - HTTPS usa certificado autofirmado: aporta cifrado, no autenticación de la Pi
   ante un atacante con MITM. En campo, usá el hotspot propio o una red
   autorizada.

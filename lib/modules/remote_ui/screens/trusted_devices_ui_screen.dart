@@ -275,7 +275,7 @@ final class TrustedDevicesUiScreen implements IUiScreenDefinition {
       props: {'title': 'Pareo en curso'},
       children: [
         _info('trust.sas', 'Código SAS', _groupedSas(session.sas)),
-        _info('trust.peer', 'Equipo', session.peerName),
+        _info('trust.peer', 'Equipo', _peerLabel(session)),
         _info('trust.peer.guid', 'GUID del par', session.peerDeviceId),
         _info(
           'trust.transport.active',
@@ -314,7 +314,7 @@ final class TrustedDevicesUiScreen implements IUiScreenDefinition {
     return _list('trust.pairing.list', <Map<String, Object?>>[
       for (final item in state.pendingPairings)
         <String, Object?>{
-          'title': item.peerName,
+          'title': _peerLabel(item),
           'subtitle': _phaseLabel(item.phase),
           'value': item.pairingId,
           'selected': state.activePairing?.pairingId == item.pairingId,
@@ -1251,6 +1251,14 @@ final class TrustedDevicesUiScreen implements IUiScreenDefinition {
 
   static String _groupedSas(String sas) =>
       sas.length == 6 ? '${sas.substring(0, 3)} ${sas.substring(3)}' : sas;
+
+  /// Nombre del peer con su rol corto, sin agregar filas nuevas.
+  static String _peerLabel(PairingSessionView session) {
+    final role = session.peerRole == TrustedDeviceRole.client
+        ? 'Cliente'
+        : 'Dry Devil';
+    return '${session.peerName} · $role';
+  }
 
   static String _shortFingerprint(String fingerprint) =>
       fingerprint.length <= 20

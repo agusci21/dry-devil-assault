@@ -12,6 +12,29 @@ import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pair
 /// NFC se sumará como valor cuando exista ese transporte; no se agrega ahora.
 enum TrustTransport { http, bluetooth }
 
+/// Rol declarado por el par al vincularse.
+///
+/// [peer] es un Dry Devil completo; [client] es un cliente que solo consume
+/// las operaciones de confianza (por ejemplo, la app companion). El rol no
+/// participa del SAS ni del transcript: es metadato para la UI y las reglas de
+/// presentación. Un peer viejo que no envía el campo se interpreta como [peer].
+enum TrustedDeviceRole {
+  peer('peer'),
+  client('client');
+
+  const TrustedDeviceRole(this.wireName);
+
+  /// Nombre estable que viaja en los sobres de pareo.
+  final String wireName;
+
+  /// Parsea [value] sin lanzar: devuelve `null` si no es un rol conocido.
+  static TrustedDeviceRole? tryParse(String value) => switch (value) {
+    'peer' => TrustedDeviceRole.peer,
+    'client' => TrustedDeviceRole.client,
+    _ => null,
+  };
+}
+
 /// Dispositivo aceptado explícitamente por el operador.
 ///
 /// El fingerprint identifica la identidad del par; no contiene secretos. La
@@ -30,6 +53,7 @@ final class TrustedDevice extends Equatable {
     this.publicKey = const <int>[],
     this.endpoints = const <TrustedEndpoint>[],
     this.lastTransport,
+    this.role = TrustedDeviceRole.peer,
   });
 
   /// Clave local del dispositivo.
@@ -54,6 +78,9 @@ final class TrustedDevice extends Equatable {
   /// Transporte real por el que se completó el pareo, si se conoce.
   final PairingTransport? lastTransport;
 
+  /// Rol que el par declaró al vincularse. Default [TrustedDeviceRole.peer].
+  final TrustedDeviceRole role;
+
   static const int _publicKeyLength = 32;
   static const int _fingerprintLength = 64;
   static final RegExp _hexPattern = RegExp(r'^[0-9a-fA-F]+$');
@@ -76,6 +103,7 @@ final class TrustedDevice extends Equatable {
       'public_key': base64Encode(publicKey),
       'endpoints': [for (final endpoint in endpoints) endpoint.toMap()],
       if (lastTransport != null) 'last_transport': lastTransport!.wireName,
+      'role': role.wireName,
     };
   }
 
@@ -83,10 +111,11 @@ final class TrustedDevice extends Equatable {
   ///
   /// Devuelve `null` ante cualquier dato inconsistente (el repositorio ignora
   /// documentos corruptos, sin lanzar). Un documento sin los campos nuevos
-  /// (`public_key`, `endpoints`, `last_transport`) sigue siendo válido: la
-  /// clave pública queda vacía, los endpoints vacíos y el último transporte
-  /// desconocido. Si falta `id` se usa `device_id` (y si falta `label`, también);
-  /// si faltan `address`/`port` se derivan del primer endpoint HTTP.
+  /// (`public_key`, `endpoints`, `last_transport`, `role`) sigue siendo válido:
+  /// la clave pública queda vacía, los endpoints vacíos, el último transporte
+  /// desconocido y el rol `peer`. Si falta `id` se usa `device_id` (y si falta
+  /// `label`, también); si faltan `address`/`port` se derivan del primer
+  /// endpoint HTTP. Un `role` presente pero desconocido invalida el documento.
   static TrustedDevice? fromMap(Map<String, dynamic> map) {
     final deviceId = _readNonEmpty(map['device_id']);
     if (deviceId == null) return null;
@@ -119,6 +148,15 @@ final class TrustedDevice extends Equatable {
     final lastTransport = _readLastTransport(rawLastTransport);
     if (rawLastTransport != null && lastTransport == null) return null;
 
+    final rawRole = map['role'];
+    TrustedDeviceRole role = TrustedDeviceRole.peer;
+    if (rawRole != null) {
+      if (rawRole is! String) return null;
+      final parsed = TrustedDeviceRole.tryParse(rawRole.trim());
+      if (parsed == null) return null;
+      role = parsed;
+    }
+
     final rawAddress = map['address'];
     final address = _readNonEmpty(rawAddress);
     if (rawAddress != null && address == null) return null;
@@ -140,6 +178,7 @@ final class TrustedDevice extends Equatable {
       publicKey: publicKey,
       endpoints: endpoints,
       lastTransport: lastTransport,
+      role: role,
     );
   }
 
@@ -265,10 +304,12 @@ final class TrustedDevice extends Equatable {
     publicKey,
     endpoints,
     lastTransport,
+    role,
   ];
 
   @override
   String toString() =>
       'TrustedDevice(id: $id, deviceId: $deviceId, label: $label, '
-      'transport: ${transport.name}, endpoints: ${endpoints.length})';
+      'transport: ${transport.name}, endpoints: ${endpoints.length}, '
+      'role: ${role.wireName})';
 }

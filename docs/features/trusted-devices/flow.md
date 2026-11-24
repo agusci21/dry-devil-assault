@@ -4,8 +4,9 @@
 
 > **Estado:** implementado. Pareo mutuo Ed25519, transporte HTTP/BT, Hive,
 > ping, revocación, listado Bluetooth, **aprovisionamiento cifrado WiFi/BT**,
-> **catálogo `trusted_devices.*`** y **pantalla SDUI `trusted_devices`**.
-> NFC queda fuera de esta entrega.
+> **catálogo `trusted_devices.*`**, **pantalla SDUI `trusted_devices`** y
+> **vinculación de un cliente companion con rol `client`** (ver
+> [`client-pairing.md`](client-pairing.md)). NFC queda fuera de esta entrega.
 
 ## Alcance
 

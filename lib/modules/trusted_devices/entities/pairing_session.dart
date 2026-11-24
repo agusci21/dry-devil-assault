@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:equatable/equatable.dart';
 
 import 'package:dry_devil/modules/trusted_devices/entities/trusted_endpoint.dart';
+import 'package:dry_devil/modules/trusted_devices/entities/trusted_device.dart';
 import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pairing_domains.dart';
 import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pairing_role.dart';
 import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pairing_transcript.dart';
@@ -89,6 +90,7 @@ final class PairingSession extends Equatable {
     required this.createdAt,
     required this.expiresAt,
     required this.lastError,
+    this.peerRole = TrustedDeviceRole.peer,
   }) : localPublicKey = List<int>.unmodifiable(localPublicKey),
        localNonce = List<int>.unmodifiable(localNonce),
        localEndpoints = List<TrustedEndpoint>.unmodifiable(localEndpoints),
@@ -151,6 +153,9 @@ final class PairingSession extends Equatable {
   final DateTime expiresAt;
   final String? lastError;
 
+  /// Rol declarado por el peer al iniciar el pareo. Default [peer].
+  final TrustedDeviceRole peerRole;
+
   static const Object _unset = Object();
 
   /// Devuelve una copia con los campos indicados.
@@ -197,6 +202,7 @@ final class PairingSession extends Equatable {
     lastError: identical(lastError, _unset)
         ? this.lastError
         : lastError as String?,
+    peerRole: peerRole,
   );
 
   /// Vista pública de esta sesión, sin claves públicas ni nonces.
@@ -230,11 +236,13 @@ final class PairingSession extends Equatable {
     createdAt,
     expiresAt,
     lastError,
+    peerRole,
   ];
 
   @override
   String toString() =>
       'PairingSession(pairingId: $pairingId, role: ${role.wireName}, '
+      'peerRole: ${peerRole.wireName}, '
       'phase: ${phase.wireName}, peer: $peerDeviceId, sas: $sas, '
       'localConfirmed: $localConfirmed, remoteConfirmed: $remoteConfirmed)';
 }
@@ -265,6 +273,7 @@ final class PairingSessionView extends Equatable {
     required List<int> peerPublicKey,
     required List<TrustedEndpoint> peerEndpoints,
     this.requestEndpoint,
+    this.peerRole = TrustedDeviceRole.peer,
   }) : peerPublicKey = List<int>.unmodifiable(peerPublicKey),
        peerEndpoints = List<TrustedEndpoint>.unmodifiable(peerEndpoints);
 
@@ -290,6 +299,7 @@ final class PairingSessionView extends Equatable {
         peerPublicKey: session.peerPublicKey,
         peerEndpoints: session.peerEndpoints,
         requestEndpoint: session.requestEndpoint,
+        peerRole: session.peerRole,
       );
 
   final String pairingId;
@@ -321,6 +331,10 @@ final class PairingSessionView extends Equatable {
   /// respondedor puede no conocerlo y queda `null`.
   final TrustedEndpoint? requestEndpoint;
 
+  /// Rol declarado por el peer. Default [TrustedDeviceRole.peer] para peers
+  /// viejos que no enviaron el campo.
+  final TrustedDeviceRole peerRole;
+
   static const int _publicKeyLength = 32;
   static final RegExp _sasPattern = RegExp(r'^\d{6}$');
 
@@ -348,6 +362,7 @@ final class PairingSessionView extends Equatable {
     if (lastError != null) 'last_error': lastError,
     'peer_endpoints': [for (final endpoint in peerEndpoints) endpoint.toMap()],
     if (requestEndpoint != null) 'request_endpoint': requestEndpoint!.toMap(),
+    'peer_role': peerRole.wireName,
   };
 
   /// Parsea y valida una vista serializada.
@@ -356,7 +371,8 @@ final class PairingSessionView extends Equatable {
   /// vacíos, rol/fase/transporte desconocidos, SAS que no sea de 6 dígitos,
   /// clave pública que no sea base64 de 32 bytes, booleanos o fechas
   /// inválidas, o un endpoint que no mapea. `last_error` es opcional y
-  /// `peer_endpoints` ausente equivale a lista vacía.
+  /// `peer_endpoints` ausente equivale a lista vacía. `peer_role` ausente
+  /// equivale a `peer`; si viene y no parsea, la vista es inválida.
   static PairingSessionView? fromMap(Map<String, dynamic> map) {
     final pairingId = _readNonEmpty(map['pairing_id']);
     if (pairingId == null) return null;
@@ -421,6 +437,15 @@ final class PairingSessionView extends Equatable {
       return null;
     }
 
+    final rawPeerRole = map['peer_role'];
+    TrustedDeviceRole peerRole = TrustedDeviceRole.peer;
+    if (rawPeerRole != null) {
+      if (rawPeerRole is! String) return null;
+      final parsed = TrustedDeviceRole.tryParse(rawPeerRole.trim());
+      if (parsed == null) return null;
+      peerRole = parsed;
+    }
+
     return PairingSessionView(
       pairingId: pairingId,
       role: role,
@@ -441,6 +466,7 @@ final class PairingSessionView extends Equatable {
       lastError: lastError,
       peerEndpoints: peerEndpoints,
       requestEndpoint: requestEndpoint,
+      peerRole: peerRole,
     );
   }
 
@@ -514,11 +540,13 @@ final class PairingSessionView extends Equatable {
     lastError,
     peerEndpoints,
     requestEndpoint,
+    peerRole,
   ];
 
   @override
   String toString() =>
       'PairingSessionView(pairingId: $pairingId, role: ${role.wireName}, '
+      'peerRole: ${peerRole.wireName}, '
       'phase: ${phase.wireName}, peer: $peerName/$peerDeviceId, sas: $sas, '
       'localConfirmed: $localConfirmed, remoteConfirmed: $remoteConfirmed)';
 }

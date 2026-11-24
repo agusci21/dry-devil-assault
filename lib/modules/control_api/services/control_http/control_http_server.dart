@@ -13,6 +13,7 @@ import 'package:dry_devil/modules/control_api/services/control_http/input_output
 import 'package:dry_devil/modules/control_api/services/control_http/input_output/start_control_http_output.dart';
 import 'package:dry_devil/modules/control_api/services/control_session/control_session.dart';
 import 'package:dry_devil/modules/control_api/services/control_session/i_control_line_channel.dart';
+import 'package:dry_devil/modules/control_api/services/control_trust/i_control_trust_gate.dart';
 import 'package:dry_devil/modules/control_api/services/operations/i_operation_registry.dart';
 import 'package:dry_devil/modules/control_api/services/operations/i_operation_ui_bus.dart';
 import 'package:dry_devil/modules/remote_ui/services/i_remote_ui_service.dart';
@@ -32,12 +33,14 @@ final class ControlHttpServer implements IControlHttpServer {
     required ITlsCertificateProvider tlsProvider,
     IRemoteUiService? remoteUi,
     IArtifactTransferService? artifacts,
+    IControlTrustGate? trustGate,
   }) : _codec = codec,
        _registry = registry,
        _uiBus = uiBus,
        _tlsProvider = tlsProvider,
        _remoteUi = remoteUi,
-       _artifacts = artifacts;
+       _artifacts = artifacts,
+       _trustGate = trustGate;
 
   static const _healthPath = '/v1/health';
   static const _controlPath = '/v1/control';
@@ -55,6 +58,7 @@ final class ControlHttpServer implements IControlHttpServer {
   final ITlsCertificateProvider _tlsProvider;
   final IRemoteUiService? _remoteUi;
   final IArtifactTransferService? _artifacts;
+  final IControlTrustGate? _trustGate;
 
   static final RegExp _sha256Pattern = RegExp(r'^[0-9a-f]{64}$');
 
@@ -139,14 +143,23 @@ final class ControlHttpServer implements IControlHttpServer {
     }
 
     if (!_isAuthorized(request)) {
-      unawaited(
-        _sendJsonError(
-          request.response,
-          HttpStatus.unauthorized,
-          'unauthorized',
-        ),
-      );
-      return;
+      // Con gate de confianza, las rutas NDJSON se autentican con el
+      // handshake Ed25519 firmado y no con el token compartido; un rechazo de
+      // dispositivo lo resuelve la sesión tras 3 fallos. `artifacts` conserva
+      // el token tal cual.
+      final signedHandshake =
+          _trustGate != null &&
+          (path == _controlPath || path == _webSocketPath);
+      if (!signedHandshake) {
+        unawaited(
+          _sendJsonError(
+            request.response,
+            HttpStatus.unauthorized,
+            'unauthorized',
+          ),
+        );
+        return;
+      }
     }
 
     if (request.method == 'GET' &&
@@ -203,6 +216,8 @@ final class ControlHttpServer implements IControlHttpServer {
       channel: _HttpResponseLineChannel(request.response),
       sessionId: 'http-${++_sessionCounter}',
       remoteUi: _remoteUi,
+      artifacts: _artifacts,
+      trustGate: _trustGate,
     );
     client.session = session;
 
@@ -219,9 +234,21 @@ final class ControlHttpServer implements IControlHttpServer {
       // Lines are still dispatched concurrently so a `cancel` can overtake an
       // `execute`, exactly like the TCP transport.
       final pending = <Future<void>>[];
-      await for (final line in lines) {
-        pending.add(session.handleLine(line));
-      }
+      final bodyClosed = Completer<void>();
+      final subscription = lines.listen(
+        (line) => pending.add(session.handleLine(line)),
+        onError: (Object _) {
+          if (!bodyClosed.isCompleted) bodyClosed.complete();
+        },
+        onDone: () {
+          if (!bodyClosed.isCompleted) bodyClosed.complete();
+        },
+        cancelOnError: false,
+      );
+      // Si el handshake no termina, `ControlSession` cierra la sesión aunque
+      // el cliente mantenga abierto el request body: liberamos el slot.
+      await Future.any(<Future<void>>[bodyClosed.future, session.done]);
+      await subscription.cancel();
       await Future.wait(pending);
     } catch (_) {
       return;
@@ -249,6 +276,8 @@ final class ControlHttpServer implements IControlHttpServer {
         channel: _WebSocketLineChannel(socket),
         sessionId: 'http-${++_sessionCounter}',
         remoteUi: _remoteUi,
+        artifacts: _artifacts,
+        trustGate: _trustGate,
       );
       client.session = session;
 
@@ -264,7 +293,7 @@ final class ControlHttpServer implements IControlHttpServer {
           if (!closed.isCompleted) closed.complete();
         },
       );
-      await closed.future;
+      await Future.any(<Future<void>>[closed.future, session.done]);
       await subscription.cancel();
     } finally {
       await client.session?.close();

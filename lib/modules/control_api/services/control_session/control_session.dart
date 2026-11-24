@@ -7,6 +7,8 @@ import 'package:dry_devil/core/result/result.dart';
 import 'package:dry_devil/modules/control_api/codec/ndjson_codec.dart';
 import 'package:dry_devil/modules/control_api/entities/control_envelope.dart';
 import 'package:dry_devil/modules/control_api/services/control_session/i_control_line_channel.dart';
+import 'package:dry_devil/modules/control_api/services/control_trust/i_control_trust_gate.dart';
+import 'package:dry_devil/modules/control_api/services/control_trust/input_output/control_trust_models.dart';
 import 'package:dry_devil/modules/control_api/services/operations/control_arguments.dart';
 import 'package:dry_devil/modules/control_api/services/operations/i_control_operation.dart';
 import 'package:dry_devil/modules/control_api/services/operations/i_operation_registry.dart';
@@ -15,6 +17,7 @@ import 'package:dry_devil/modules/remote_ui/entities/ui_event.dart';
 import 'package:dry_devil/modules/remote_ui/services/i_remote_ui_service.dart';
 import 'package:dry_devil/modules/sharing/services/artifacts/i_artifact_transfer_service.dart';
 import 'package:dry_devil/modules/sharing/services/artifacts/input_output/artifact_models.dart';
+import 'package:dry_devil/modules/trusted_devices/entities/trusted_device.dart';
 
 /// Transport-agnostic state machine for the v1 NDJSON control protocol.
 ///
@@ -31,17 +34,27 @@ final class ControlSession {
     this.sessionId = 'local',
     IRemoteUiService? remoteUi,
     IArtifactTransferService? artifacts,
+    IControlTrustGate? trustGate,
   }) : _codec = codec,
        _registry = registry,
        _uiBus = uiBus,
        _channel = channel,
        _remoteUi = remoteUi,
-       _artifacts = artifacts {
+       _artifacts = artifacts,
+       _trustGate = trustGate,
+       _authenticated = trustGate == null {
     final remoteUi = _remoteUi;
     if (remoteUi != null) {
       _remoteUiSubscription = remoteUi.events
           .where((outbound) => outbound.sessionId == sessionId)
           .listen(_handleRemoteUiOutbound);
+    }
+    if (trustGate != null) {
+      // Una conexión que no completa el handshake no puede retener el único
+      // slot de control HTTP/WS indefinidamente.
+      _authTimer = Timer(const Duration(seconds: _authGraceSeconds), () {
+        if (!_authenticated) unawaited(close());
+      });
     }
   }
 
@@ -51,12 +64,40 @@ final class ControlSession {
   final IControlLineChannel _channel;
   final IRemoteUiService? _remoteUi;
   final IArtifactTransferService? _artifacts;
+  final IControlTrustGate? _trustGate;
   final String sessionId;
 
+  static const int _challengeTtlSeconds = 120;
+  static const int _authGraceSeconds = 30;
+  static const int _maxAuthFailures = 3;
+  static const String _untrustedCode = 'control_untrusted';
+  static const String _forbiddenCode = 'control_forbidden';
+  static const String _trustedDevicesModule = 'trusted_devices';
+
   StreamSubscription<UiOutbound>? _remoteUiSubscription;
+  Timer? _authTimer;
+  final Completer<void> _done = Completer<void>();
   Future<void> _writeQueue = Future<void>.value();
   bool _closing = false;
   _ActiveOperation? _active;
+
+  /// `false` cuando hay un gate de confianza y el peer todavía no firmó el
+  /// challenge. Sin gate (`null`) la sesión arranca autenticada por legado.
+  bool _authenticated;
+
+  String? _challenge;
+  DateTime? _challengeAt;
+  int _authFailures = 0;
+  TrustedDevice? _trustedDevice;
+  TrustedDeviceRole _role = TrustedDeviceRole.peer;
+
+  /// Dispositivo de confianza autenticado en esta sesión, si lo hay.
+  TrustedDevice? get trustedDevice => _trustedDevice;
+
+  /// Se completa al cerrar la sesión (incluido el timeout de autenticación).
+  /// Los adaptadores lo usan para liberar el slot aunque el cuerpo HTTP siga
+  /// abierto.
+  Future<void> get done => _done.future;
 
   /// Transferencias de artefactos abiertas por esta sesión. `cancel` solo
   /// aborta los ids que abrió este peer; el resto sigue el flujo de `execute`.
@@ -71,6 +112,20 @@ final class ControlSession {
     }
 
     final message = (decoded as Success<ControlEnvelope>).value;
+    if (!_authenticated) {
+      if (message.type == 'hello') {
+        final auth = message.payload['auth'];
+        if (auth is Map) {
+          await _authenticate(message, Map<String, dynamic>.from(auth));
+        } else {
+          _sendChallenge(message);
+        }
+        return;
+      }
+      _sendError(message.id, const InvalidOperation(_untrustedCode));
+      return;
+    }
+
     switch (message.type) {
       case 'hello':
         _sendHello(message);
@@ -112,6 +167,9 @@ final class ControlSession {
   Future<void> close() async {
     if (_closing) return;
     _closing = true;
+    if (!_done.isCompleted) _done.complete();
+    _authTimer?.cancel();
+    _authTimer = null;
     final active = _active;
     _active = null;
     active?.operation.cancel();
@@ -133,6 +191,125 @@ final class ControlSession {
     await _ignore(_channel.close());
   }
 
+  /// Emite el challenge vigente o genera uno nuevo si no hay o ya expiró.
+  void _sendChallenge(ControlEnvelope hello) {
+    final gate = _trustGate;
+    if (gate == null) return;
+    final now = DateTime.now();
+    final createdAt = _challengeAt;
+    if (_challenge == null ||
+        createdAt == null ||
+        now.difference(createdAt) >
+            const Duration(seconds: _challengeTtlSeconds)) {
+      _challenge = base64Encode(gate.newChallenge());
+      _challengeAt = now;
+    }
+
+    _send(
+      ControlEnvelope(
+        id: hello.id,
+        type: 'auth.challenge',
+        payload: {'nonce': _challenge, 'expires_in': _challengeTtlSeconds},
+      ),
+    );
+  }
+
+  Future<void> _authenticate(
+    ControlEnvelope hello,
+    Map<String, dynamic> auth,
+  ) async {
+    final gate = _trustGate;
+    if (gate == null) return;
+
+    final schemaVersion = auth['schema_version'];
+    final deviceId = auth['device_id'];
+    final client = auth['client'];
+    final nonce = auth['nonce'];
+    final signatureValue = auth['signature'];
+    if (schemaVersion != 1 ||
+        deviceId is! String ||
+        deviceId.trim().isEmpty ||
+        client is! String ||
+        client.trim().isEmpty ||
+        nonce is! String ||
+        nonce.isEmpty ||
+        signatureValue is! String ||
+        signatureValue.isEmpty) {
+      await _failAuth(hello.id, const InvalidOperation(_untrustedCode));
+      return;
+    }
+
+    final nonceBytes = _decodeBase64(nonce);
+    final signature = _decodeBase64(signatureValue);
+    if (nonceBytes == null ||
+        nonceBytes.length != 32 ||
+        signature == null ||
+        signature.length != 64) {
+      await _failAuth(hello.id, const InvalidOperation(_untrustedCode));
+      return;
+    }
+
+    final challenge = _challenge;
+    final createdAt = _challengeAt;
+    if (challenge == null ||
+        createdAt == null ||
+        DateTime.now().difference(createdAt) >
+            const Duration(seconds: _challengeTtlSeconds)) {
+      _sendChallenge(hello);
+      return;
+    }
+
+    final authenticated = await gate.authenticate(
+      AuthenticateControlInput(
+        challenge: challenge,
+        deviceId: deviceId,
+        client: client,
+        nonce: nonce,
+        signature: signature,
+      ),
+    );
+    switch (authenticated) {
+      case AuthenticateControlFailed(:final error):
+        await _failAuth(hello.id, error);
+      case AuthenticateControlSuccess(:final device):
+        final signed = await gate.signHello(
+          SignControlHelloInput(challenge: challenge, clientNonce: nonce),
+        );
+        switch (signed) {
+          case SignControlHelloFailed(:final error):
+            await _failAuth(hello.id, error);
+          case SignControlHelloSuccess(
+            :final deviceId,
+            signature: final helloSignature,
+          ):
+            _authenticated = true;
+            _authTimer?.cancel();
+            _authTimer = null;
+            _trustedDevice = device;
+            _role = device.role;
+            _authFailures = 0;
+            _sendHello(
+              hello,
+              ack: {
+                'schema_version': 1,
+                'device_id': deviceId,
+                'challenge': challenge,
+                'client_nonce': nonce,
+                'signature': base64Encode(helloSignature),
+              },
+            );
+        }
+    }
+  }
+
+  Future<void> _failAuth(String id, AppError error) async {
+    _sendError(id, error);
+    _authFailures++;
+    if (_authFailures >= _maxAuthFailures) {
+      await close();
+    }
+  }
+
   Future<void> _handleExecute(ControlEnvelope message) async {
     final module = message.payload['module'];
     final action = message.payload['action'];
@@ -141,6 +318,11 @@ final class ControlSession {
         module.isEmpty ||
         action.isEmpty) {
       _sendError(message.id, const InvalidOperation('invalid_operation'));
+      return;
+    }
+
+    if (_role == TrustedDeviceRole.client && module == _trustedDevicesModule) {
+      _sendError(message.id, const InvalidOperation(_forbiddenCode));
       return;
     }
 
@@ -499,14 +681,18 @@ final class ControlSession {
   }
 
   Future<void> _handleUiOpen(ControlEnvelope message) async {
-    final remoteUi = _remoteUi;
-    if (remoteUi == null) {
-      _sendError(message.id, const NotFound('not_found'));
-      return;
-    }
     final screen = message.payload['screen'];
     if (screen is! String || screen.isEmpty) {
       _sendError(message.id, const InvalidOperation('invalid_message'));
+      return;
+    }
+    if (_role == TrustedDeviceRole.client && screen == _trustedDevicesModule) {
+      _sendError(message.id, const InvalidOperation(_forbiddenCode));
+      return;
+    }
+    final remoteUi = _remoteUi;
+    if (remoteUi == null) {
+      _sendError(message.id, const NotFound('not_found'));
       return;
     }
 
@@ -515,14 +701,18 @@ final class ControlSession {
   }
 
   Future<void> _handleUiNavigate(ControlEnvelope message) async {
-    final remoteUi = _remoteUi;
-    if (remoteUi == null) {
-      _sendError(message.id, const NotFound('not_found'));
-      return;
-    }
     final target = message.payload['target'];
     if (target is! String || target.isEmpty) {
       _sendError(message.id, const InvalidOperation('invalid_message'));
+      return;
+    }
+    if (_role == TrustedDeviceRole.client && target == _trustedDevicesModule) {
+      _sendError(message.id, const InvalidOperation(_forbiddenCode));
+      return;
+    }
+    final remoteUi = _remoteUi;
+    if (remoteUi == null) {
+      _sendError(message.id, const NotFound('not_found'));
       return;
     }
 
@@ -531,13 +721,18 @@ final class ControlSession {
   }
 
   Future<void> _handleUiEvent(ControlEnvelope message) async {
+    final screen = message.payload['screen'];
+    if (_role == TrustedDeviceRole.client &&
+        screen is String &&
+        screen == _trustedDevicesModule) {
+      _sendError(message.id, const InvalidOperation(_forbiddenCode));
+      return;
+    }
     final remoteUi = _remoteUi;
     if (remoteUi == null) {
       _sendError(message.id, const NotFound('not_found'));
       return;
     }
-
-    final screen = message.payload['screen'];
     final node = message.payload['node'];
     final event = message.payload['event'];
     final revision = message.payload['revision'];
@@ -576,24 +771,111 @@ final class ControlSession {
       return;
     }
     for (final reply in outcome.replies) {
-      _send(
-        ControlEnvelope(
-          id: id,
-          type: reply.type,
-          payload: Map<String, dynamic>.from(reply.payload),
-        ),
-      );
+      final payload = Map<String, dynamic>.from(reply.payload);
+      if (_role == TrustedDeviceRole.client && reply.type == 'ui.screen') {
+        _sanitizeClientScreen(payload);
+      }
+      _send(ControlEnvelope(id: id, type: reply.type, payload: payload));
     }
   }
 
   void _handleRemoteUiOutbound(UiOutbound outbound) {
+    if (_role == TrustedDeviceRole.client && _isForbiddenOutbound(outbound)) {
+      return;
+    }
+    final payload = Map<String, dynamic>.from(outbound.payload);
+    if (_role == TrustedDeviceRole.client && outbound.type == 'ui.screen') {
+      _sanitizeClientScreen(payload);
+    }
     _send(
-      ControlEnvelope(
-        id: outbound.id,
-        type: outbound.type,
-        payload: Map<String, dynamic>.from(outbound.payload),
-      ),
+      ControlEnvelope(id: outbound.id, type: outbound.type, payload: payload),
     );
+  }
+
+  /// Quita `trusted_devices` de una pantalla que se entrega a un cliente.
+  ///
+  /// El catálogo y el `nav` se filtran en el servidor de control, pero el
+  /// cuerpo de `home` también arma botones de navegación a partir de todos los
+  /// módulos. Se eliminan los nodos con `action.target = trusted_devices` y se
+  /// corrige el contador de módulos si estaba presente.
+  static void _sanitizeClientScreen(Map<String, dynamic> payload) {
+    final screen = payload['screen'];
+    if (screen is! Map) return;
+    final cleaned = Map<String, dynamic>.from(screen);
+
+    final nav = cleaned['nav'];
+    if (nav is List) {
+      cleaned['nav'] = <Object?>[
+        for (final item in nav)
+          if (!(item is Map && item['id'] == _trustedDevicesModule)) item,
+      ];
+    }
+
+    var removed = 0;
+    Object? filter(Object? node) {
+      if (node is! Map) return node;
+      final copy = Map<String, dynamic>.from(node);
+      final action = copy['action'];
+      if (action is Map &&
+          action['type'] == 'navigate' &&
+          action['target'] == _trustedDevicesModule) {
+        removed++;
+        return null;
+      }
+      final children = copy['children'];
+      if (children is List) {
+        final filtered = <Object?>[];
+        for (final child in children) {
+          final result = filter(child);
+          if (result != null) filtered.add(result);
+        }
+        copy['children'] = filtered;
+      }
+      return copy;
+    }
+
+    final root = cleaned['root'];
+    if (root is Map) {
+      cleaned['root'] = filter(root) ?? root;
+    }
+    if (removed > 0) {
+      cleaned['root'] = _decrementModuleCount(cleaned['root'], removed);
+    }
+    payload['screen'] = cleaned;
+  }
+
+  static Object? _decrementModuleCount(Object? node, int removed) {
+    if (node is! Map) return node;
+    final copy = Map<String, dynamic>.from(node);
+    if (copy['id'] == 'modules') {
+      final props = copy['props'];
+      if (props is Map) {
+        final value = int.tryParse('${props['value']}');
+        if (value != null && value > removed) {
+          final updated = Map<String, dynamic>.from(props);
+          updated['value'] = '${value - removed}';
+          copy['props'] = updated;
+        }
+      }
+    }
+    final children = copy['children'];
+    if (children is List) {
+      copy['children'] = <Object?>[
+        for (final child in children) _decrementModuleCount(child, removed),
+      ];
+    }
+    return copy;
+  }
+
+  static bool _isForbiddenOutbound(UiOutbound outbound) {
+    if (outbound.type == 'ui.screen') {
+      final screen = outbound.payload['screen'];
+      return screen is Map && screen['id'] == _trustedDevicesModule;
+    }
+    if (outbound.type == 'ui.patch') {
+      return outbound.payload['screen'] == _trustedDevicesModule;
+    }
+    return false;
   }
 
   Future<Result<Map<String, dynamic>>> _run(
@@ -607,29 +889,48 @@ final class ControlSession {
     }
   }
 
-  void _sendHello(ControlEnvelope message) {
+  void _sendHello(ControlEnvelope message, {Map<String, dynamic>? ack}) {
     final remoteUi = _remoteUi;
+    final restrict = _role == TrustedDeviceRole.client;
     final payload = <String, dynamic>{
       'protocol': 'dry-devil-control',
       'version': 1,
       'device': Platform.localHostname,
-      'modules': [for (final module in _registry.catalog()) module.id],
+      'modules': [
+        for (final module in _registry.catalog())
+          if (!restrict || module.id != _trustedDevicesModule) module.id,
+      ],
     };
     if (remoteUi != null) {
       payload['capabilities'] = ['ui'];
-      payload['ui'] = {'screens': remoteUi.screenCatalog};
+      payload['ui'] = {
+        'screens': [
+          for (final screen in remoteUi.screenCatalog)
+            if (!restrict || screen['id'] != _trustedDevicesModule) screen,
+        ],
+      };
+    }
+    if (_trustGate != null) {
+      payload['trusted'] = _authenticated;
+      payload['role'] = _role.wireName;
+    }
+    if (ack != null) {
+      payload['auth'] = ack;
     }
     _send(ControlEnvelope(id: message.id, type: 'hello', payload: payload));
   }
 
   void _sendCatalog(ControlEnvelope message) {
+    final restrict = _role == TrustedDeviceRole.client;
     _send(
       ControlEnvelope(
         id: message.id,
         type: 'catalog',
         payload: {
           'modules': [
-            for (final module in _registry.catalog()) module.toJson(),
+            for (final module in _registry.catalog())
+              if (!restrict || module.id != _trustedDevicesModule)
+                module.toJson(),
           ],
         },
       ),
@@ -685,6 +986,14 @@ final class ControlSession {
       if (id is String) return id;
     }
     return '';
+  }
+
+  static List<int>? _decodeBase64(String value) {
+    try {
+      return base64Decode(value);
+    } on FormatException {
+      return null;
+    }
   }
 
   Future<void> _ignore<T>(Future<T> future) async {

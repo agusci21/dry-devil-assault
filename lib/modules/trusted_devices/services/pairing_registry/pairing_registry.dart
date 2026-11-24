@@ -8,6 +8,7 @@ import 'package:dry_devil/integrations/crypto/i_crypto_engine.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/pairing_session.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/public_identity.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/trusted_endpoint.dart';
+import 'package:dry_devil/modules/trusted_devices/entities/trusted_device.dart';
 import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pairing_domains.dart';
 import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pairing_payload_codec.dart';
 import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pairing_payloads.dart';
@@ -239,6 +240,8 @@ final class PairingRegistry implements IPairingRegistry {
       createdAt: now,
       expiresAt: now.add(_sessionTtl),
       lastError: null,
+      // Un pareo iniciado desde acá apunta a otro Dry Devil completo.
+      peerRole: TrustedDeviceRole.peer,
     );
     _sessions[pairingId] = session;
     return PairingSessionSuccess(view: session.toView());
@@ -466,6 +469,9 @@ final class PairingRegistry implements IPairingRegistry {
       createdAt: now,
       expiresAt: now.add(_sessionTtl),
       lastError: null,
+      // El rol declarado por el iniciador manda; un request viejo sin el
+      // campo se trata como Dry Devil peer.
+      peerRole: payload.initiatorRole ?? TrustedDeviceRole.peer,
     );
     _sessions[session.pairingId] = session;
     return ReceivePairingRequestSuccess(accept: accept, view: session.toView());

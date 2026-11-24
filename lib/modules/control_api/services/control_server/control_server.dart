@@ -9,6 +9,7 @@ import 'package:dry_devil/modules/control_api/services/control_server/input_outp
 import 'package:dry_devil/modules/control_api/services/control_server/input_output/start_control_server_output.dart';
 import 'package:dry_devil/modules/control_api/services/control_session/control_session.dart';
 import 'package:dry_devil/modules/control_api/services/control_session/i_control_line_channel.dart';
+import 'package:dry_devil/modules/control_api/services/control_trust/i_control_trust_gate.dart';
 import 'package:dry_devil/modules/control_api/services/operations/i_operation_registry.dart';
 import 'package:dry_devil/modules/control_api/services/operations/i_operation_ui_bus.dart';
 import 'package:dry_devil/modules/remote_ui/services/i_remote_ui_service.dart';
@@ -27,12 +28,14 @@ final class ControlServer implements IControlServer {
     required StartControlServerInput input,
     IRemoteUiService? remoteUi,
     IArtifactTransferService? artifacts,
+    IControlTrustGate? trustGate,
   }) : _codec = codec,
        _registry = registry,
        _uiBus = uiBus,
        _input = input,
        _remoteUi = remoteUi,
-       _artifacts = artifacts;
+       _artifacts = artifacts,
+       _trustGate = trustGate;
 
   final NdjsonCodec _codec;
   final IOperationRegistry _registry;
@@ -40,6 +43,7 @@ final class ControlServer implements IControlServer {
   final StartControlServerInput _input;
   final IRemoteUiService? _remoteUi;
   final IArtifactTransferService? _artifacts;
+  final IControlTrustGate? _trustGate;
 
   final Set<_ClientConnection> _clients = {};
   ServerSocket? _server;
@@ -94,6 +98,7 @@ final class ControlServer implements IControlServer {
       sessionId: 'tcp-${++_sessionCounter}',
       remoteUi: _remoteUi,
       artifacts: _artifacts,
+      trustGate: _trustGate,
     );
     _clients.add(client);
     unawaited(
@@ -115,6 +120,7 @@ final class _ClientConnection {
     required String sessionId,
     IRemoteUiService? remoteUi,
     IArtifactTransferService? artifacts,
+    IControlTrustGate? trustGate,
   }) : _socket = socket,
        _session = ControlSession(
          codec: codec,
@@ -124,6 +130,7 @@ final class _ClientConnection {
          sessionId: sessionId,
          remoteUi: remoteUi,
          artifacts: artifacts,
+         trustGate: trustGate,
        );
 
   final Socket _socket;
