@@ -70,6 +70,20 @@ Resumen:
   120 s y se regenera. La conexión completa tiene una ventana de **30 s** para
   terminar el handshake; si no, se cierra y libera el slot de control HTTP/WS.
 
+## Descubrimiento mDNS
+
+El `TrustedDevicesBundle` publica `_drydevil._tcp` con `avahi-publish-service`
+cuando el servidor de confianza arranca y lo retira al parar. El anuncio lleva
+el puerto real del trust server y el TXT `version=1`; no expone `device_id`,
+MAC ni IP. Si el binario o `avahi-daemon` no están, solo se loguea
+`mdns_publish_unavailable` y el servidor sigue sirviendo por HTTP/BT.
+
+El cliente descubre con `bonsoir` y muestra los anuncios en
+**Vinculaciones → Descubiertos**; **Vincular** precarga host y puerto. El alta
+manual y el QR siguen disponibles para redes con multicast bloqueado. El
+paquete `.deb` recomienda `avahi-utils` (no lo exige) para no romper
+instalaciones mínimas; sin él no hay anuncio.
+
 ## Rol `client`
 
 - El servidor persiste `role: client` en Hive (`trusted_devices`).
@@ -100,12 +114,14 @@ En Android eso es `SharedPreferences`, no el keystore; endurecerlo con
 
 ## Superficies
 
-- **Cliente:** pestaña Bluetooth y pestaña WiFi muestran "Vincular servidor" y
-  bloquean la conexión si no hay `TrustedServer`. El pareo muestra el SAS, el
-  `device_id`, la huella corta y el estado de espera. La lista de vinculados
-  permite quitar el servidor **de este cliente** (no revoca en el servidor).
-  Cancelar una solicitud en el cliente no la rechaza en el servidor: queda
-  pendiente hasta que el operador la rechace o expire (10 min).
+- **Cliente:** dos pantallas fijas, **Control** y **Vinculaciones**. Control
+  abre la UI remota del servidor vinculado y ofrece operaciones y terminal por
+  Bluetooth; Vinculaciones lista los servidores recordados con presencia
+  (`GET /trust/health`), transporte (WiFi/BT), los descubiertos por mDNS y el
+  alta manual/QR. La lista permite ver detalles y quitar el servidor **de este
+  cliente** (no revoca en el servidor). Cancelar una solicitud en el cliente no
+  la rechaza en el servidor: queda pendiente hasta que el operador la rechace o
+  expire (10 min).
 - **Servidor:** la solicitud aparece en Ajustes → Dispositivos de confianza y en
   la pantalla SDUI `trusted_devices`, con la etiqueta `Cliente` cuando el rol
   es `client`. En SDUI la solicitud se descubre al abrir la pantalla o al tocar
@@ -118,6 +134,11 @@ Servidor:
 
 - `lib/modules/trusted_devices/entities/trusted_device.dart` — rol.
 - `lib/modules/trusted_devices/services/pairing_protocol/` — `initiator_role`.
+- `lib/modules/trusted_devices/integrations/mdns/` — `IMdnsPublisher` y
+  `AvahiMdnsPublisher` (`_drydevil._tcp`).
+- `lib/infrastructure/trusted_devices_composition.dart` — arranque/parada del
+  publicador mDNS.
+- `packaging/DEBIAN/control` — `Recommends: avahi-utils`.
 - `lib/modules/control_api/services/control_trust/` — gate Ed25519.
 - `lib/modules/control_api/services/control_session/control_session.dart` —
   challenge, ACK y restricciones.
@@ -128,8 +149,13 @@ Cliente:
 
 - `lib/control/client_identity.dart`, `trusted_server.dart`,
   `pairing_protocol.dart`, `pairing_client.dart`, `control_auth.dart`.
+- `lib/control/server_directory.dart` — lista, presencia y descubiertos.
+- `lib/control/server_presence.dart` — probe de `/trust/health`.
+- `lib/control/discovery_service.dart` — mDNS `_drydevil._tcp` con `bonsoir`.
+- `lib/screens/app_shell.dart`, `control_page.dart`, `links_page.dart`,
+  `server_actions.dart`, `terminal_page.dart`.
 - `lib/control/ndjson_client.dart` — handshake y cola pre-auth.
-- `lib/screens/pair_server_page.dart` — pantalla de vinculación.
+- `lib/screens/pair_server_page.dart` — vinculación y prefill por mDNS/QR.
 
 ## Verificación
 
@@ -141,3 +167,7 @@ Cliente:
   catálogo sin `trusted_devices`, `execute`/`ui.open` con
   `control_forbidden` y mensajes pre-auth con `control_untrusted`.
 - `flutter analyze` limpio en ambos repos; las suites existentes pasan.
+- El anuncio mDNS se verifica con `avahi-browse -rt _drydevil._tcp` en la misma
+  LAN; el cliente lo lista en **Vinculaciones → Descubiertos**.
+- Presencia: `/trust/health` responde `200` en el puerto de confianza y la
+  lista muestra Disponible/No disponible.
