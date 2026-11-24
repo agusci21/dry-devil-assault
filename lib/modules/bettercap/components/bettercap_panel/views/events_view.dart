@@ -57,7 +57,7 @@ final class BettercapEventsView extends StatelessWidget {
               if (state.droppedEvents > 0) ...[
                 const SizedBox(height: DdSpacing.xs),
                 const DdText(
-                  'Sugerencia: baja verbose para no saturar la Pi',
+                  'Sugerencia: baja verbose para no saturar el equipo',
                   variant: DdTextVariant.caption,
                   color: AppColors.warning,
                   maxLines: 1,

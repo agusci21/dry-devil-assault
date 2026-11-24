@@ -1317,7 +1317,7 @@ final class HandshakeCubit extends Cubit<HandshakeState> {
           'NetworkManager y reintentá el escaneo.',
       'airmon_capture_start_failed':
           'No se pudo poner el adaptador en modo monitor con airmon-ng. '
-          'Reintentá; si persiste, reiniciá la Pi para liberar el monitor '
+          'Reintentá; si persiste, reiniciá el equipo para liberar el monitor '
           'colgado del driver.',
       'airmon_conversion_failed':
           'La captura airmon terminó, pero no se pudo convertir a .22000.',

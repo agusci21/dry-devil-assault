@@ -53,7 +53,7 @@ final class NmapConfirmStep extends StatelessWidget {
                 Expanded(
                   child: DdText(
                     'La app no corre como root: se usará sudo -n. Si sudo pide '
-                    'contraseña, el escaneo fallará. En la Raspberry Pi la app '
+                    'contraseña, el escaneo fallará. En este equipo la app '
                     'ya se ejecuta como root.',
                     variant: DdTextVariant.caption,
                     color: AppColors.textSecondary,

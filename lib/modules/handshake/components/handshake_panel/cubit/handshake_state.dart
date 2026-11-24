@@ -211,7 +211,7 @@ final class HandshakeState extends Equatable {
 
   /// Non-blocking warning shown on the confirmation step.
   String? get privilegeWarning => environmentKnown && !isRoot
-      ? 'La captura necesita root. Ejecuta la app como root en la Pi; '
+      ? 'La captura necesita root. Ejecutá la app como root en el servidor; '
             'sin privilegios el escaneo y la captura fallarán.'
       : null;
 

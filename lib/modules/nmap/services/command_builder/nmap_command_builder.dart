@@ -731,7 +731,7 @@ final class _Draft {
           title: 'sudo -n',
           description:
               'Eleva privilegios sin pedir contraseña. Si sudo la requiere, '
-              'el escaneo fallará; en la Pi la app ya corre como root.',
+              'el escaneo fallará; en este equipo la app ya corre como root.',
         ),
       );
     } else {

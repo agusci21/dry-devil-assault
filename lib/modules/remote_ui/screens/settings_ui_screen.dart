@@ -94,7 +94,7 @@ final class SettingsUiScreen implements IUiScreenDefinition {
                   props: {
                     'text':
                         'Elegí cómo usar el único puerto de datos. Gadget '
-                        'conecta la Pi a una PC/celular; host permite teclado '
+                        'conecta el equipo a una PC/celular; host permite teclado '
                         'y mouse USB. El cambio requiere reiniciar.',
                   },
                 ),
@@ -117,7 +117,7 @@ final class SettingsUiScreen implements IUiScreenDefinition {
                     type: 'alert',
                     props: {
                       'severity': 'warning',
-                      'message': 'Reiniciá la Pi para aplicar el cambio.',
+                      'message': 'Reiniciá el equipo para aplicar el cambio.',
                     },
                   ),
                 if (state.confirmReboot)

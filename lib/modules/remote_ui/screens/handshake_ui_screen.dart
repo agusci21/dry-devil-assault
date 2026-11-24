@@ -796,10 +796,8 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
     Completer<void> stderrDone,
   ) async {
     try {
-      await Future.wait([
-        stdoutDone.future,
-        stderrDone.future,
-      ]).timeout(_scanDrainTimeout);
+      await Future.wait([stdoutDone.future, stderrDone.future])
+          .timeout(_scanDrainTimeout);
     } on Object {
       // The pipe may stay open; the scan still has to finish.
     }
@@ -1590,7 +1588,7 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
           if (state.environmentKnown && !state.isRoot)
             _alert(
               'handshake.root.warning',
-              'La captura necesita root. Ejecuta la app como root en la Pi; '
+              'La captura necesita root. Ejecutá la app como root en el servidor; '
                   'sin privilegios el escaneo y la captura fallarán.',
               severity: 'warning',
             ),
@@ -2356,7 +2354,7 @@ final class HandshakeUiScreen implements IUiScreenDefinition {
           'NetworkManager y reintentá el escaneo.',
       'airmon_capture_start_failed':
           'No se pudo poner el adaptador en modo monitor con airmon-ng. '
-          'Reintentá; si persiste, reiniciá la Pi para liberar el monitor '
+          'Reintentá; si persiste, reiniciá el equipo para liberar el monitor '
           'colgado del driver.',
       'airmon_conversion_failed':
           'La captura airmon terminó, pero no se pudo convertir a .22000.',

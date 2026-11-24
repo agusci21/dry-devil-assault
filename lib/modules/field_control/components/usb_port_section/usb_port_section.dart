@@ -83,7 +83,7 @@ class _UsbPortSectionState extends State<UsbPortSection> {
                 const DdText('Elegí cómo usar el único puerto USB de datos:'),
                 const SizedBox(height: DdSpacing.xs),
                 const DdText(
-                  'Gadget: conecta la Pi a una PC o celular por USB '
+                  'Gadget: conecta el equipo a una PC o celular por USB '
                   '(Ethernet gadget).',
                   variant: DdTextVariant.caption,
                 ),
@@ -134,7 +134,7 @@ class _UsbPortSectionState extends State<UsbPortSection> {
                 if (dataPort.rebootRequired) ...[
                   const SizedBox(height: DdSpacing.sm),
                   const DdAlert(
-                    message: 'El cambio se aplica al reiniciar la Pi.',
+                    message: 'El cambio se aplica al reiniciar el equipo.',
                   ),
                   const SizedBox(height: DdSpacing.sm),
                   DdButton(
@@ -192,7 +192,7 @@ class _UsbPortSectionState extends State<UsbPortSection> {
       builder: (dialogContext) => AlertDialog(
         title: const DdText('Reiniciar el equipo'),
         content: const DdText(
-          'El cambio se aplica al reiniciar. La Pi se reiniciará.',
+          'El cambio se aplica al reiniciar. El equipo se reiniciará.',
         ),
         actions: [
           SizedBox(

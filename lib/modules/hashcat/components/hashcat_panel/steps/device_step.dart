@@ -34,7 +34,7 @@ final class DeviceStep extends StatelessWidget {
           ),
           const SizedBox(height: DdSpacing.sm),
           DdText(
-            'En Raspberry Pi normalmente solo hay CPU. Si hay una GPU '
+            'En equipos de bajos recursos normalmente solo hay CPU. Si hay una GPU '
             'disponible se ofrece automáticamente. La selección es explícita: '
             'tocá el dispositivo que quieras usar.',
             variant: DdTextVariant.caption,
@@ -154,7 +154,7 @@ final class DeviceStep extends StatelessWidget {
             variant: DdTextVariant.mono,
           ),
           DdText(
-            'Raspberry Pi: sudo apt install pocl-opencl-icd',
+            'Linux sin OpenCL: sudo apt install pocl-opencl-icd',
             variant: DdTextVariant.mono,
           ),
           SizedBox(height: DdSpacing.xs),

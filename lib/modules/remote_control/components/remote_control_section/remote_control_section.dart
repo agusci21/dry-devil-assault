@@ -93,7 +93,7 @@ class _RemoteControlView extends StatelessWidget {
             const DdAlert(
               message:
                   'El servicio dry-devil-btshell.service no está '
-                  'instalado en esta Raspberry.',
+                  'instalado en este equipo.',
             ),
           ],
           if (state.error != null) ...[

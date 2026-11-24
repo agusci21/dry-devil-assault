@@ -204,7 +204,7 @@ class _FieldControlView extends StatelessWidget {
         title: DdText(isPowerOff ? 'Apagar el equipo' : 'Reiniciar el equipo'),
         content: DdText(
           isPowerOff
-              ? 'La Raspberry se apagará. Vas a tener que encenderla a mano.'
+              ? 'El equipo se apagará. Vas a tener que encenderla a mano.'
               : 'La app se reiniciará y volverá a arrancar.',
         ),
         actions: [
