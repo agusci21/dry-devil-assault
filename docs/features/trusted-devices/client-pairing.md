@@ -115,13 +115,16 @@ En Android eso es `SharedPreferences`, no el keystore; endurecerlo con
 ## Superficies
 
 - **Cliente:** dos pantallas fijas, **Control** y **Vinculaciones**. Control
-  abre la UI remota del servidor vinculado y ofrece operaciones y terminal por
-  Bluetooth; Vinculaciones lista los servidores recordados con presencia
-  (`GET /trust/health`), transporte (WiFi/BT), los descubiertos por mDNS y el
-  alta manual/QR. La lista permite ver detalles y quitar el servidor **de este
+  pide primero el medio (WiFi/Bluetooth) y después la herramienta (SDUI/TTY).
+  Vinculaciones lista los servidores recordados con presencia
+  (`GET /trust/health`), transporte, los descubiertos por mDNS y el alta
+  manual/QR. La lista permite ver detalles y quitar el servidor **de este
   cliente** (no revoca en el servidor). Cancelar una solicitud en el cliente no
   la rechaza en el servidor: queda pendiente hasta que el operador la rechace o
   expire (10 min).
+- **Terminal del cliente:** TTY por WiFi usa **SSH al puerto 22** (usuario y
+  contraseña por sesión, huella del host TOFU); TTY por Bluetooth usa el shell
+  RFCOMM `btshell`. El servidor solo necesita `sshd` para el caso SSH.
 - **Servidor:** la solicitud aparece en Ajustes → Dispositivos de confianza y en
   la pantalla SDUI `trusted_devices`, con la etiqueta `Cliente` cuando el rol
   es `client`. En SDUI la solicitud se descubre al abrir la pantalla o al tocar
