@@ -15,6 +15,8 @@ import 'package:dry_devil/integrations/storage/i_trusted_devices_store.dart';
 import 'package:dry_devil/modules/trusted_devices/integrations/bt/bt_adapter.dart';
 import 'package:dry_devil/modules/trusted_devices/integrations/bt/bt_trust_bridge.dart';
 import 'package:dry_devil/modules/trusted_devices/integrations/bt/bt_trust_channel.dart';
+import 'package:dry_devil/modules/trusted_devices/integrations/mdns/avahi_mdns_publisher.dart';
+import 'package:dry_devil/modules/trusted_devices/integrations/mdns/i_mdns_publisher.dart';
 import 'package:dry_devil/modules/trusted_devices/repositories/trusted_devices/i_trusted_devices_repository.dart';
 import 'package:dry_devil/modules/trusted_devices/repositories/trusted_devices/trusted_devices_repository.dart';
 import 'package:dry_devil/modules/trusted_devices/services/pairing_registry/i_pairing_registry.dart';
@@ -59,6 +61,7 @@ final class TrustedDevicesBundle {
     required this.provisioning,
     required this.btBridge,
     required this.btAdapter,
+    required this.mdnsPublisher,
     required this.rootPath,
   });
 
@@ -80,19 +83,29 @@ final class TrustedDevicesBundle {
   /// Estado/preparación del adaptador Bluetooth local.
   final IBtAdapter btAdapter;
 
+  /// Publica `_drydevil._tcp` por mDNS/DNS-SD (best-effort).
+  final IMdnsPublisher mdnsPublisher;
+
   /// Raíz donde vive el token de administración (`trust_admin_token`).
   final String rootPath;
 
-  /// Crea el token (si falta), abre el servidor HTTP y, si se puede, el puente
-  /// Bluetooth hacia ese puerto.
+  /// Crea el token (si falta), abre el servidor HTTP y, si se puede, lo
+  /// publica por mDNS y lo puentea a Bluetooth.
   ///
-  /// El puente es best-effort: si falta `python3` o el bind RFCOMM no está
-  /// disponible, se loguea y el servidor HTTP sigue siendo el resultado.
+  /// Primero se publica mDNS y luego el puente Bluetooth: el servicio queda
+  /// descubrible apenas el HTTP acepta conexiones, mientras que el bind RFCOMM
+  /// es más lento y suele quedar deshabilitado. Ambas integraciones son
+  /// best-effort: si fallan, se loguea y el servidor HTTP sigue en pie.
   Future<Result<int>> start() async {
     final started = await server.start();
     if (started is! Success<int>) return started;
 
     final port = started.value;
+    try {
+      await mdnsPublisher.start(port: port);
+    } on Object {
+      // El publicador nunca lanza: el servidor ya quedó arriba.
+    }
     try {
       await btBridge.start(targetPort: port);
     } on Object {
@@ -101,8 +114,16 @@ final class TrustedDevicesBundle {
     return Success(port);
   }
 
-  /// Detiene el puente Bluetooth y después el servidor HTTP.
+  /// Deja de publicar mDNS, detiene el puente Bluetooth y después el HTTP.
+  ///
+  /// El publicador va primero para que ningún par nuevo descubra el servicio
+  /// mientras se apaga; así no quedan procesos huérfanos.
   Future<void> stop() async {
+    try {
+      await mdnsPublisher.stop();
+    } on Object {
+      // La parada es best-effort; el resto del cierre sigue.
+    }
     await btBridge.stop();
     await server.stop();
   }
@@ -122,9 +143,11 @@ TrustedDevicesBundle buildTrustedDevicesBundle({
   DateTime Function()? now,
   ITrustedDevicesRepository? repository,
   IApplyTrustProvisioningUseCase? provisioningApplier,
+  IMdnsPublisher? mdnsPublisher,
 }) {
   final api = TrustHttpApi(logger: logger);
   final btAdapter = BtAdapter(logger: logger);
+  final publisher = mdnsPublisher ?? AvahiMdnsPublisher(logger: logger);
   final btBridge = BtTrustBridge(
     rootPath: rootPath,
     adapter: btAdapter,
@@ -225,6 +248,7 @@ TrustedDevicesBundle buildTrustedDevicesBundle({
     provisioning: provisioning,
     btBridge: btBridge,
     btAdapter: btAdapter,
+    mdnsPublisher: publisher,
     rootPath: rootPath,
   );
 }

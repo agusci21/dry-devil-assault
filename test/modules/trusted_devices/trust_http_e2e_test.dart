@@ -22,6 +22,7 @@ import 'package:dry_devil/modules/trusted_devices/domain/usecases/trusted_device
 import 'package:dry_devil/modules/trusted_devices/entities/local_identity.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/pairing_session.dart';
 import 'package:dry_devil/modules/trusted_devices/entities/trust_event.dart';
+import 'package:dry_devil/modules/trusted_devices/integrations/mdns/i_mdns_publisher.dart';
 import 'package:dry_devil/modules/trusted_devices/services/pairing_protocol/pairing_domains.dart';
 import 'package:dry_devil/modules/trusted_devices/services/trust_admin_token/trust_admin_token_store.dart';
 import 'package:dry_devil/modules/trusted_devices/services/trust_http/trust_http_api.dart';
@@ -324,6 +325,7 @@ Future<_Node> _buildNode({
     rootPath: root.path,
     port: 0,
     now: now,
+    mdnsPublisher: const NoopMdnsPublisher(),
   );
   expect(_ok(await bundle.start()), greaterThan(0));
   final baseUri = Uri.parse('http://127.0.0.1:${bundle.server.port}');
