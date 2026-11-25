@@ -115,7 +115,8 @@ En Android eso es `SharedPreferences`, no el keystore; endurecerlo con
 ## Superficies
 
 - **Cliente:** dos pantallas fijas, **Control** y **Vinculaciones**. Control
-  pide primero el medio (WiFi/Bluetooth) y después la herramienta (SDUI/TTY).
+  pide primero el medio (WiFi/Bluetooth) y después la herramienta (Interfaz
+  gráfica/TTY).
   Vinculaciones lista los servidores recordados con presencia
   (`GET /trust/health`), transporte, los descubiertos por mDNS y el alta
   manual/QR. La lista permite ver detalles y quitar el servidor **de este
